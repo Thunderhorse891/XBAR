@@ -11,6 +11,7 @@ import { useUiStore, type QuickCreateRequest } from '@/store/useUiStore';
 import { useCloudStore } from '@/store/useCloudStore';
 import { getWorkspacePersistReceipt, type WorkspacePersistReceipt } from '@/lib/workspaceStorage';
 import { readRecordsOwner } from '@/lib/recordsOwner';
+import { workspaceWriteBlockReason } from '@/lib/workspaceWriteGate';
 import { useXbarStore } from '@/store/useXbarStore';
 import { PRICED_BY_UNIT_CATEGORIES, parseReceiptQuantity } from '@/store/xbarStoreLogic';
 import { events, track } from '@/lib/telemetry';
@@ -323,6 +324,11 @@ export function GlobalCreateDrawer() {
     if (submitting.current) return;
     if (!current()) {
       setFormError('The ranch or account changed. Close this form and reopen it before continuing.');
+      return;
+    }
+    const blocked = workspaceWriteBlockReason(useCloudStore.getState(), readRecordsOwner());
+    if (blocked) {
+      reportError(blocked);
       return;
     }
     submitting.current = true;

@@ -16,19 +16,30 @@ async function openReports(page: Page, tier = 'Starter', cloud = true) {
       const storePath = '/src/store/useXbarStore.ts';
       const cloudPath = '/src/store/useCloudStore.ts';
       const runtimePath = '/src/lib/xbarRuntime.ts';
+      const ownerPath = '/src/lib/recordsOwner.ts';
       const { useXbarStore } = await import(storePath);
       const { useCloudStore } = await import(cloudPath);
       const { buildSubscriptionForTier } = await import(runtimePath);
+      const { rememberRecordsOwner } = await import(ownerPath);
       useXbarStore.setState({
         subscription: buildSubscriptionForTier(useXbarStore.getState().subscription, tier),
         currentRole: 'Admin',
       });
-      if (cloud)
+      if (cloud) {
+        // This suite models an already reconciled ranch. An unbound device is
+        // deliberately refused before report entry by the workspace guard.
+        // Keep the credential-free server's provider status; quotes are mocked
+        // below, and a fabricated sign-in would start an unrelated remote load.
+        rememberRecordsOwner('11111111-1111-4111-8111-111111111111');
         useCloudStore.setState({
+          workspaceReady: true,
+          autosaveReady: true,
+          autosaveUnlocked: true,
           workspaceId: '11111111-1111-4111-8111-111111111111',
           workspaceRole: 'Admin',
           session: { access_token: 'synthetic-test-token', user: { id: '22222222-2222-4222-8222-222222222222' } },
         });
+      }
       history.pushState({}, '', '/app/reports');
       dispatchEvent(new PopStateEvent('popstate'));
     },

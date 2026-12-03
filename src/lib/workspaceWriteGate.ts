@@ -1,4 +1,5 @@
 import type { WorkspaceSetupCloudStatus } from './workspaceSetupGate';
+import type { CloudRecoveryContext } from './cloudWorkspace';
 
 export type WorkspaceWriteContext = {
   status: WorkspaceSetupCloudStatus;
@@ -7,6 +8,7 @@ export type WorkspaceWriteContext = {
   autosaveReady: boolean;
   autosaveUnlocked: boolean;
   workspaceRole: string;
+  recoveryContext?: CloudRecoveryContext;
 };
 
 // This is a device-write guard, not server authorization. A known, settled
@@ -18,10 +20,23 @@ export function workspaceWriteBlockReason(cloud: WorkspaceWriteContext, recordsO
       ? 'Ranch access is not verified. Open Settings or sign in again before adding records.'
       : null;
   if (cloud.workspaceRole === 'Pending access') return 'Please wait while XBAR verifies your ranch permissions.';
-  if (!cloud.workspaceId)
+  const recovery = cloud.recoveryContext;
+  const verifiedRecovery =
+    !cloud.workspaceId &&
+    recovery?.userId === cloud.session.user.id &&
+    // The verified loader explicitly returns null for a legacy account-only
+    // snapshot. A missing context/scope is still unresolved first setup.
+    (recovery.workspaceId === null || Boolean(recovery.workspaceId)) &&
+    recovery.workspaceRole === cloud.workspaceRole &&
+    recovery.workspaceRole !== 'Pending access';
+  if (!cloud.workspaceId && !verifiedRecovery)
     return 'Finish ranch setup before adding records. If setup already finished, open Settings to check the cloud connection.';
   if (!cloud.autosaveReady) return 'Please wait while XBAR checks this device’s records against your ranch.';
-  if (!cloud.autosaveUnlocked || recordsOwner !== cloud.workspaceId)
+  // Snapshot recovery uses the account's vault namespace. A settled local
+  // promotion may still have files left to move; that must not stop records
+  // which reconciliation already acknowledged from continuing to save.
+  const expectedOwner = verifiedRecovery ? `account:${cloud.session.user.id}` : cloud.workspaceId;
+  if (!cloud.autosaveUnlocked || (recordsOwner !== expectedOwner && recordsOwner !== 'local'))
     return 'New records and uploads are paused because this device’s ranch records are not connected to cloud saving. Existing work is unchanged. Open Settings to review the connection before adding more.';
   return null;
 }

@@ -53,6 +53,7 @@ beforeEach(() => {
     autosaveReady: true,
     autosaveUnlocked: true,
     workspaceRole: 'Admin',
+    recoveryContext: undefined,
   });
   rememberRecordsOwner('qa-ranch');
   const empty = createEmptyWorkspaceState();
@@ -111,4 +112,16 @@ test('verified same-ranch offline edits and intentional signed-out device-only h
   });
   rememberRecordsOwner('local');
   assert.equal(useXbarStore.getState().addHorse(input).ok, true);
+});
+
+test('verified legacy snapshot access permits account-owned horse entry without a relational ranch', () => {
+  useCloudStore.setState({
+    workspaceId: '',
+    recoveryContext: { userId: 'qa-user', workspaceId: null, workspaceRole: 'Admin' },
+  });
+  rememberRecordsOwner('account:qa-user');
+  const result = useXbarStore.getState().addHorse(input);
+  assert.equal(result.ok, true, result.message);
+  assert.equal(useXbarStore.getState().horses.length, 2);
+  assert.deepEqual(requests, [], 'device persistence is not claimed to be a hosted write');
 });

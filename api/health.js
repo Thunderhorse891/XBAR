@@ -240,6 +240,8 @@ export function inspectHealth(req, res) {
     checks: {
       billingReady: ok,
       manualPlanConfirmationRequired: subsystems.paymentLinks && !managedBillingTouched,
+      annualBillingUnavailable: managedBillingTouched && !annualPriceIds,
+      emailDeliveryVerificationRequired: subsystems.email && (gmailSelected || !hasEnv('EMAIL_FROM_ADDRESS')),
     },
     ...(reasons.length ? { reasons } : {}),
     ...(warnings.length ? { warnings } : {}),
@@ -279,11 +281,10 @@ export default function handler(req, res) {
                   ...(!body.subsystems.email
                     ? ['Email service is currently unavailable. Please contact support.']
                     : []),
-                  ...(body.subsystems.email
+                  ...(body.checks.emailDeliveryVerificationRequired
                     ? ['Email delivery needs verification. Please contact support before relying on delivery.']
                     : []),
-                  ...(!body.subsystems.stripeAnnualPriceIds &&
-                  (body.subsystems.managedBilling || body.subsystems.clientManagedBilling)
+                  ...(body.checks.annualBillingUnavailable
                     ? ['Annual billing is currently unavailable. Choose an available monthly plan.']
                     : []),
                 ],

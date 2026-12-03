@@ -258,9 +258,17 @@ export default function OwnerDashboard() {
                   {!readiness.readiness.subsystems.email && (
                     <li>Email service is currently unavailable. Please contact support.</li>
                   )}
-                  {Boolean(readiness.readiness.warnings?.length) && readiness.readiness.subsystems.email && (
+                  {readiness.readiness.checks.emailDeliveryVerificationRequired && (
                     <li>Email delivery needs verification. Please contact support before relying on delivery.</li>
                   )}
+                  {readiness.readiness.checks.annualBillingUnavailable && (
+                    <li>Annual billing is currently unavailable. Choose an available monthly plan.</li>
+                  )}
+                  {readiness.readiness.checks.emailDeliveryVerificationRequired === undefined &&
+                    readiness.readiness.subsystems.email &&
+                    Boolean(readiness.readiness.warnings?.length) && (
+                      <li>Some service checks need attention. Refresh to check again or contact support.</li>
+                    )}
                   {!readiness.readiness.subsystems.remindersCron && <li>Reminder scheduling is not configured.</li>}
                   <li>
                     Before inviting paying customers, verify a complete purchase, correct workspace access, email

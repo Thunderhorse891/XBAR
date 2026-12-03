@@ -5,6 +5,74 @@ import { sendEmail } from '../../api/_lib/email.js';
 
 const internal = /RESEND|SENDGRID|SMTP|STRIPE_|SUPABASE_|sk_live_|private-provider-detail/i;
 
+function publicHealth(values) {
+  const saved = { ...process.env };
+  let body;
+  try {
+    for (const name of Object.keys(process.env))
+      if (
+        /^(RESEND|SENDGRID|GMAIL|SMTP|EMAIL_|STRIPE|SUPABASE|VITE_SUPABASE|VITE_STRIPE|MANAGED_BILLING|VITE_MANAGED)/.test(
+          name,
+        )
+      )
+        delete process.env[name];
+    Object.assign(process.env, values);
+    health(
+      { method: 'GET' },
+      {
+        setHeader() {},
+        end(value) {
+          body = JSON.parse(value);
+        },
+      },
+    );
+    return body;
+  } finally {
+    process.env = saved;
+  }
+}
+
+test('billing-only warnings do not report an email delivery problem', () => {
+  const email = { RESEND_API_KEY: 'synthetic-key', EMAIL_FROM_ADDRESS: 'records@example.invalid' };
+  const links = publicHealth({ ...email, VITE_STRIPE_PAYMENT_LINK_STARTER: 'https://buy.stripe.com/test_synthetic' });
+  assert.equal(links.checks.manualPlanConfirmationRequired, true);
+  assert.doesNotMatch(links.warnings.join(' '), /email/i);
+  assert.equal(links.checks.emailDeliveryVerificationRequired, false);
+  const monthly = publicHealth({
+    ...email,
+    SUPABASE_URL: 'https://example.invalid',
+    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
+    STRIPE_SECRET_KEY: 'sk_live_synthetic',
+    STRIPE_WEBHOOK_SECRET: 'whsec_synthetic',
+    MANAGED_BILLING_ENABLED: 'true',
+    VITE_MANAGED_BILLING_ENABLED: 'true',
+    ...Object.fromEntries(
+      ['STARTER', 'PROFESSIONAL', 'RANCH_OPS', 'ENTERPRISE'].map((tier) => [
+        `STRIPE_PRICE_ID_${tier}`,
+        `price_${tier}`,
+      ]),
+    ),
+  });
+  assert.equal(monthly.ok, true);
+  assert.match(monthly.warnings.join(' '), /Annual billing is currently unavailable/);
+  assert.doesNotMatch(monthly.warnings.join(' '), /email/i);
+  assert.equal(monthly.checks.annualBillingUnavailable, true);
+  assert.equal(monthly.checks.emailDeliveryVerificationRequired, false);
+});
+
+test('email-specific readiness warnings remain explicit without exposing configuration', () => {
+  for (const values of [
+    { RESEND_API_KEY: 'synthetic-key' },
+    { GMAIL_SMTP_ENABLED: 'true', GMAIL_SMTP_USER: 'synthetic@gmail.com', GMAIL_SMTP_APP_PASSWORD: 'abcdefghijklmnop' },
+  ]) {
+    const body = publicHealth(values);
+    assert.equal(body.subsystems.email, true);
+    assert.equal(body.checks.emailDeliveryVerificationRequired, true);
+    assert.match(body.warnings.join(' '), /Email delivery needs verification/);
+    assert.doesNotMatch(JSON.stringify(body), internal);
+  }
+});
+
 test('public health response never includes configuration diagnostics', async () => {
   const saved = { ...process.env };
   try {

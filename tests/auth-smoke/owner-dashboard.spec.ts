@@ -183,6 +183,37 @@ for (const action of ['owner-accounts', 'owner-readiness'])
     await expect(page.getByRole('heading', { name: 'Registered accounts' })).toHaveCount(0);
   });
 
+for (const action of ['owner-dashboard', 'owner-accounts', 'owner-readiness']) {
+  for (const status of [401, 403]) {
+    test(`${action} ${status} without JSON clears previously visible customer data`, async ({ page }) => {
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/account/owner-dashboard*', (r) => r.fulfill({ json: sample }));
+      await page.route('**/api/account/owner-accounts*', (r) => r.fulfill({ json: directory }));
+      await page.route(`**/api/account/${action}*`, async (r) => {
+        await held;
+        await r.fulfill({ status, contentType: 'text/html', body: status === 401 ? '' : '<h1>Access denied</h1>' });
+      });
+      await signIn(page);
+      try {
+        await expect(
+          page.getByText(action === 'owner-dashboard' ? 'trial-account@example.invalid' : 'customer@example.invalid', {
+            exact: true,
+          }),
+        ).toBeVisible();
+      } finally {
+        release();
+      }
+      await expect(page.getByRole('heading', { name: 'Owner access required' })).toBeVisible();
+      await expect(page.getByText('customer@example.invalid', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('trial-account@example.invalid', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeDisabled();
+    });
+  }
+}
+
 async function signIn(page: Page, route = 'owner', identity: Identity = OWNER) {
   await stubGoTrueUser(page, undefined, identity);
   await page.route('**/auth/v1/logout*', (r) => r.fulfill({ status: 204 }));
@@ -382,6 +413,64 @@ test('owner mobile recovery is readable, scrollable and keyboard accessible with
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: 'test-results/owner-recovery-after-desktop.png', fullPage: true });
 });
+
+test('owner readiness identifies annual billing separately from email delivery', async ({ page }) => {
+  await page.route('**/api/account/owner-dashboard*', (r) => r.fulfill({ json: sample }));
+  await page.route('**/api/account/owner-readiness', (r) =>
+    r.fulfill({
+      json: {
+        ok: true,
+        fetchedAt: '2026-12-03T00:15:00Z',
+        readiness: {
+          ok: true,
+          subsystems: { email: true, remindersCron: true },
+          checks: { billingReady: true, emailDeliveryVerificationRequired: false, annualBillingUnavailable: true },
+          warnings: ['Managed annual checkout is unavailable for plans missing STRIPE_PRICE_ID_*_ANNUAL.'],
+        },
+      },
+    }),
+  );
+  await signIn(page);
+  await expect(
+    page.getByText('Annual billing is currently unavailable. Choose an available monthly plan.'),
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Email delivery needs verification');
+  await expect(page.locator('body')).not.toContainText('STRIPE_PRICE_ID');
+});
+
+for (const [name, checks, expected] of [
+  [
+    'email-specific',
+    { billingReady: true, emailDeliveryVerificationRequired: true },
+    'Email delivery needs verification. Please contact support before relying on delivery.',
+  ],
+  [
+    'older server',
+    { billingReady: true },
+    'Some service checks need attention. Refresh to check again or contact support.',
+  ],
+] as const) {
+  test(`owner readiness keeps ${name} warnings actionable without raw diagnostics`, async ({ page }) => {
+    await page.route('**/api/account/owner-dashboard*', (r) => r.fulfill({ json: sample }));
+    await page.route('**/api/account/owner-readiness', (r) =>
+      r.fulfill({
+        json: {
+          ok: true,
+          fetchedAt: sample.fetchedAt,
+          readiness: {
+            ok: true,
+            subsystems: { email: true, remindersCron: true },
+            checks,
+            warnings: ['EMAIL_FROM_ADDRESS is not set; SMTP internal diagnostic'],
+          },
+        },
+      }),
+    );
+    await signIn(page);
+    await expect(page.getByText(expected)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(/EMAIL_FROM_ADDRESS|SMTP internal/);
+  });
+}
 
 test('account-menu sign-out failure stays actionable and retry clears the session', async ({ page }) => {
   await page.route('**/api/account/owner-dashboard*', (r) => r.fulfill({ json: sample }));
