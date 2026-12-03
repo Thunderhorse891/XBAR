@@ -179,9 +179,19 @@ test('switching account during save requires reopening before an old draft can b
   await page.evaluate(async () => {
     const storePath = '/src/store/useXbarStore.ts';
     const cloudPath = '/src/store/useCloudStore.ts';
+    const ownerPath = '/src/lib/recordsOwner.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ storePath);
     const { useCloudStore } = await import(/* @vite-ignore */ cloudPath);
+    const { rememberRecordsOwner } = await import(/* @vite-ignore */ ownerPath);
+    // Model a settled destination so the drawer's own stale-draft guard is
+    // exercised independently of the outer unconnected-ranch screen. Leave
+    // provider status unchanged: this server has cloud credentials disabled.
+    rememberRecordsOwner('synthetic-other-ranch');
     useCloudStore.setState({
+      workspaceReady: true,
+      autosaveReady: true,
+      autosaveUnlocked: true,
+      workspaceRole: 'Admin',
       session: { user: { id: 'synthetic-other-account' } },
       workspaceId: 'synthetic-other-ranch',
     });
@@ -200,6 +210,44 @@ test('switching account during save requires reopening before an old draft can b
       .length;
   });
   expect(count).toBe(1);
+});
+
+test('Settings recovery cannot submit a create drawer while ranch records are unbound', async ({ page }) => {
+  const drawer = await setup(page);
+  await drawer.getByPlaceholder('e.g. Stock trailer (24ft)').fill('Preserve this old draft');
+  await page.evaluate(async () => {
+    const cloudPath = '/src/store/useCloudStore.ts';
+    const { useCloudStore } = await import(/* @vite-ignore */ cloudPath);
+    useCloudStore.setState({
+      status: 'signed-in',
+      session: { user: { id: 'synthetic-other-account' } },
+      workspaceId: 'synthetic-other-ranch',
+      workspaceRole: 'Admin',
+      workspaceReady: true,
+      autosaveReady: true,
+      autosaveUnlocked: false,
+    });
+  });
+  await expect(page.getByRole('heading', { name: 'Connect your ranch before adding records' })).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open Settings', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  // Settings stays available for recovery. Its global drawer must not turn
+  // that exception into permission to write into the disconnected copy.
+  await expect(drawer.getByPlaceholder('e.g. Stock trailer (24ft)')).toHaveValue('');
+  await drawer.getByPlaceholder('e.g. Stock trailer (24ft)').fill('Disconnected trailer');
+  await drawer.getByRole('button', { name: 'Add Equipment', exact: true }).click();
+  const count = await page.evaluate(async () => {
+    const storePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ storePath);
+    return useXbarStore.getState().ranchAssets.length;
+  });
+  expect(count).toBe(0);
+  await expect(drawer.getByRole('alert')).toContainText('not connected to cloud saving');
+  await expect(drawer.getByPlaceholder('e.g. Stock trailer (24ft)')).toHaveValue('Disconnected trailer');
+  await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Export backup', exact: true })).toBeVisible();
 });
 
 test('a visible confirmation does not block starting the next task underneath it', async ({ page }) => {

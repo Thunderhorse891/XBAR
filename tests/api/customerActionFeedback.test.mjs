@@ -4,13 +4,22 @@ import { renderRoute, nodes } from '../helpers/recordWorkflowHarness.mjs';
 import { restorePersistedState } from '../../src/store/xbarStoreHelpers.ts';
 
 const request = () => ({ action: 'Add Equipment' });
-async function drawer(actionRequest = request(), changes = {}, cloud = {}) {
+async function drawer(actionRequest = request(), changes = {}, cloud = {}, recordsOwner = '') {
   return renderRoute('components/saas/flows', changes, '', {
     exportName: 'GlobalCreateDrawer',
     cloud,
+    recordsOwner,
     ui: { quickCreate: actionRequest },
   });
 }
+const settledCloud = (userId, workspaceId = 'ranch-a') => ({
+  status: 'signed-in',
+  session: { user: { id: userId } },
+  workspaceId,
+  workspaceReady: true,
+  autosaveReady: true,
+  autosaveUnlocked: true,
+});
 function field(f, label, value) {
   nodes(f.tree, (n) => n.props.label === label)[0].props.onChange(value);
   f.render();
@@ -101,7 +110,7 @@ test('a failed device write reports session-only progress without a false saved 
 });
 
 test('cloud use never labels a device acknowledgment as cloud-saved', async () => {
-  const f = await drawer(request(), {}, { session: { user: { id: 'member-a' } } });
+  const f = await drawer(request(), {}, settledCloud('member-a'), 'ranch-a');
   f.state.addRanchAsset = () => {
     f.receipt = { name: 'xbar-live-workspace', completed: Promise.resolve(true) };
     return { ok: true, id: 'trailer', message: 'Asset added.' };
@@ -134,7 +143,7 @@ test('late completion cannot close a newer create request or navigate away from 
 
 test('late completion is suppressed after the signed-in account changes', async () => {
   let resolve;
-  const f = await drawer(request(), {}, { session: { user: { id: 'account-a' } } });
+  const f = await drawer(request(), {}, settledCloud('account-a'), 'ranch-a');
   f.state.addRanchAsset = () => {
     f.receipt = {
       name: 'xbar-live-workspace',
@@ -282,8 +291,8 @@ test('a switched account cannot retry the old draft until the create request is 
   f.render();
   field(f, 'Equipment', 'Account A draft');
   const pending = submit(f);
-  f.cloud.session = { user: { id: 'account-b' } };
-  f.cloud.workspaceId = 'workspace-b';
+  Object.assign(f.cloud, settledCloud('account-b', 'workspace-b'));
+  f.recordsOwner = 'workspace-b';
   f.state.workspaceProfile = { ...f.state.workspaceProfile, businessName: 'Ranch B' };
   resolve(true);
   await pending;
@@ -422,10 +431,10 @@ test('equivalent verified recovery context and edited business details preserve 
     request(),
     {},
     {
-      session: { user: { id: 'same-user' } },
-      workspaceId: '',
+      ...settledCloud('same-user', ''),
       recoveryContext: recovery,
     },
+    'account:same-user',
   );
   field(f, 'Equipment', 'Same ranch draft');
   Object.assign(f.state, restorePersistedState(f.state));
@@ -435,6 +444,23 @@ test('equivalent verified recovery context and edited business details preserve 
   await submit(f);
   assert.equal(f.calls.filter(([kind]) => kind === 'unexpected-create').length, 1);
 });
+
+for (const mode of ['locked', 'loading', 'unknown-owner', 'other-owner']) {
+  test(`a ${mode} ranch cannot use the recovery page create drawer`, async () => {
+    const cloud = settledCloud('member-a');
+    if (mode === 'locked') cloud.autosaveUnlocked = false;
+    if (mode === 'loading') cloud.status = 'loading';
+    const owner = mode === 'unknown-owner' ? '' : mode === 'other-owner' ? 'ranch-b' : 'ranch-a';
+    const f = await drawer(request(), {}, cloud, owner);
+    field(f, 'Equipment', 'Preserved disconnected draft');
+    await submit(f);
+    f.render();
+    assert.ok(!f.calls.some(([kind]) => ['unexpected-create', 'close', 'navigate'].includes(kind)));
+    assert.equal(nodes(f.tree, (n) => n.props.label === 'Equipment')[0].props.value, 'Preserved disconnected draft');
+    assert.ok(nodes(f.tree, (n) => n.props.role === 'alert').length > 0);
+    assert.ok(!toasts(f).some((toast) => toast.tone === 'success'));
+  });
+}
 
 test('a recovery context belonging to another user never authorizes a draft', async () => {
   const f = await drawer(

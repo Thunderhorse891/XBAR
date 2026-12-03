@@ -1,4 +1,5 @@
 import { hasMeaningfulWorkspace } from '@/lib/cloudSyncPolicy';
+import { workspaceWriteBlockReason } from '@/lib/workspaceWriteGate';
 import { stableStringify } from '@/lib/relationalDiff';
 import { changeHorsePhoto } from '@/lib/horsePhotoGallery';
 import { reviewMedia } from '@/lib/mediaApproval';
@@ -54,6 +55,7 @@ import {
   updateSharedListingChannelsInCloud,
   uploadDocumentAssetToCloud,
   uploadMediaAssetToCloud,
+  waitForUploadedRecordReferences,
   upsertSharedListingInCloud,
 } from '@/lib/cloudWorkspace';
 import { didWorkspaceReadFail, workspaceStateStorage } from '@/lib/workspaceStorage';
@@ -232,6 +234,10 @@ let documentIntakeQueue: Promise<unknown> = Promise.resolve();
 function readIntakeIdentity(): IntakeIdentity {
   const cloud = useCloudStore.getState();
   return { userId: cloud.session?.user?.id ?? '', workspaceId: cloud.workspaceId ?? '' };
+}
+
+function recordWriteBlockReason() {
+  return workspaceWriteBlockReason(useCloudStore.getState(), readRecordsOwner());
 }
 
 function sharedListingContextError(
@@ -1038,6 +1044,8 @@ export const useXbarStore = create<XbarStore>()(
         return { ok: true, message: `${member.email} removed from the workspace.`, id: memberId };
       },
       addHorse: (input) => {
+        const syncBlocked = recordWriteBlockReason();
+        if (syncBlocked) return { ok: false, message: syncBlocked };
         const deniedMessage = requireRoleCapability(get().currentRole, 'createHorse');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
@@ -1062,6 +1070,8 @@ export const useXbarStore = create<XbarStore>()(
       },
       createDocumentIntake: async (intakeInput) =>
         serializeDocumentIntake(async () => {
+          const syncBlocked = recordWriteBlockReason();
+          if (syncBlocked) return { ok: false, message: syncBlocked };
           const { files, horseId, source, uploadedBy, label, createHorseFromBatch } = intakeInput;
           // Creating horse profiles from a batch creates horses: it needs
           // createHorse, not just the right to upload a paper.
@@ -1220,6 +1230,8 @@ export const useXbarStore = create<XbarStore>()(
             let documents: DocumentRecord[] = await Promise.all(
               fileList.map(async (file) => {
                 let uploadedAsset: Awaited<ReturnType<typeof uploadDocumentAssetToCloud>> = null;
+                const syncBlocked = recordWriteBlockReason();
+                if (syncBlocked) throw new Error(syncBlocked);
                 if (cloudUploadsAllowed) {
                   try {
                     uploadedAsset = await uploadDocumentAssetToCloud({
@@ -1351,6 +1363,9 @@ export const useXbarStore = create<XbarStore>()(
             const localDocumentCount = documents.filter(
               (document) => !document.storagePath && !document.localFileKey,
             ).length;
+            const deviceOnlyFileCount = documents.filter(
+              (document) => !document.storagePath && Boolean(document.localFileKey),
+            ).length;
             const createdHorses = createdHorseBundles.map((bundle) => bundle.horse);
             const createdOwnershipRecords = createdHorseBundles.map((bundle) => bundle.ownershipRecord);
 
@@ -1438,6 +1453,8 @@ export const useXbarStore = create<XbarStore>()(
              * outcomes by a wide margin -- the alternative puts one customer's
              * records inside another customer's ranch.
              */
+            const syncBlocked = recordWriteBlockReason();
+            if (syncBlocked) return { ok: false, message: syncBlocked };
             if (intakeIdentityChanged(intakeIdentity, readIntakeIdentity())) {
               return {
                 ok: false,
@@ -1482,9 +1499,27 @@ export const useXbarStore = create<XbarStore>()(
               };
             });
 
+            const cloudReferences = documents.flatMap((document) =>
+              document.storagePath ? [{ id: document.id, storagePath: document.storagePath }] : [],
+            );
+            let referencesConfirmed = false;
+            if (isSupabaseConfigured() && cloudReferences.length) {
+              set(() => ({
+                documentIntakeProgress: { processed: totalFiles, total: totalFiles, phase: 'Confirming cloud records' },
+              }));
+              referencesConfirmed = await waitForUploadedRecordReferences({
+                identity: intakeIdentity,
+                kind: 'documents',
+                records: cloudReferences,
+              });
+            }
+            const cloudSavePending = cloudReferences.length > 0 && isSupabaseConfigured() && !referencesConfirmed;
             return {
               ok: true,
-              message: `${documents.length} file${documents.length === 1 ? '' : 's'} entered the document queue.${batchConflicts.size ? ` ${batchConflicts.size} files need source review. No horse was created from those files.` : ''}${duplicateCount ? ` ${duplicateCount} duplicate warning${duplicateCount === 1 ? '' : 's'} need review: compare files, keep a copy deliberately, or discard the extra. No files were removed.` : ''}${uncheckedLegacy ? ` Exact-file checks could not cover ${uncheckedLegacy} older file${uncheckedLegacy === 1 ? '' : 's'} whose original was unavailable.` : ''}${createdHorses.length ? ` ${createdHorses.length} new horse record${createdHorses.length === 1 ? ' was' : 's were'} created from the upload batch.` : ''}${omittedHorseCount ? ` ${omittedHorseCount} additional horse candidate${omittedHorseCount === 1 ? ' was' : 's were'} left for review because the horse limit was reached.` : ''}${localDocumentCount ? ` ${localDocumentCount} kept as metadata only — this browser could not store the file on this device either.` : ''}${capacityUnverified ? ' Cloud storage could not be reached, so these are on this device only — upload them again once it returns to put them in the cloud.' : ''}`,
+              cloudSaved: referencesConfirmed && cloudReferences.length === documents.length,
+              warning:
+                localDocumentCount > 0 || (isSupabaseConfigured() && deviceOnlyFileCount > 0) || cloudSavePending,
+              message: `${documents.length} file${documents.length === 1 ? '' : 's'} entered the document queue.${cloudSavePending ? ' Original files reached Storage, but their cloud records are not confirmed yet. Keep this tab open and check Cloud status in Settings. Automatic saving retries the same records; do not upload these files again while that save is pending.' : ''}${deviceOnlyFileCount ? ` ${deviceOnlyFileCount} file${deviceOnlyFileCount === 1 ? ' saved' : 's saved'} on this device only. The original${deviceOnlyFileCount === 1 ? ' has' : 's have'} not reached cloud storage. Keep the original files and this browser profile. Review cloud status and storage access in Settings before uploading the originals again.` : ''}${batchConflicts.size ? ` ${batchConflicts.size} files need source review. No horse was created from those files.` : ''}${duplicateCount ? ` ${duplicateCount} duplicate warning${duplicateCount === 1 ? '' : 's'} need review: compare files, keep a copy deliberately, or discard the extra. No files were removed.` : ''}${uncheckedLegacy ? ` Exact-file checks could not cover ${uncheckedLegacy} older file${uncheckedLegacy === 1 ? '' : 's'} whose original was unavailable.` : ''}${createdHorses.length ? ` ${createdHorses.length} new horse record${createdHorses.length === 1 ? ' was' : 's were'} created from the upload batch.` : ''}${omittedHorseCount ? ` ${omittedHorseCount} additional horse candidate${omittedHorseCount === 1 ? ' was' : 's were'} left for review because the horse limit was reached.` : ''}${localDocumentCount ? ` ${localDocumentCount} kept as metadata only — this browser could not store the file on this device either.` : ''}${capacityUnverified ? ' Cloud storage could not be reached, so these are on this device only — upload them again once it returns to put them in the cloud.' : ''}`,
               id: batch.id,
               createdHorseIds: createdHorses.map((horse) => horse.id),
               duplicateCount,
@@ -1493,7 +1528,10 @@ export const useXbarStore = create<XbarStore>()(
             };
           } catch (error) {
             console.error('Document upload failed', error);
-            return { ok: false, message: 'Document upload failed. Check the selected files and try again.' };
+            return {
+              ok: false,
+              message: recordWriteBlockReason() ?? 'Document upload failed. Check the selected files and try again.',
+            };
           } finally {
             // Released on every path, including the throw above: leaving the
             // counter raised would make the vault unsweepable for the session.
@@ -1883,6 +1921,8 @@ export const useXbarStore = create<XbarStore>()(
         };
       },
       uploadHorseMedia: async ({ horseId, files, kind, makePrimary }) => {
+        const syncBlocked = recordWriteBlockReason();
+        if (syncBlocked) return { ok: false, message: syncBlocked };
         const deniedMessage = requireRoleCapability(get().currentRole, 'uploadMedia');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
@@ -1960,6 +2000,8 @@ export const useXbarStore = create<XbarStore>()(
           // The same account and ranch must still be here to receive them; if
           // not, the stored files stay orphaned in the ranch they were written
           // for rather than being attached to a horse in another one.
+          const syncBlocked = recordWriteBlockReason();
+          if (syncBlocked) return { ok: false, message: syncBlocked };
           if (photoBatchIdentityChanged(uploadTarget, readIntakeIdentity())) {
             return {
               ok: false,
@@ -2044,9 +2086,18 @@ export const useXbarStore = create<XbarStore>()(
             },
           }));
 
+          const cloudSaved =
+            isSupabaseConfigured() &&
+            (await waitForUploadedRecordReferences({
+              identity: uploadTarget,
+              kind: 'photos',
+              records: uploadedAssets.map((asset) => ({ id: horseId, storagePath: asset.storagePath! })),
+            }));
           return {
             ok: true,
-            message: `${uploadedAssets.length} photo${uploadedAssets.length === 1 ? '' : 's'} added.${failedCount ? ` ${failedCount} could not be uploaded and ${failedCount === 1 ? 'was' : 'were'} skipped.` : ''}`,
+            cloudSaved,
+            warning: failedCount > 0 || (isSupabaseConfigured() && !cloudSaved),
+            message: `${uploadedAssets.length} photo${uploadedAssets.length === 1 ? '' : 's'} ${cloudSaved ? 'saved to cloud and linked to the horse record' : 'uploaded; the horse record cloud save is not confirmed yet'}.${!cloudSaved && isSupabaseConfigured() ? ' Keep this tab open and check Cloud status in Settings. Automatic saving retries the same reference; do not upload this photo again while saving is pending.' : ''}${failedCount ? ` ${failedCount} could not be uploaded and ${failedCount === 1 ? 'was' : 'were'} skipped.` : ''}`,
             id: horseId,
           };
         } catch (error) {

@@ -42,6 +42,10 @@ import type {
 export type ActionResult = {
   ok: boolean;
   message: string;
+  /** Records were retained, but original files or their cloud references need attention. */
+  warning?: boolean;
+  /** True only after original-file Storage acknowledgement and scoped relational readback. */
+  cloudSaved?: boolean;
   id?: string;
   createdHorseIds?: string[];
   duplicateCount?: number;
