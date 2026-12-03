@@ -2254,7 +2254,9 @@ export async function waitForUploadedRecordReferences(params: Parameters<typeof 
     for (let attempt = 0; attempt < 4; attempt++) {
       if (attempt) await new Promise((resolve) => setTimeout(resolve, 1600));
       if (await confirmUploadedRecordReferences(params)) return true;
-      if ((await getActiveSession())?.user.id !== params.identity.userId) return false;
+      // Each bounded confirmation verifies account/ranch access itself. An
+      // extra auth read here can stall outside that deadline and never return
+      // the pending result for records and originals already retained.
     }
     return false;
   } catch {

@@ -38,6 +38,8 @@ beforeEach(() => {
   setCloudSubscriptionClient({
     auth: {
       getSession: async () => {
+        if (f.hangAuthAfterMetadata && f.calls.some((call) => call.type === 'metadata-read'))
+          return new Promise(() => {});
         if (f.failAuthAfterMetadata && f.calls.some((call) => call.type === 'metadata-read'))
           throw new Error('Synthetic auth read failed');
         return { data: { session: { user: { id: f.sessionUser ?? 'synthetic-user' } } }, error: null };
@@ -287,6 +289,35 @@ test('a stalled metadata read has a bounded pending result', async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(5000);
   assert.equal(await pending, false);
+});
+
+test('stalled authentication after upload cannot hold intake open beyond the confirmation budget', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  f.hangAuthAfterMetadata = true;
+  let result;
+  const pending = intake().then((value) => (result = value));
+  for (let turn = 0; turn < 30 && !f.calls.some((call) => call.type === 'metadata-read'); turn++)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(
+    f.calls.some((call) => call.type === 'metadata-read'),
+    'reach confirmation after retaining the upload',
+  );
+  for (let attempt = 0; attempt < 4; attempt++) {
+    t.mock.timers.tick(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (attempt < 3) {
+      t.mock.timers.tick(1600);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+  assert.ok(result, 'the existing four bounded attempts must return a pending result');
+  await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.cloudSaved, false);
+  assert.equal(result.warning, true);
+  assert.equal(useXbarStore.getState().documents.length, 1);
+  assert.equal(useXbarStore.getState().documentIntakeProgress, null);
+  assert.equal(f.calls.filter((call) => call.type === 'storage').length, 1);
 });
 
 test('Documents renders a persistent alert and warning toast for device-only originals', async () => {

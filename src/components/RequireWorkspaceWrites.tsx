@@ -11,7 +11,7 @@ export function RequireWorkspaceWrites({ children }: { children: ReactNode }) {
   const location = useLocation();
   const reason = workspaceWriteBlockReason(cloud, readRecordsOwner());
   // Keep the existing recovery/export and account controls reachable. Store
-  // action guards also protect the global create drawer on these routes.
+  // action guards and the drawer's submit guard protect writes on these routes.
   if (!reason || location.pathname === '/settings' || location.pathname === '/billing') return <>{children}</>;
   const pending = cloud.status === 'loading' || (Boolean(cloud.workspaceId) && !cloud.autosaveReady);
   return (

@@ -76,3 +76,67 @@ test('the ready and offline same-ranch screen renders, but a missing binding doe
   fixture.cloud.status = 'signed-out';
   assert.match(JSON.stringify(render()), /editable-workflow/, 'intentional device-only entry remains available');
 });
+
+test('settled records remain accessible when only local-file promotion is incomplete', () => {
+  fixture.cloud = {
+    status: 'signed-in',
+    session: { user: { id: 'user' } },
+    workspaceId: 'ranch',
+    workspaceRole: 'Admin',
+    autosaveReady: true,
+    autosaveUnlocked: true,
+  };
+  fixture.owner = 'local';
+  fixture.pathname = '/horses';
+  assert.match(JSON.stringify(render()), /editable-workflow/);
+  fixture.cloud.autosaveUnlocked = false;
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'local ownership alone never unlocks a conflict');
+});
+
+test('settled snapshot recovery requires the same account, ranch and permission', () => {
+  fixture.cloud = {
+    status: 'signed-in',
+    session: { user: { id: 'user' } },
+    workspaceId: '',
+    workspaceRole: 'Admin',
+    autosaveReady: true,
+    autosaveUnlocked: true,
+    recoveryContext: { userId: 'user', workspaceId: 'ranch', workspaceRole: 'Admin' },
+  };
+  fixture.owner = 'account:user';
+  fixture.pathname = '/horses';
+  assert.match(JSON.stringify(render()), /editable-workflow/);
+  fixture.cloud.recoveryContext.userId = 'another-user';
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/);
+  fixture.cloud.recoveryContext.userId = 'user';
+  fixture.cloud.recoveryContext.workspaceRole = 'Pending access';
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/);
+  fixture.cloud.recoveryContext.workspaceRole = 'Owner';
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'a changed recovery role is not settled access');
+  fixture.cloud.recoveryContext.workspaceRole = 'Admin';
+  fixture.cloud.recoveryContext.workspaceId = undefined;
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'recovery must carry an explicit scope');
+  fixture.cloud.recoveryContext.workspaceId = 'ranch';
+  fixture.owner = 'account:another-user';
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'another account vault cannot authorize entry');
+  fixture.owner = 'account:user';
+  fixture.cloud.autosaveUnlocked = false;
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'a verified grant does not settle a conflict');
+});
+
+test('verified legacy account snapshots with no relational ranch remain editable', () => {
+  fixture.cloud = {
+    status: 'signed-in',
+    session: { user: { id: 'legacy-user' } },
+    workspaceId: '',
+    workspaceRole: 'Admin',
+    autosaveReady: true,
+    autosaveUnlocked: true,
+    recoveryContext: { userId: 'legacy-user', workspaceId: null, workspaceRole: 'Admin' },
+  };
+  fixture.owner = 'account:legacy-user';
+  fixture.pathname = '/horses';
+  assert.match(JSON.stringify(render()), /editable-workflow/);
+  fixture.cloud.recoveryContext = undefined;
+  assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'an unverified first setup still waits');
+});
