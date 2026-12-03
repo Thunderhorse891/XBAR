@@ -71,6 +71,7 @@ test('a replaced workspace or account cannot receive late save status or another
     { workspaceId: 'ranch-b' },
     { session: { user: { id: 'user-b' } } },
     { autosaveUnlocked: false },
+    { manualCloudCopy: { userId: 'user-a', workspaceId: 'ranch-a', backup: { workspace: { value: 3 } } } },
   ]) {
     const f = await fixture();
     await f.tick(1600);
@@ -160,6 +161,28 @@ test('focus refresh cannot replace an edit made while the remote read is pending
   f.loads[0]({ ok: true, source: 'relational', workspaceId: 'ranch-a', backup: { workspace: { value: 2 } } });
   await f.tick(0);
   assert.equal(f.backup.workspace.value, 3);
+  stop();
+  f.dispose();
+});
+
+test('a manual cloud pull invalidates an older focus response even when the local records are identical', async () => {
+  const f = await fixture();
+  await f.tick(1600);
+  f.calls[0].resolve({ ok: true, message: 'Saved' });
+  await f.tick(0);
+  const stop = f.startRefresh();
+  f.listeners.focus();
+  await f.tick(0);
+  assert.equal(f.loads.length, 1);
+  f.cloud.manualCloudCopy = {
+    userId: 'user-a',
+    workspaceId: 'ranch-a',
+    backup: structuredClone(f.backup),
+  };
+  f.loads[0]({ ok: true, source: 'relational', workspaceId: 'ranch-a', backup: { workspace: { value: 99 } } });
+  await f.tick(0);
+  assert.equal(f.backup.workspace.value, 1);
+  assert.equal(f.calls.length, 1);
   stop();
   f.dispose();
 });

@@ -132,7 +132,7 @@ export async function cloudBootstrapFixture(configure) {
   configure?.(f);
   mod.exports.CloudBootstrap();
   f.startAutosave = () => f.effects.at(-1)();
-  f.startHydration = () => f.effects[2]();
+  f.startHydration = () => f.effects.at(-3)();
   f.dispose = f.hydrateFirst ? () => {} : f.startAutosave();
   f.startRefresh = () => f.effects.at(-2)();
   f.edit = (value) => {
