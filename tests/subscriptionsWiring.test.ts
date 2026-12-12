@@ -22,17 +22,20 @@ import test from 'node:test';
 
 const source = readFileSync('src/routes/Subscriptions.tsx', 'utf8');
 
-test('trial verification disables both actions and guards programmatic clicks', () => {
-  assert.equal((source.match(/disabled=\{trialVerificationBlocked \|\|/g) ?? []).length, 2);
-  assert.ok(source.includes('if (trialVerificationBlocked) return;'));
-  assert.ok(source.includes('Checking trial eligibility…'));
+test('Free continues without trial grants or payment; new checkout is monthly and server-managed only', () => {
+  assert.ok(source.includes('onClick={continueWithoutPayment}'));
+  assert.ok(source.includes("const billingPeriod = 'monthly' as const;"));
+  assert.doesNotMatch(
+    source,
+    /requestTrialStart|startTrialSubscription|followPaymentLink|getStripePaymentLink|setBillingPeriod/,
+  );
 });
 
 function beginCheckoutBody(): string {
   const start = source.indexOf('const beginCheckout = async (tier: SubscriptionTier) => {');
   assert.ok(start >= 0, 'beginCheckout must exist');
-  // beginCheckout ends right before the startTrial declaration.
-  const end = source.indexOf('const startTrial = async ()', start);
+  // Bound the checkout handler before the card renderer.
+  const end = source.indexOf('const renderPaidPlan', start);
   assert.ok(end > start, 'beginCheckout body must be bounded');
   return source.slice(start, end);
 }
@@ -74,23 +77,8 @@ test('startManagedCheckout receives the live tier, workspace, token, and billing
     'the managed endpoint needs the access token; without it the server cannot authorize the workspace',
   );
 
-  // The annual toggle is state, not a constant: pin that the selected period
-  // is what is sent, so flipping to annual cannot silently buy monthly. It
-  // opens on the cadence already paid, and on monthly only when that is
-  // unknown (audit F14: an annual subscriber used to land on monthly prices).
-  assert.ok(
-    source.includes(
-      "const [chosenPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>(subscription.billingPeriod ?? 'monthly');",
-    ),
-    'the billing period must be selectable state opening on the purchased cadence',
-  );
-  // What is sent is the chosen period whenever that period can be sold, and
-  // monthly only when it cannot -- never a cadence the server has not offered.
-  assert.ok(
-    source.includes("const billingPeriod: 'monthly' | 'annual' = annualAvailable ? chosenPeriod : 'monthly';"),
-    'checkout must send the chosen period when it is sellable',
-  );
-  assert.ok(!args.includes("billingPeriod: 'monthly'"), 'the period sent must be the selected one, not a constant');
+  assert.ok(source.includes("const billingPeriod = 'monthly' as const;"));
+  assert.ok(args.includes('billingPeriod,'), 'the server receives the monthly cadence, not a client price');
 });
 
 test('the primary action is disabled exactly when checkout is not ready or the plan is current', () => {
@@ -151,8 +139,7 @@ test('beginCheckout refuses before any network call when not ready', () => {
   const managedCall = body.indexOf('startManagedCheckout({');
   assert.ok(managedCall > refusedBlock, 'the managed endpoint must only be called after the readiness gate');
 
-  const paymentLinkRoute = body.indexOf('checkoutRouteFor({ managedBillingEnabled: billingEnabled,');
-  assert.ok(paymentLinkRoute > refusedBlock, 'the hosted-link route must also sit behind the readiness gate');
+  assert.doesNotMatch(body, /payment_link|followPaymentLink/);
 });
 
 test('a refused checkout tells the user the workspace was not changed', () => {
@@ -215,37 +202,6 @@ test('the pending hosted purchase notice renders with a working dismiss', () => 
   assert.ok(forgetBody.includes('setPendingPurchase(null)'), 'dismissing must clear the rendered notice immediately');
 });
 
-test('the payment-link fallback stays behind its allowlist', () => {
-  const body = beginCheckoutBody();
-  assert.ok(
-    body.includes('canUsePaymentLinkFallback(managed.code)'),
-    'only the no-managed-identity refusal may fall back to a payment link; a network error or server refusal must not',
-  );
-  assert.ok(
-    body.includes('getStripePaymentLink(tier, billingPeriod)'),
-    'the fallback link must honor the selected billing period — with no annual link configured there is no fallback',
-  );
-});
-
-test('the hosted-only route claims the purchase before leaving the page', () => {
-  assert.ok(
-    source.includes('await followPaymentLink(tier, hostedOnlyLink);'),
-    'the hosted-only primary route must go through followPaymentLink',
-  );
-  const followStart = source.indexOf('const followPaymentLink = async (');
-  assert.ok(followStart >= 0, 'followPaymentLink must exist');
-  const followBody = source.slice(followStart, source.indexOf('const openBillingPortal', followStart));
-  assert.ok(
-    followBody.includes('claimPendingHostedPurchase('),
-    'leaving for a hosted link must claim the pending purchase first, so the screen stops offering it',
-  );
-  assert.ok(
-    followBody.includes('window.location.assign(link);'),
-    'followPaymentLink is the single place that assigns to a payment link',
-  );
-  assert.equal(
-    (source.match(/window\.location\.assign\(link\)/g) || []).length,
-    1,
-    'there must be no second assign-to-link that could bypass the claim',
-  );
+test('obsolete payment links are not available to new customers', () => {
+  assert.doesNotMatch(source, /getStripePaymentLink|window\.location\.assign\(link\)/);
 });

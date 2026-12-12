@@ -10,7 +10,7 @@ import { receiptDay, localDay } from './receiptFacts.js';
 export { receiptDay } from './receiptFacts.js';
 import { hasActivePaidPlan } from './subscriptionDecision.js';
 import { compareTimestampDesc } from './format.js';
-import { subscriptionTierConfig } from './xbarRuntime.js';
+import { newCustomerOffer } from './newCustomerOffers.js';
 
 /*
  * Cost per horse per day — the number a rancher can hold a supplier, a sale
@@ -561,7 +561,8 @@ export function paybackPlan(subscription: SubscriptionProfile): PaybackPlan {
       : subscription.monthlyRate;
     return { tier: subscription.tier, monthlyRate, paying: true };
   }
-  return { tier: subscription.tier, monthlyRate: subscriptionTierConfig[subscription.tier].monthlyRate, paying: false };
+  const offer = newCustomerOffer(subscription.tier);
+  return { tier: subscription.tier, monthlyRate: offer ? offer.monthlyAmountCents / 100 : 0, paying: false };
 }
 
 /**

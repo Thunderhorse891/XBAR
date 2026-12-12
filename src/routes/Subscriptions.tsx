@@ -1,26 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  canUsePaymentLinkFallback,
-  checkoutRouteFor,
-  loadSellablePrices,
-  requestTrialStart,
-  startManagedCheckout,
-  type SellablePrices,
-} from '@/lib/billingApi';
+import { startManagedCheckout } from '@/lib/billingApi';
 import { parseCheckoutReturn, stripCheckoutReturnParam, watchCheckoutConfirmation } from '@/lib/checkoutReturn';
 import { refreshWorkspaceSubscriptionProfile } from '@/lib/cloudWorkspace';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrencyCents } from '@/lib/format';
+import { freeEntryPath, newCustomerOffer, paidOffers } from '@/lib/newCustomerOffers';
 import { isNativeApp } from '@/lib/nativePlatform';
 import {
-  claimPendingHostedPurchase,
   clearPendingHostedPurchase,
   isPendingHostedPurchase,
   pendingHostedPurchaseKey,
   pendingHostedPurchaseNotice,
   readPendingHostedPurchase,
 } from '@/lib/pendingHostedPurchase';
-import { getStripePaymentLink, stripeConfig } from '@/lib/platformConfig';
+import { stripeConfig } from '@/lib/platformConfig';
 import { productEvent, productEventNames } from '@/lib/productEvents';
 import { revenuePlanMatrix } from '@/lib/revenuePlanMatrix';
 import { trackRuntimeEvent } from '@/lib/runtimeEvents';
@@ -31,17 +24,16 @@ import {
   isEntitledBillingState,
   hasActivePaidPlan,
   isSubscriptionRecoverable,
-  recommendedTier,
 } from '@/lib/subscriptionDecision';
 import { subscriptionPlans } from '@/lib/subscriptionPlans';
-import { canStartTrial, getTrialState, trialDaysRemaining, trialStatusCopy } from '@/lib/trialSubscription';
+import { getTrialState, trialDaysRemaining, trialStatusCopy } from '@/lib/trialSubscription';
 import { useCloudStore } from '@/store/useCloudStore';
 import { useUiStore } from '@/store/useUiStore';
 import { useCurrentRoleCapability, useWorkspaceReady, useXbarStore } from '@/store/useXbarStore';
-import type { SubscriptionProfile, SubscriptionTier } from '@/types/xbar';
+import type { SubscriptionTier } from '@/types/xbar';
 import './checkoutExperience.css';
 
-const tiers: SubscriptionTier[] = ['Starter', 'Professional', 'Ranch Ops', 'Enterprise'];
+const tiers = paidOffers.map((offer) => offer.tier);
 
 type CheckoutErrorContext = {
   tier: SubscriptionTier;
@@ -69,7 +61,6 @@ export default function Subscriptions() {
   const session = useCloudStore((state) => state.session);
   const workspaceId = useCloudStore((state) => state.workspaceId);
   const pushToast = useUiStore((state) => state.pushToast);
-  const startTrialSubscription = useXbarStore((state) => state.startTrialSubscription);
   const [checkoutTier, setCheckoutTier] = useState<SubscriptionTier | null>(null);
   const [checkoutError, setCheckoutError] = useState<(CheckoutErrorContext & { message: string }) | null>(null);
   const checkoutErrorAttempt = useRef<CheckoutErrorContext | null>(null);
@@ -98,28 +89,6 @@ export default function Subscriptions() {
       unsubscribeWorkspace();
     };
   }, [clearCheckoutError]);
-  const [trialStarting, setTrialStarting] = useState(false);
-  // Billing period for plan display and checkout. Annual is 10x monthly (2
-  // months free). The server fails closed when an annual price id is not
-  // configured, so selecting annual before Stripe is set up cannot sell the
-  // wrong period — checkout refuses instead.
-  //
-  // It opens on the cadence the workspace already pays (audit F14): an annual
-  // subscriber who lands here is shown annual prices, not monthly ones.
-  const [chosenPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>(subscription.billingPeriod ?? 'monthly');
-  // What the server can sell, read before a cadence is offered. Null until it
-  // answers, and null if it never does -- either way only monthly is offered.
-  const [sellable, setSellable] = useState<SellablePrices | null>(null);
-  useEffect(() => {
-    if (!stripeConfig.managedBillingEnabled) return;
-    let cancelled = false;
-    void loadSellablePrices().then((prices) => {
-      if (!cancelled) setSellable(prices);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   // After a lapse, `tier` is the baseline the workspace fell back to, so
   // recommending from it offers Professional to someone who just lost
   // Enterprise. purchasedTier is what they had.
@@ -135,48 +104,16 @@ export default function Subscriptions() {
   // workspace has purchasedTier === tier, and there the upgrade recommendation
   // is exactly what the screen should lead with.
   const lapsedTier = isEntitledBillingState(subscription.billingState) ? undefined : subscription.purchasedTier;
-  const defaultDecisionTier = requestedTier ?? lapsedTier ?? recommendedTier(subscription.tier);
+  const defaultDecisionTier = requestedTier ?? (lapsedTier && tiers.includes(lapsedTier) ? lapsedTier : 'Professional');
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(defaultDecisionTier);
   const decisionTier = selectedTier;
-  const decisionConfig = subscriptionPlans[decisionTier];
+  const decisionOffer = newCustomerOffer(decisionTier)!;
   const decisionProfile = revenuePlanMatrix[decisionTier];
   const hasManagedIdentity = Boolean(session?.access_token && workspaceId);
-  const [verifiedMissingBillingRow, setVerifiedMissingBillingRow] = useState<{
-    workspaceId: string;
-    profile: SubscriptionProfile;
-    status: 'missing' | 'present' | 'error';
-  } | null>(null);
-  useEffect(() => {
-    if (!hasManagedIdentity || !workspaceId) return;
-    let cancelled = false;
-    void refreshWorkspaceSubscriptionProfile(workspaceId)
-      .then((result) => {
-        if (!cancelled)
-          setVerifiedMissingBillingRow({
-            workspaceId,
-            profile: subscription,
-            status: !result.ok ? 'error' : result.profile === null ? 'missing' : 'present',
-          });
-      })
-      .catch(() => {
-        if (!cancelled) setVerifiedMissingBillingRow({ workspaceId, profile: subscription, status: 'error' });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [hasManagedIdentity, workspaceId, subscription, session?.access_token]);
   const billingEnabled = stripeConfig.managedBillingEnabled;
-  // Annual is offered only where it can actually be bought: an annual price the
-  // server confirms it holds, or an annual payment link. Managed billing being
-  // on is not that -- production offered annual with no annual price set, and a
-  // buyer who chose it got a refusal at the moment of paying.
-  const annualManaged =
-    billingEnabled && Boolean(sellable?.managed && tiers.some((tier) => sellable.annual[tier] === true));
-  const annualAvailable = annualManaged || tiers.some((tier) => Boolean(getStripePaymentLink(tier, 'annual')));
-  // The cadence every price, label and checkout below uses: the one chosen when
-  // it can be sold, monthly otherwise, so no screen quotes a price nobody can pay.
-  const billingPeriod: 'monthly' | 'annual' = annualAvailable ? chosenPeriod : 'monthly';
-  const selectedPaymentLink = Boolean(getStripePaymentLink(decisionTier, billingPeriod));
+  // Only new monthly offers are sold here. Existing contract cadence is displayed separately.
+  const billingPeriod = 'monthly' as const;
+  const selectedPaymentLink = false;
   /*
    * Read once per render and passed to every billing decision below.
    *
@@ -202,7 +139,6 @@ export default function Subscriptions() {
    * bought behind it.
    */
   const selectedCheckoutConfigured = !nativeApp && (billingEnabled || selectedPaymentLink);
-  const starterSetup = subscription.tier === 'Starter' && subscription.monthlyRate === 0;
   // A workspace whose Stripe subscription can still bill it. Buying here would
   // open a second one beside it, so every checkout path is blocked.
   //
@@ -258,36 +194,9 @@ export default function Subscriptions() {
     clearCheckoutError,
   ]);
 
-  const selectBillingPeriod = (period: 'monthly' | 'annual') => {
-    if (period !== billingPeriod) clearCheckoutError();
-    setBillingPeriod(period);
-  };
-  /*
-   * Trial state: 'none' | 'active' | 'expired', computed from the profile's
-   * recorded trial start. Native apps never get the trial CTA — Apple treats
-   * in-app "free trial" offers as digital-goods language under 3.1.1, and the
-   * trial is web-only until the iOS path decision lands.
-   */
   const trialState = getTrialState(subscription.trialStart);
   const trialDaysLeft = trialState === 'active' ? trialDaysRemaining(subscription.trialStart) : 0;
   const trialCopy = trialStatusCopy(trialState, trialDaysLeft);
-  const billingRowVerified =
-    verifiedMissingBillingRow?.workspaceId === workspaceId && verifiedMissingBillingRow?.profile === subscription;
-  const trialVerificationRequired =
-    hasManagedIdentity && starterSetup && subscription.billingState === 'Manual Billing';
-  const trialVerificationBlocked =
-    trialVerificationRequired && (!billingRowVerified || verifiedMissingBillingRow?.status === 'error');
-  const trialVerificationLabel = trialVerificationBlocked
-    ? billingRowVerified
-      ? 'Billing check failed — refresh to retry'
-      : 'Checking trial eligibility…'
-    : null;
-  const trialCanStart = canStartTrial(subscription, {
-    nativeApp,
-    canManageBilling,
-    localOrMissingBillingRow:
-      !hasManagedIdentity || (billingRowVerified && verifiedMissingBillingRow?.status === 'missing'),
-  });
   /*
    * Where a workspace that already has a subscription is sent instead.
    *
@@ -314,7 +223,7 @@ export default function Subscriptions() {
     subscriptionRecoverable,
     nativeApp,
   });
-  const continuePath = workspaceReady ? '/' : '/setup';
+  const continueWithoutPayment = () => navigate(freeEntryPath(workspaceReady));
   const checkoutReadinessLabel = selectedCheckoutConfigured
     ? 'Secure checkout opens next.'
     : 'Billing is not configured yet, so plans cannot be purchased in the app.';
@@ -466,59 +375,6 @@ export default function Subscriptions() {
     });
   }, [checkoutReturnState, workspaceId, emit, pushToast]);
 
-  /*
-   * THE only way this screen follows a payment link.
-   *
-   * There are two routes to one — the hosted-only primary route, and the
-   * `no_managed_identity` fallback — and they are the same act with the same
-   * consequence: a static link that cannot associate its subscription with a
-   * workspace, in a deployment with no webhook to confirm it. Guarding one and
-   * not the other is exactly the mistake that shipped, so there is no second
-   * `assign` to forget: both go through here.
-   */
-  const followPaymentLink = async (tier: SubscriptionTier, link: string, managedFailure?: string) => {
-    /*
-     * Nothing here knows whether the last payment went through — that is what
-     * the missing webhook was for. It does know one was started, and that is
-     * enough to stop offering the same purchase again.
-     */
-    /*
-     * CLAIM the purchase; do not read and then write.
-     *
-     * Reading storage instead of this tab's cached state fixed the tab that
-     * decided from a stale snapshot, but it left a narrower window open: two
-     * tabs clicking at the same moment can both finish the read before either
-     * writes, and a check-then-set that both sides pass guards nothing. The
-     * claim does the read and the write inside one cross-tab lock, so the
-     * second tab looks only after the first has finished writing.
-     */
-    const claim = await claimPendingHostedPurchase(
-      { tier, startedAt: new Date().toISOString(), workspaceId },
-      new Date(),
-      !subscriptionActive,
-    );
-    if (!claim.claimed) {
-      setPendingPurchase(claim.blockedBy);
-      emit(productEventNames.checkoutFailed, { tier, reason: 'hosted_purchase_pending' }, 'warning');
-      pushToast({
-        title: 'A purchase is already waiting to be activated',
-        message: pendingHostedPurchaseNotice(claim.blockedBy),
-        tone: 'warning',
-      });
-      setCheckoutTier(null);
-      return;
-    }
-
-    setPendingPurchase(claim.pending);
-
-    if (managedFailure) {
-      emit(productEventNames.checkoutRedirected, { tier, method: 'payment_link', managedFailure }, 'warning');
-    } else {
-      emit(productEventNames.checkoutRedirected, { tier, method: 'payment_link' });
-    }
-    window.location.assign(link);
-  };
-
   const openBillingPortal = () => {
     if (!billingPortalAction) return;
     emit(productEventNames.checkoutRedirected, { tier: subscription.tier, method: 'billing_portal' });
@@ -549,7 +405,7 @@ export default function Subscriptions() {
       billingEnabled,
       canManageBilling,
       hasManagedIdentity,
-      hasPaymentLink: Boolean(getStripePaymentLink(tier, billingPeriod)),
+      hasPaymentLink: false,
       checkoutInProgress: false,
       subscriptionRecoverable,
       subscriptionActive,
@@ -580,21 +436,6 @@ export default function Subscriptions() {
       return;
     }
 
-    /*
-     * A hosted-link-only deployment never calls the managed endpoint at all.
-     *
-     * Not a fallback — the primary route. With managed billing off the
-     * endpoint refuses with no code before reading any billing row, and the
-     * allowlist below then rightly declines to follow it, which suppressed the
-     * one checkout route such a deployment has. See `checkoutRouteFor` for why
-     * skipping the request costs no protection.
-     */
-    const hostedOnlyLink = getStripePaymentLink(tier, billingPeriod);
-    if (checkoutRouteFor({ managedBillingEnabled: billingEnabled, paymentLink: hostedOnlyLink }) === 'payment_link') {
-      await followPaymentLink(tier, hostedOnlyLink);
-      return;
-    }
-
     const managed = await startManagedCheckout({
       tier,
       workspaceId,
@@ -604,39 +445,6 @@ export default function Subscriptions() {
     if (managed.ok) {
       emit(productEventNames.checkoutRedirected, { tier, method: 'managed' });
       window.location.assign(managed.url);
-      return;
-    }
-
-    /*
-     * The payment link is reached only when there was no identity to check.
-     *
-     * It is an unguarded `mode: 'subscription'` checkout that consults no
-     * billing row, so following it after the endpoint refused undid the refusal
-     * completely — the customer saw an ordinary Stripe page and paid twice.
-     * Blocking a list of refusal codes was not enough: `fetch` rejecting or a
-     * malformed body produces an UNCODED failure, and in exactly those cases the
-     * endpoint's guard never ran, so a workspace with a live subscription still
-     * got the link. A network error says nothing about whether a customer
-     * already pays us.
-     *
-     * So the rule is an allowlist. Only `no_managed_identity` — no workspace id,
-     * no access token, therefore no billing row that could hold a subscription —
-     * falls back, which is how a local-only workspace legitimately buys a plan.
-     */
-    // The fallback honors the selected billing period: with no annual link
-    // configured there is no fallback, which is what keeps an annual
-    // selection from silently buying the monthly link.
-    const fallback = canUsePaymentLinkFallback(managed.code) ? getStripePaymentLink(tier, billingPeriod) : '';
-    if (fallback) {
-      /*
-       * The same guard as the hosted-only route, because this is the same act.
-       * A static link cannot tell Stripe which workspace it belongs to, and
-       * there is no webhook to confirm it either way — so returning to this
-       * page after paying left checkout enabled and bought a second
-       * subscription. It shipped guarded on one branch and not the other,
-       * which is why both now go through `followPaymentLink`.
-       */
-      await followPaymentLink(tier, fallback, managed.message);
       return;
     }
 
@@ -650,83 +458,18 @@ export default function Subscriptions() {
     setCheckoutTier(null);
   };
 
-  const startTrial = async () => {
-    if (trialVerificationBlocked) return;
-    if (subscriptionRecoverable && billingPortalAction) {
-      openBillingPortal();
-      return;
-    }
-    // First-run onboarding keeps its own path: this screen doubles as the
-    // setup flow before the workspace is ready.
-    if (!workspaceReady) {
-      navigate('/setup');
-      return;
-    }
-    // An active or expired trial has no action here — the countdown or the
-    // upgrade prompt is the content, and the plan list below is the way up.
-    if (trialState !== 'none') {
-      navigate('/');
-      return;
-    }
-    // Everyone who cannot start a trial (no billing permission, native app,
-    // already on a paid plan) keeps the old behavior: continue on the Starter
-    // path. The button says so; it must not silently do nothing.
-    if (!trialCanStart || trialStarting) {
-      navigate(continuePath);
-      return;
-    }
-
-    setTrialStarting(true);
-    try {
-      // Cloud workspaces record the trial on the server: the client cannot
-      // grant itself one. Local-only workspaces apply it directly — there is
-      // no server to call and the profile persists on this device.
-      const startedAt = hasManagedIdentity
-        ? await requestTrialStart({ workspaceId: workspaceId ?? '', accessToken: session?.access_token ?? '' }).then(
-            (result) => {
-              if (!result.ok) {
-                pushToast({ title: 'Trial could not start', message: result.message, tone: 'error' });
-                return null;
-              }
-              return result.trial.startedAt;
-            },
-          )
-        : new Date().toISOString();
-
-      if (!startedAt) return;
-      const applied = startTrialSubscription(startedAt);
-      if (applied.ok) {
-        emit(productEventNames.trialStarted, { plan: 'Professional' });
-        pushToast({
-          title: 'Professional trial started',
-          message: 'You have 14 days of full Professional access. No card was charged.',
-        });
-      } else {
-        // The server already recorded the trial, so this is a local-view
-        // problem, not a lost trial: the next cloud load reads the record.
-        pushToast({
-          title: 'Trial started',
-          message: `${applied.message} Reload the page to see your Professional access.`,
-          tone: 'warning',
-        });
-      }
-    } finally {
-      setTrialStarting(false);
-    }
-  };
-
   const renderPaidPlan = (tier: SubscriptionTier) => {
     const config = subscriptionPlans[tier];
+    const offer = newCustomerOffer(tier)!;
     const profile = revenuePlanMatrix[tier];
     const highlighted = tier === decisionTier;
     const paidCurrent = isCurrentPaidPlan(subscription, tier);
-    const setupCurrent = tier === 'Starter' && starterSetup;
     const busy = checkoutTier === tier;
     const readiness = getCheckoutReadiness({
       billingEnabled,
       canManageBilling,
       hasManagedIdentity,
-      hasPaymentLink: Boolean(getStripePaymentLink(tier, billingPeriod)),
+      hasPaymentLink: false,
       checkoutInProgress: checkoutTier !== null,
       subscriptionRecoverable,
       subscriptionActive,
@@ -735,7 +478,7 @@ export default function Subscriptions() {
     });
     const chooseTier = () => {
       selectTier(tier);
-      if (paidCurrent || setupCurrent) return;
+      if (paidCurrent) return;
       if (!readiness.ready) {
         // A subscription already exists, so this cannot open checkout — but it
         // can open the place where that subscription is actually changed.
@@ -749,7 +492,7 @@ export default function Subscriptions() {
     return (
       <article
         id={planAnchor(tier)}
-        className={`checkout-plan${highlighted ? ' checkout-plan--selected' : ''}${paidCurrent || setupCurrent ? ' checkout-plan--active' : ''}`}
+        className={`checkout-plan${highlighted ? ' checkout-plan--selected' : ''}${paidCurrent ? ' checkout-plan--active' : ''}`}
         key={tier}
       >
         <div>
@@ -758,8 +501,8 @@ export default function Subscriptions() {
           <p>{profile.fit}</p>
         </div>
         <div className="checkout-plan__price">
-          <strong>{formatCurrency(billingPeriod === 'annual' ? config.annualRate : config.monthlyRate)}</strong>
-          <small>{billingPeriod === 'annual' ? '/ year · 2 months free' : '/ month'}</small>
+          <strong>{formatCurrencyCents(offer.monthlyAmountCents / 100)}</strong>
+          <small>/ month</small>
         </div>
         <ul>
           <li>{formatLimit(config.limits.horseLimit, 'horses')}</li>
@@ -772,17 +515,12 @@ export default function Subscriptions() {
             reason to stop showing what it contains. */}
         <ul className="checkout-plan__features">
           {config.featureFlags.map((feature) => (
-            <li key={feature}>{feature}</li>
+            <li key={feature}>{feature.replace('Everything in Starter', 'Everything in Free')}</li>
           ))}
         </ul>
-        {paidCurrent || setupCurrent ? (
-          <button
-            type="button"
-            disabled={checkoutTier !== null}
-            title={`View ${paidCurrent ? 'current plan' : 'Starter setup'} details`}
-            onClick={chooseTier}
-          >
-            {paidCurrent ? 'View current plan' : 'View Starter setup'}
+        {paidCurrent ? (
+          <button type="button" disabled={checkoutTier !== null} title="View current plan details" onClick={chooseTier}>
+            View current plan
           </button>
         ) : (
           <button
@@ -801,11 +539,7 @@ export default function Subscriptions() {
           </button>
         )}
         <small>
-          {paidCurrent
-            ? 'Your active paid capacity.'
-            : setupCurrent
-              ? 'No paid Starter subscription is active yet.'
-              : readiness.reason}
+          {paidCurrent ? 'New monthly offer. Your existing price is shown above and is unchanged.' : readiness.reason}
         </small>
       </article>
     );
@@ -819,8 +553,8 @@ export default function Subscriptions() {
             <p>Billing</p>
             <h1 id="checkout-title">Review Billing</h1>
             <span>
-              Choose the tier that fits your workflow. Plans change only after checkout succeeds — nothing here changes
-              your workspace on its own.
+              Choose the tier that fits your workflow. Paid access changes only after server confirmation. Continuing
+              with Free does not start a trial or change an existing subscription.
             </span>
           </div>
 
@@ -869,72 +603,46 @@ export default function Subscriptions() {
             </div>
           )}
 
-          <div className="checkout-trial">
+          <article className="checkout-trial" aria-label="Free plan">
             <div>
-              {!workspaceReady ? (
-                <>
-                  <span>Starter setup</span>
-                  <h2>Start with XBAR</h2>
-                  <p>No payment is collected in this local setup flow. Paid plans require completed checkout.</p>
-                </>
-              ) : (
-                <>
-                  <span>{trialCopy.eyebrow}</span>
-                  <h2>{trialCopy.heading}</h2>
-                  <p>{trialCopy.message}</p>
-                </>
+              <span>Free</span>
+              <h2>$0 / month</h2>
+              <p>
+                Keep horse records, photos, paperwork and care notes together. No card required. No automatic paid
+                conversion.
+              </p>
+              {trialState !== 'none' && (
+                <p>
+                  {trialCopy.heading} {trialCopy.message}
+                </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={startTrial}
-              disabled={trialVerificationBlocked || (trialState === 'none' && trialCanStart && trialStarting)}
-            >
-              {trialVerificationLabel
-                ? trialVerificationLabel
-                : subscriptionRecoverable && billingPortalAction
-                  ? billingPortalAction.label
-                  : !workspaceReady
-                    ? 'Continue setup'
-                    : trialState === 'active'
-                      ? 'Continue'
-                      : trialState === 'expired'
-                        ? 'Continue'
-                        : trialCanStart
-                          ? trialStarting
-                            ? 'Starting trial…'
-                            : 'Start 14-day trial'
-                          : 'Continue'}
+            <button type="button" onClick={continueWithoutPayment}>
+              {subscriptionActive || subscriptionRecoverable || trialState !== 'none'
+                ? 'Continue to workspace'
+                : 'Continue with Free'}
             </button>
             <small>
-              {starterSetup
-                ? 'Setup active'
-                : trialState === 'active'
-                  ? `${trialDaysLeft} of 14 days left · full Professional access`
-                  : trialState === 'expired'
-                    ? 'Pick a plan below to keep going'
-                    : `${formatLimit(subscriptionPlans.Starter.limits.horseLimit, 'horses')} and ${formatLimit(subscriptionPlans.Starter.limits.documentLimit, 'documents')}`}
+              {subscriptionActive || subscriptionRecoverable
+                ? 'Your existing subscription is unchanged.'
+                : 'No checkout or trial starts when you continue.'}
             </small>
-          </div>
+          </article>
 
-          {annualAvailable && (
-            <div className="checkout-billing-toggle" role="group" aria-label="Billing period">
-              <button
-                type="button"
-                aria-pressed={billingPeriod === 'monthly'}
-                className={billingPeriod === 'monthly' ? 'checkout-billing-toggle--active' : ''}
-                onClick={() => selectBillingPeriod('monthly')}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                aria-pressed={billingPeriod === 'annual'}
-                className={billingPeriod === 'annual' ? 'checkout-billing-toggle--active' : ''}
-                onClick={() => selectBillingPeriod('annual')}
-              >
-                Annual <small>2 months free</small>
-              </button>
+          {(subscriptionActive || subscriptionRecoverable) && (
+            <div className="checkout-return-banner" role="status" aria-label="Existing subscription">
+              <strong>Existing subscription: {subscription.purchasedTier ?? subscription.tier}</strong>
+              <p>
+                {subscription.billingPeriod === 'annual'
+                  ? subscription.annualRate === undefined
+                    ? 'Existing annual rate unavailable.'
+                    : `${formatCurrencyCents(subscription.annualRate)} / year`
+                  : subscription.billingPeriod === 'monthly'
+                    ? `${formatCurrencyCents(subscription.monthlyRate)} / month`
+                    : 'Existing billing cadence unavailable.'}{' '}
+                Your existing price and access are unchanged. Manage cancellation or payment details through your
+                existing billing controls.
+              </p>
             </div>
           )}
 
@@ -951,23 +659,9 @@ export default function Subscriptions() {
           </div>
 
           <div className="checkout-total">
-            <span>
-              {selectedCheckoutConfigured
-                ? 'Due at checkout'
-                : billingPeriod === 'annual'
-                  ? 'Annual price'
-                  : 'Monthly price'}
-            </span>
-            <strong>
-              {formatCurrency(billingPeriod === 'annual' ? decisionConfig.annualRate : decisionConfig.monthlyRate)}
-            </strong>
-            <small>
-              {selectedCheckoutConfigured
-                ? billingPeriod === 'annual'
-                  ? 'then annually'
-                  : 'then monthly'
-                : 'not charged in app'}
-            </small>
+            <span>{selectedCheckoutConfigured ? 'Due at checkout' : 'Monthly price'}</span>
+            <strong>{formatCurrencyCents(decisionOffer.monthlyAmountCents / 100)}</strong>
+            <small>{selectedCheckoutConfigured ? 'then monthly' : 'not charged in app'}</small>
           </div>
 
           {selectedReadiness.mode === 'manual' ? (
@@ -1030,7 +724,7 @@ export default function Subscriptions() {
               <>
                 <div>
                   <span>Billing</span>
-                  <strong>{billingPeriod === 'annual' ? 'Annual' : 'Monthly'}</strong>
+                  <strong>Monthly</strong>
                 </div>
                 <div>
                   <span>Payment</span>
@@ -1094,21 +788,10 @@ export default function Subscriptions() {
                       : 'Continue to secure checkout'}
             </button>
           )}
-          <button
-            className="checkout-secondary-action"
-            type="button"
-            onClick={startTrial}
-            disabled={trialVerificationBlocked || (trialCanStart && trialStarting)}
-          >
-            {trialVerificationLabel
-              ? trialVerificationLabel
-              : subscriptionRecoverable && billingPortalAction
-                ? billingPortalAction.label
-                : trialCanStart
-                  ? trialStarting
-                    ? 'Starting trial…'
-                    : 'Start 14-day Professional trial instead'
-                  : 'Continue with Starter setup'}
+          <button className="checkout-secondary-action" type="button" onClick={continueWithoutPayment}>
+            {subscriptionActive || subscriptionRecoverable || trialState !== 'none'
+              ? 'Continue to workspace'
+              : 'Continue with Free — no card required'}
           </button>
           {/*
             Said plainly, because the alternative is a customer staring at a

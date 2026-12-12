@@ -99,7 +99,7 @@ export function cinematicHome(plans) {
 
 <section class="landing-section landing-plans-section" aria-labelledby="plans-title">
   <div class="wrap"><div class="landing-section-heading" data-landing-reveal><div><p class="landing-eyebrow">Room for your operation</p><h2 id="plans-title">Start with your horses.<br />Grow from there.</h2></div><p>Choose the capacity and tools your operation needs. <a href="/pricing">Compare all plan details</a>.</p></div>
-  <div class="landing-plans">${plans.map((plan) => `<a class="landing-plan" href="/pricing" data-landing-reveal><h3>${esc(plan.tier)}</h3><p class="landing-plan-price">$${plan.monthlyRate}<span>/month</span></p><p>${esc(plan.fit)}</p><span class="landing-plan-link">View plan <span aria-hidden="true">↗</span></span></a>`).join('')}</div></div>
+  <div class="landing-plans">${plans.map((plan) => `<a class="landing-plan" href="/pricing" data-landing-reveal><h3>${esc(plan.name)}</h3><p class="landing-plan-price">$${plan.monthlyRate}<span>/month</span></p><p>${esc(plan.fit)}</p><span class="landing-plan-link">View plan <span aria-hidden="true">↗</span></span></a>`).join('')}</div></div>
 </section>
 
 <section class="landing-close wrap" aria-labelledby="close-title" data-landing-reveal><div><p class="landing-eyebrow">Keep the story with the horse</p><h2 id="close-title">Your next chapter<br />starts with a clear record.</h2></div><div><a class="btn btn--primary" href="${APP_SIGNUP}" rel="nofollow">Create your workspace</a><a class="landing-text-link" href="/demo">Take the product tour <span aria-hidden="true">↗</span></a></div></section>`,

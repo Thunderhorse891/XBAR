@@ -1,16 +1,8 @@
-// Public pricing data rendered on the static marketing site.
-//
-// This mirrors `subscriptionTierConfig` in src/lib/xbarRuntime.ts (the tier
-// config cannot be imported here because its module graph uses .js-suffixed
-// TS imports that Node cannot resolve outside the bundler). The unit test
-// tests/marketingSite.test.ts fails the build if the two ever drift, so the
-// numbers published on /pricing are always the numbers the app enforces.
+import offers from '../../shared/new-customer-offers.json' with { type: 'json' };
 
-export const marketingPlans = [
+const capacityPlans = [
   {
     tier: 'Starter',
-    monthlyRate: 12,
-    annualRate: 120,
     fit: 'For smaller records-driven operations getting out of spreadsheets.',
     features: [
       'Keep clean records — horses, care, documents, expenses, reminders',
@@ -29,8 +21,6 @@ export const marketingPlans = [
   },
   {
     tier: 'Professional',
-    monthlyRate: 29,
-    annualRate: 290,
     featured: true,
     fit: 'For active breeding and sale businesses that need stronger workflows.',
     features: [
@@ -51,8 +41,6 @@ export const marketingPlans = [
   },
   {
     tier: 'Ranch Ops',
-    monthlyRate: 79,
-    annualRate: 790,
     fit: 'For multi-user operations with significant record volume.',
     features: [
       'Everything in Professional',
@@ -69,24 +57,29 @@ export const marketingPlans = [
       sharedAccessSeatLimit: 40,
     },
   },
-  {
-    tier: 'Enterprise',
-    monthlyRate: 199,
-    annualRate: 1990,
-    fit: 'For larger businesses that need the highest operating capacity.',
-    features: [
-      'Everything in Ranch Ops',
-      'Scale and control for large rosters and teams',
-      '60 team seats and 200 client seats',
-      '20,000 documents and 2,500 GB storage',
-    ],
-    limits: {
-      horseLimit: 2000,
-      seatLimit: 60,
-      documentLimit: 20000,
-      salePacketLimit: 2000,
-      storageLimitGb: 2500,
-      sharedAccessSeatLimit: 200,
-    },
-  },
 ];
+
+export const marketingPlans = offers.map((offer) => {
+  const capacity = capacityPlans.find((plan) => plan.tier === offer.tier);
+  if (!capacity) throw new Error(`Missing capacity copy for ${offer.tier}`);
+  const free = !offer.requiresCheckout;
+  return {
+    ...offer,
+    monthlyRate: offer.monthlyAmountCents / 100,
+    fit: capacity.fit,
+    featured: capacity.featured,
+    features: free
+      ? ['Horse records, photos, paperwork and care notes', 'No card required', 'No automatic paid conversion']
+      : capacity.features.map((feature) => feature.replace('Everything in Starter', 'Everything in Free')),
+    limits: free
+      ? {
+          horseLimit: 5,
+          seatLimit: 1,
+          documentLimit: 250,
+          salePacketLimit: 2,
+          storageLimitGb: null,
+          sharedAccessSeatLimit: null,
+        }
+      : capacity.limits,
+  };
+});

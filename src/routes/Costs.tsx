@@ -1,3 +1,4 @@
+import { subscriptionDisplayName } from '@/lib/newCustomerOffers';
 import { type CSSProperties, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Download, Printer, Receipt, Wheat } from 'lucide-react';
@@ -64,7 +65,8 @@ export default function Costs() {
   // The rate being paid now, or the list price of the plan the workspace is
   // on when nothing is being paid — never a lapsed plan's stored rate.
   const plan = paybackPlan(subscription);
-  const planPrice = plan.paying ? `your ${plan.tier} plan's monthly price` : `the ${plan.tier} plan's list price`;
+  const planName = subscriptionDisplayName(plan);
+  const planPrice = plan.paying ? `your ${planName} plan's monthly price` : `the ${planName} plan's list price`;
   const payback = useMemo(() => buildSubscriptionPayback(costs, plan.monthlyRate), [costs, plan.monthlyRate]);
   const trendValues = costs.trend.flatMap((point) => (point.perHorsePerDay === null ? [] : [point.perHorsePerDay]));
   const logFeed = () => openQuickCreate({ action: 'Add Expense' });
@@ -197,7 +199,7 @@ export default function Costs() {
                     : ''
                 }.`
               : payback.planPerHorsePerDay !== null && payback.shareOfDailyCost !== null
-                ? `XBAR ${plan.tier}${plan.paying ? '' : ' at list price'} per horse per day — ${shareLabel(payback.shareOfDailyCost)} of what each horse already costs you.`
+                ? `XBAR ${planName}${plan.paying ? '' : ' at list price'} per horse per day — ${shareLabel(payback.shareOfDailyCost)} of what each horse already costs you.`
                 : 'Add your horses and log receipts to measure the plan against what each horse costs.'}
           </span>
         </div>

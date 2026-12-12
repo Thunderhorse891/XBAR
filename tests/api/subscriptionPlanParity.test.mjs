@@ -33,11 +33,11 @@ function appTierConfigSource() {
 const marketingByTier = Object.fromEntries(marketingPlans.map((plan) => [plan.tier, plan]));
 const TIERS = ['Starter', 'Professional', 'Ranch Ops', 'Enterprise'];
 
-test('all three sources define exactly the same tiers', () => {
+test('historical tiers remain while new public sales expose only Free and the two paid tiers', () => {
   assert.deepEqual(Object.keys(subscriptionPlans), TIERS);
   assert.deepEqual(
     marketingPlans.map((plan) => plan.tier),
-    TIERS,
+    ['Starter', 'Professional', 'Ranch Ops'],
   );
 
   const source = appTierConfigSource();
@@ -48,24 +48,22 @@ test('all three sources define exactly the same tiers', () => {
 });
 
 for (const tier of TIERS) {
-  test(`${tier}: server price and limits match the published ones`, () => {
+  test(`${tier}: historical client/server pricing remains consistent and advertised paid capacity is enforced`, () => {
     const server = subscriptionPlans[tier];
     const marketing = marketingByTier[tier];
 
-    assert.equal(
-      server.monthlyRate,
-      marketing.monthlyRate,
-      `${tier} is billed at ${server.monthlyRate} but advertised at ${marketing.monthlyRate}`,
-    );
-    assert.equal(
-      server.annualRate,
-      marketing.annualRate,
-      `${tier} annual is billed at ${server.annualRate} but advertised at ${marketing.annualRate}`,
-    );
-
-    // deepEqual both ways: a limit present on one side and absent on the other
-    // is drift too, not just a differing number.
-    assert.deepEqual(server.limits, marketing.limits, `${tier} server limits differ from the ones on the pricing page`);
+    // New offer prices are separate from legacy contract defaults; neither
+    // server nor client legacy pricing may be silently rewritten.
+    const source = appTierConfigSource();
+    const key = tier.includes(' ') ? `'${tier}'` : tier;
+    const block = source.slice(source.indexOf(`${key}: {`));
+    assert.equal(server.monthlyRate, Number(block.match(/monthlyRate: ([0-9.]+)/)[1]));
+    assert.equal(server.annualRate, Number(block.match(/annualRate: ([0-9.]+)/)[1]));
+    if (marketing?.requiresCheckout) assert.deepEqual(server.limits, marketing.limits);
+    if (marketing && !marketing.requiresCheckout) {
+      for (const name of ['horseLimit', 'seatLimit', 'documentLimit', 'salePacketLimit'])
+        assert.equal(marketing.limits[name], server.limits[name]);
+    }
   });
 
   test(`${tier}: the numbers in the feature copy match the enforced limits`, () => {
@@ -81,7 +79,7 @@ for (const tier of TIERS) {
     const { limits, featureFlags } = subscriptionPlans[tier];
     const sources = {
       server: featureFlags.join(' '),
-      marketing: marketingByTier[tier].features.join(' '),
+      ...(marketingByTier[tier]?.requiresCheckout ? { marketing: marketingByTier[tier].features.join(' ') } : {}),
     };
 
     const advertised = [

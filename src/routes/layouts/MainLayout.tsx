@@ -1,3 +1,4 @@
+import { subscriptionDisplayName } from '@/lib/newCustomerOffers';
 import { useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -151,7 +152,7 @@ export default function MainLayout() {
   const notifications = pendingReview + pendingTransfers + careDueCount + expiringForBell;
 
   const ranchName = workspaceProfile.ranchName || workspaceProfile.businessName || 'Your ranch';
-  const planTier = subscription?.tier || 'Starter';
+  const planTier = subscriptionDisplayName(subscription);
   const accountInitials = (cloudSession?.user?.email ?? currentRole ?? 'XB')
     .replace(/@.*/, '')
     .slice(0, 2)

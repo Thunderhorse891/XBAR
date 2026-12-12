@@ -126,7 +126,7 @@ test('billing screen verifies a return without claiming that the query string pr
 
 test('billing screen polls the cloud profile and activates the plan only when the row says paid', () => {
   const source = readRepoFile('src/routes/Subscriptions.tsx');
-  assert.match(source, /refreshWorkspaceSubscriptionProfile\(workspaceId\)/);
+  assert.match(source, /refreshWorkspaceSubscriptionProfile\(workspaceId(?:, signal)?\)/);
   assert.match(source, /watchCheckoutConfirmation\(\{/);
   assert.match(source, /refreshWorkspaceSubscriptionProfile\(workspaceId, signal\)/);
   assert.match(source, /useXbarStore\.setState\(\{ subscription: profile \}\)/);

@@ -1,4 +1,5 @@
 import { apiConfig } from './platformConfig.js';
+import { newCustomerOffer } from './newCustomerOffers.js';
 import { UPGRADE_FEATURES, type UpgradeFeature } from '../../api/_lib/upgrade-features.js';
 
 export { UPGRADE_FEATURES };
@@ -19,13 +20,15 @@ export type UpgradeOffer = {
 export function validUpgradeOffer(value: unknown, attemptId: string, feature: UpgradeFeature): value is UpgradeOffer {
   if (!value || typeof value !== 'object') return false;
   const offer = value as UpgradeOffer;
+  const catalogOffer = newCustomerOffer(offer.targetTier);
   return (
+    catalogOffer?.requiresCheckout === true &&
     offer.attemptId === attemptId &&
     offer.feature === feature &&
     offer.targetTier === UPGRADE_FEATURES[feature].tier &&
-    ['monthly', 'annual'].includes(offer.billingPeriod) &&
+    offer.billingPeriod === 'monthly' &&
     offer.currency === 'USD' &&
-    [0, 10].includes(offer.discountPercent) &&
+    offer.discountPercent === 0 &&
     typeof offer.checkoutAvailable === 'boolean' &&
     ((!offer.checkoutAvailable &&
       offer.regularAmountCents === null &&
@@ -33,7 +36,7 @@ export function validUpgradeOffer(value: unknown, attemptId: string, feature: Up
       offer.discountPercent === 0) ||
       (typeof offer.regularAmountCents === 'number' &&
         Number.isSafeInteger(offer.regularAmountCents) &&
-        offer.regularAmountCents > 0 &&
+        offer.regularAmountCents === catalogOffer.monthlyAmountCents &&
         Number.isSafeInteger(offer.firstPeriodAmountCents) &&
         offer.firstPeriodAmountCents === Math.round(offer.regularAmountCents * (1 - offer.discountPercent / 100))))
   );

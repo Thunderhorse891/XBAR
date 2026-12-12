@@ -143,19 +143,7 @@ test('only a missing managed identity may fall back to a payment link', async ()
     /export function canUsePaymentLinkFallback\(code\?: string\): boolean \{\s*return code === NO_MANAGED_IDENTITY;/,
     'the fallback must be an allowlist of one, not a blocklist of known refusals',
   );
-  assert.match(
-    screen,
-    /const fallback = canUsePaymentLinkFallback\(managed\.code\) \? getStripePaymentLink\(tier, billingPeriod\) : '';/,
-    'the screen must reach the payment link only for the no-identity case',
-  );
-  // The fallback must honor the selected billing period. Reaching for the
-  // monthly link here would silently sell monthly to a buyer who chose
-  // annual — the wrong charge with a correct-looking receipt.
-  assert.doesNotMatch(
-    screen,
-    /const fallback = canUsePaymentLinkFallback\(managed\.code\) \? getStripePaymentLink\(tier\) : '';/,
-    'the payment-link fallback must not drop the billing period',
-  );
+  assert.doesNotMatch(screen, /getStripePaymentLink|followPaymentLink/, 'new sales never use legacy links');
 });
 
 test('a transport failure is not evidence that a second subscription is safe', async () => {
@@ -205,17 +193,10 @@ test('hosted-link-only billing reaches its payment link without calling the disa
   );
 });
 
-test('the billing screen decides the route before it calls the endpoint', async () => {
+test('new-customer billing uses only server-managed checkout', async () => {
   const screen = await readFile('src/routes/Subscriptions.tsx', 'utf8');
-
-  // Order is the property, not the presence of a call: deciding the route
-  // AFTER the endpoint answered would be the fallback again, and the fallback
-  // is what suppresses the link in this configuration.
-  const routeAt = screen.indexOf('checkoutRouteFor({');
-  const managedAt = screen.indexOf('await startManagedCheckout(');
-  assert.ok(routeAt >= 0, 'the screen must choose a checkout route from configuration');
-  assert.ok(managedAt >= 0, 'the screen must still call the managed endpoint');
-  assert.ok(routeAt < managedAt, 'the route must be chosen before the managed endpoint is called');
+  assert.ok(screen.includes('await startManagedCheckout('));
+  assert.doesNotMatch(screen, /checkoutRouteFor|getStripePaymentLink|followPaymentLink/);
 });
 
 test('the hosted-only bypass reads the managed-billing flag, not a failure code', () => {

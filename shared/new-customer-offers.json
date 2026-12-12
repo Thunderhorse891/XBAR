@@ -1,0 +1,26 @@
+[
+  {
+    "tier": "Starter",
+    "name": "Free",
+    "monthlyAmountCents": 0,
+    "currency": "USD",
+    "interval": "month",
+    "requiresCheckout": false
+  },
+  {
+    "tier": "Professional",
+    "name": "Professional",
+    "monthlyAmountCents": 1999,
+    "currency": "USD",
+    "interval": "month",
+    "requiresCheckout": true
+  },
+  {
+    "tier": "Ranch Ops",
+    "name": "Ranch Ops",
+    "monthlyAmountCents": 2999,
+    "currency": "USD",
+    "interval": "month",
+    "requiresCheckout": true
+  }
+]

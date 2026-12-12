@@ -14,9 +14,9 @@ const offer: UpgradeOffer = {
   targetTier: 'Ranch Ops',
   billingPeriod: 'monthly',
   currency: 'USD',
-  regularAmountCents: 7900,
-  firstPeriodAmountCents: 7110,
-  discountPercent: 10,
+  regularAmountCents: 2999,
+  firstPeriodAmountCents: 2999,
+  discountPercent: 0,
   checkoutAvailable: true,
 };
 assert.equal(validUpgradeOffer(offer, 'attempt-2', 'profitIntelligence'), true);
@@ -31,6 +31,10 @@ for (const patch of [
   { billingPeriod: 'weekly' },
   { firstPeriodAmountCents: null },
   { regularAmountCents: null },
+  { regularAmountCents: 7900, firstPeriodAmountCents: 7900 },
+  { regularAmountCents: 4999, firstPeriodAmountCents: 4999 },
+  { regularAmountCents: 2999, firstPeriodAmountCents: 2699, discountPercent: 10 },
+  { billingPeriod: 'annual' },
 ])
   assert.equal(validUpgradeOffer({ ...offer, ...patch }, 'attempt-2', 'profitIntelligence'), false);
 assert.equal(
@@ -41,13 +45,14 @@ assert.equal(
   ),
   true,
 );
-assert.match(upgradePriceDisclosure(offer), /\$71\.10 for the first month, then \$79\.00 per month/);
+assert.match(upgradePriceDisclosure(offer), /\$29\.99 per month/);
 assert.match(
   upgradePriceDisclosure({
     ...offer,
     billingPeriod: 'annual',
     firstPeriodAmountCents: 71100,
     regularAmountCents: 79000,
+    discountPercent: 10,
   }),
   /\$711\.00 for the first year, then \$790\.00 per year/,
 );

@@ -89,17 +89,17 @@ test('checkout refusal stays visible after the toast expires and clears while re
   await expect(page.locator('.checkout-primary-action')).toBeEnabled();
 });
 
-for (const change of ['plan', 'cadence', 'workspace', 'account', 'permission'] as const) {
+for (const change of ['plan', 'workspace', 'account', 'permission'] as const) {
   test(`a checkout error clears after a ${change} change`, async ({ page }) => {
     await stubCheckout(page, refused);
     await openBilling(page);
     await page.getByRole('button', { name: 'Continue to secure checkout' }).click();
     await expect(errorNotice(page)).toBeVisible();
     if (change === 'plan') {
-      await page.getByRole('button', { name: 'View Starter setup' }).click();
-    } else if (change === 'cadence') {
-      await page.getByRole('button', { name: 'Annual 2 months free' }).click();
-      await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+      await page.evaluate(() => {
+        history.pushState({}, '', '/app/billing?plan=Ranch%20Ops');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
     } else {
       await page.evaluate(async (change) => {
         const cloudPath = '/src/store/useCloudStore.ts';
@@ -112,25 +112,6 @@ for (const change of ['plan', 'cadence', 'workspace', 'account', 'permission'] a
         else useXbarStore.setState({ currentRole: 'Owner' });
       }, change);
     }
-    await expect(errorNotice(page)).toHaveCount(0);
-  });
-}
-
-for (const roundTrip of [false, true]) {
-  test(`a late refusal stays discarded after a cadence ${roundTrip ? 'round trip' : 'change'}`, async ({ page }) => {
-    let pending: Route | undefined;
-    await stubCheckout(page, (route) => {
-      pending = route;
-    });
-    await openBilling(page);
-    await page.getByRole('button', { name: 'Continue to secure checkout' }).click();
-    await expect.poll(() => pending).toBeTruthy();
-    await page.getByRole('button', { name: 'Annual 2 months free' }).click();
-    if (roundTrip) await page.getByRole('button', { name: 'Monthly', exact: true }).click();
-    await refused(pending!);
-    await expect(page.locator('.checkout-primary-action')).toBeEnabled();
-    await expect(errorNotice(page)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Monthly', exact: true }).click();
     await expect(errorNotice(page)).toHaveCount(0);
   });
 }

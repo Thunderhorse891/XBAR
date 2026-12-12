@@ -636,17 +636,17 @@ test('payback is measured against what is paid now, never a lapsed plan’s stor
   });
   // Canceled: the tier drops to Starter but the purchased rate stays on file.
   // The stored rate below is a legacy price on purpose — whatever it is, the
-  // payback card measures against the current list price (12), never it.
+  // payback card measures against the current Free price (0), never it.
   assert.deepEqual(paybackPlan(profile({ tier: 'Starter', monthlyRate: 199, billingState: 'Inactive' })), {
     tier: 'Starter',
-    monthlyRate: 12,
+    monthlyRate: 0,
     paying: false,
   });
   assert.equal(paybackPlan(profile({ tier: 'Ranch Ops', monthlyRate: 79, billingState: 'Past Due' })).paying, false);
   // A fresh workspace is seeded at rate 0 under Manual Billing: a list price, not a purchase.
   assert.deepEqual(paybackPlan(profile({ tier: 'Starter', monthlyRate: 0, billingState: 'Manual Billing' })), {
     tier: 'Starter',
-    monthlyRate: 12,
+    monthlyRate: 0,
     paying: false,
   });
 

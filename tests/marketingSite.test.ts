@@ -12,14 +12,7 @@ import { subscriptionTierConfig } from '../src/lib/xbarRuntime.js';
 const repoRoot = process.cwd();
 const load = (relPath: string) => import(pathToFileURL(path.join(repoRoot, relPath)).href);
 
-type MarketingPlan = {
-  tier: string;
-  monthlyRate: number;
-  annualRate: number;
-  fit: string;
-  features: string[];
-  limits: Record<string, number>;
-};
+type MarketingPlan = { tier: string; monthlyRate: number };
 
 type MarketingPage = {
   path: string;
@@ -29,26 +22,39 @@ type MarketingPage = {
   noindex?: boolean;
 };
 
-test('published pricing exactly matches the tier configuration the app enforces', async () => {
-  const { marketingPlans } = (await load('scripts/marketing/pricing-data.mjs')) as {
-    marketingPlans: MarketingPlan[];
-  };
-
-  const tiers = Object.keys(subscriptionTierConfig);
+test('published offers match the approved monthly catalog and retain enforced paid capacities', async () => {
+  const { marketingPlans } = await load('scripts/marketing/pricing-data.mjs');
+  const catalog = JSON.parse(await readFile('shared/new-customer-offers.json', 'utf8'));
   assert.deepEqual(
-    marketingPlans.map((plan) => plan.tier),
-    tiers,
-    'marketing must publish every tier, in the same order',
+    marketingPlans.map((plan: { name: string; monthlyRate: number }) => [plan.name, plan.monthlyRate]),
+    catalog.map((offer: { name: string; monthlyAmountCents: number }) => [offer.name, offer.monthlyAmountCents / 100]),
   );
-
   for (const plan of marketingPlans) {
+    assert.equal('annualRate' in plan, false);
     const config = subscriptionTierConfig[plan.tier as keyof typeof subscriptionTierConfig];
-    assert.ok(config, `unknown marketing tier ${plan.tier}`);
-    assert.equal(plan.monthlyRate, config.monthlyRate, `${plan.tier} price drifted from the app`);
-    assert.equal(plan.annualRate, config.annualRate, `${plan.tier} annual price drifted from the app`);
-    assert.deepEqual(plan.features, config.featureFlags, `${plan.tier} feature list drifted from the app`);
-    assert.deepEqual(plan.limits, config.limits, `${plan.tier} limits drifted from the app`);
+    assert.ok(config);
+    if (plan.requiresCheckout) {
+      assert.deepEqual(plan.limits, config.limits, `${plan.tier} capacity must remain unchanged`);
+      assert.deepEqual(
+        plan.features,
+        config.featureFlags.map((f) => f.replace('Everything in Starter', 'Everything in Free')),
+      );
+    } else {
+      assert.equal(plan.limits.storageLimitGb, null, 'do not invent the unresolved Free storage allowance');
+      assert.equal(plan.limits.sharedAccessSeatLimit, null, 'do not invent the unresolved Free sharing allowance');
+    }
   }
+});
+
+test('public pricing offers only Free, $19.99 and $29.99 monthly with payment-free signup', async () => {
+  const { marketingPages } = await load('scripts/marketing/pages.mjs');
+  const pricing = marketingPages.find((page: MarketingPage) => page.path === '/pricing');
+  assert.ok(pricing);
+  assert.match(pricing.body, /\$0<small>\/month/);
+  assert.match(pricing.body, /\$19\.99<small>\/month/);
+  assert.match(pricing.body, /\$29\.99<small>\/month/);
+  assert.match(pricing.body, /href="\/app\/login\?mode=signup" rel="nofollow">Start Free/);
+  assert.doesNotMatch(pricing.body, /annual|\$12(?:<|\/)|\$49\.99|\$79|\$199|Choose Starter|Choose Enterprise/i);
 });
 
 test('every public page has unique metadata and complete static content', async () => {
@@ -251,25 +257,6 @@ test('the homepage retains approved artwork, accurate prices, and static signup 
     stages.length,
     'counter describes the rendered workflow, not invented usage stats',
   );
-});
-
-test('public pricing publishes approved monthly and annual totals without promising checkout readiness', async () => {
-  const { marketingPages } = (await load('scripts/marketing/pages.mjs')) as { marketingPages: MarketingPage[] };
-  const { marketingPlans } = (await load('scripts/marketing/pricing-data.mjs')) as { marketingPlans: MarketingPlan[] };
-  const pricing = marketingPages.find((page) => page.path === '/pricing')!;
-  assert.match(pricing.body, /Review the billing options available to your workspace inside XBAR/);
-  assert.match(pricing.body, /Annual prices are the total billed each year/);
-  assert.doesNotMatch(
-    pricing.body,
-    /Annual billing is not currently offered|Monthly billing is available|2 months free/,
-  );
-  for (const plan of marketingPlans) {
-    const amount = plan.annualRate.toLocaleString('en-US');
-    assert.ok(pricing.body.includes(`$${plan.monthlyRate}<small>/month</small>`), `${plan.tier}: monthly card price`);
-    assert.ok(pricing.body.includes(`$${amount}/year, billed annually`), `${plan.tier}: annual card total`);
-    assert.ok(pricing.body.includes(`<td>$${amount}/year</td>`), `${plan.tier}: annual comparison total`);
-  }
-  assert.doesNotMatch(pricing.body, /before cloud sync is configured|before enabling cloud services/);
 });
 
 test('the ungated tour distinguishes example screens from account signup', async () => {
