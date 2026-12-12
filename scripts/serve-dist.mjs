@@ -109,6 +109,6 @@ const server = createServer((req, res) => {
   else send(res, 404, 'Not Found', 'text/plain; charset=utf-8');
 });
 
-server.listen(port, '0.0.0.0', () => {
+server.listen(port, '127.0.0.1', () => {
   console.log(`[serve-dist] serving ${dist} at http://127.0.0.1:${port} (production-parity routing)`);
 });

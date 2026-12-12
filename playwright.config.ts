@@ -19,7 +19,7 @@ export default defineConfig({
   },
   webServer: {
     command:
-      'node ./scripts/prepare-ocr-assets.mjs && node ./node_modules/vite/bin/vite.js --mode e2e --host 0.0.0.0 --port 4174',
+      'node ./scripts/prepare-ocr-assets.mjs && node ./node_modules/vite/bin/vite.js --mode e2e --host 127.0.0.1 --port 4174',
     url: 'http://127.0.0.1:4174',
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,

@@ -5,14 +5,17 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/pricing');
     await expect(
-      page.getByText('Review the billing options available to your workspace inside XBAR.', { exact: false }),
+      page.getByRole('heading', { name: 'Start free. Choose more room when you need it.', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('rowheader', { name: 'Annual price (billed yearly)', exact: true })).toBeVisible();
-    for (const amount of ['120', '290', '790', '1,990']) {
-      await expect(page.getByText(`$${amount}/year, billed annually`, { exact: false })).toBeVisible();
-    }
-    await expect(page.getByText('Annual billing is not currently offered.', { exact: false })).toHaveCount(0);
-    await expect(page.getByRole('rowheader', { name: 'Annual price (2 months free)' })).toHaveCount(0);
+    const priceRow = page
+      .getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name: 'Monthly price', exact: true }) });
+    await expect(priceRow.getByRole('cell')).toHaveText(['$0', '$19.99', '$29.99']);
+    await expect(page.getByRole('rowheader', { name: /Annual price/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Start Free - no card required', exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Existing subscriptions keep their agreed pricing and billing period.', { exact: false }),
+    ).toBeVisible();
     // Public pages share the homepage's native mobile Menu. Prove support
     // is reachable there rather than assuming the retired horizontal rail.
     if (width === 390) await page.locator('.landing-mobile-nav > summary').click();
