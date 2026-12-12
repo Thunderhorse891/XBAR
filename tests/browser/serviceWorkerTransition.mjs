@@ -1,13 +1,17 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const http = require('node:http');
-const assert = require('node:assert/strict');
-const root = path.resolve(__dirname, '../..');
-const { chromium } = require('playwright');
-const old = fs.readFileSync(path.join(root, 'tests/fixtures/legacy-service-worker.js'), 'utf8');
+/* global indexedDB, window */
+// The browser globals below are used only inside Playwright evaluate callbacks.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+const root = fileURLToPath(new URL('../..', import.meta.url));
+import { chromium } from 'playwright';
+const old = fs.readFileSync(path.join(root, 'tests/fixtures/legacy-service-worker.txt'), 'utf8');
 const next = fs.readFileSync(path.join(root, 'public/xbar-service-worker.js'), 'utf8');
 assert.equal(
-  require('node:crypto').createHash('sha256').update(old).digest('hex'),
+  createHash('sha256').update(old).digest('hex'),
   '1a2c04bce1cfd6a78cc418dfb65ef8c467c65cdeaf810eecd66a6dc57e71c2e7',
 );
 let version = 1;
@@ -87,8 +91,8 @@ const server = http.createServer((req, res) => {
       JSON.stringify(
         {
           result: 'PASS',
-          oldWorkerSha256: require('node:crypto').createHash('sha256').update(old).digest('hex'),
-          newWorkerSha256: require('node:crypto').createHash('sha256').update(next).digest('hex'),
+          oldWorkerSha256: createHash('sha256').update(old).digest('hex'),
+          newWorkerSha256: createHash('sha256').update(next).digest('hex'),
           waitingPreservesUnsavedForm: true,
           oldReloadListenerNotTriggered: true,
           sameContextLocalStorageAndIndexedDBRetained: true,
