@@ -33,9 +33,9 @@
       (Facebook, iMessage, X) do not execute JavaScript, so the tags here
       must stay route-neutral: a shared /app/login link unfurling as a
       "horse sale profile" would be a false card. The buyer profile route
-      injects per-horse OG tags at runtime (BuyerProfile.tsx) for
+      injects per-horse OG tags only for confirmed Public Link listings at runtime (BuyerProfile.tsx) for
       JavaScript-capable readers; per-horse tags cannot be server-rendered
-      because profiles are dynamic, token-gated, and resolved by an
+      because profiles are dynamic and resolved by an
       authenticated RPC at runtime. Mirrors the marketing renderer's asset
       and origin conventions (scripts/marketing/render.mjs).
     -->

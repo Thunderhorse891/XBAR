@@ -240,6 +240,7 @@ type PublicBuyerProfileResult =
 export async function loadPublicBuyerProfile(params: {
   sharePath: string;
   shareToken?: string;
+  signal?: AbortSignal;
 }): Promise<PublicBuyerProfileResult> {
   if (!isSupabaseConfigured()) {
     return {
@@ -256,10 +257,11 @@ export async function loadPublicBuyerProfile(params: {
     };
   }
 
-  const { data, error } = await client.rpc('xbar_resolve_public_listing', {
+  const request = client.rpc('xbar_resolve_public_listing', {
     p_share_path: params.sharePath,
     p_share_token: params.shareToken?.trim() || null,
   });
+  const { data, error } = await (params.signal ? request.abortSignal(params.signal) : request);
 
   if (error) {
     return {

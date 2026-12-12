@@ -119,7 +119,7 @@ test('every export refuses honestly when there is no way to save', async () => {
     const results = [
       await downloadRanchReportCsv(report),
       await downloadLegalHtml(legalDocuments[0]),
-      await downloadPublicBuyerPacketArtifact({ fileName: 'packet.html', html: '<p>x</p>' }),
+      await downloadPublicBuyerPacketArtifact({ fileName: 'packet.pdf', title: 'Buyer packet', sections: [] }),
     ];
     for (const result of results) {
       assert.equal(result.ok, false, 'an export claimed success with nowhere to save');

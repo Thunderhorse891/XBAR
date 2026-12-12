@@ -188,14 +188,15 @@ test('public buyer packet includes approved summaries without internal record da
     generatedAt: new Date('2026-06-12T12:00:00.000Z'),
   });
 
-  assert.equal(artifact.fileName, 'xbar-buyer-packet-blue-moon.html');
-  assert.match(artifact.html, /Blue Moon/);
-  assert.match(artifact.html, /Current Coggins/);
-  assert.match(artifact.html, /Negative EIA test confirmed/);
-  assert.doesNotMatch(artifact.html, /PRIVATE MEDICAL NOTE/);
-  assert.doesNotMatch(artifact.html, /PRIVATE OCR TEXT/);
-  assert.doesNotMatch(artifact.html, /PRIVATE OWNER/);
-  assert.doesNotMatch(artifact.html, /private-source-file\.pdf/);
+  assert.equal(artifact.fileName, 'xbar-buyer-packet-blue-moon.pdf');
+  assert.match(JSON.stringify(artifact), /Blue Moon/);
+  assert.match(JSON.stringify(artifact), /Current Coggins/);
+  assert.match(JSON.stringify(artifact), /Negative EIA test confirmed/);
+  assert.doesNotMatch(JSON.stringify(artifact), /PRIVATE MEDICAL NOTE/);
+  assert.doesNotMatch(JSON.stringify(artifact), /PRIVATE OCR TEXT/);
+  assert.doesNotMatch(JSON.stringify(artifact), /PRIVATE OWNER/);
+  assert.doesNotMatch(JSON.stringify(artifact), /private-source-file\.pdf/);
+  assert.doesNotMatch(JSON.stringify(artifact), /92%|Record complete|buyerConfidence|readiness|blockers/);
 });
 
 test('seller responses resolve only the intended buyer request', () => {

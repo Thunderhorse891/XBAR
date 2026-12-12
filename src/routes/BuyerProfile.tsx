@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/components/EmptyState';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
@@ -25,6 +25,7 @@ import { hasBuyerShareAccess } from '@/lib/workspaceAccess';
 import { buildDocumentTrustProfile, buildHorsePacketCompleteness } from '@/lib/xbarPhaseTwo';
 import { useUiStore } from '@/store/useUiStore';
 import { useHorseRecord, useXbarStore } from '@/store/useXbarStore';
+import { applyBuyerPreviewMetadata, buyerPreviewMetadata } from '@/lib/buyerPreviewMetadata';
 import { publicSiteHref } from '@/lib/nativePlatform';
 
 // Buyer follow-up actions: questions, call requests, and offers flow back to
@@ -165,7 +166,7 @@ function BuyerActionPanel({
           type="button"
           onClick={() => setMode('packet-downloaded')}
         >
-          Download buyer packet
+          Get buyer PDF
         </Button>
         <Button
           variant={mode === 'question' ? 'default' : 'outline'}
@@ -265,7 +266,7 @@ function BuyerActionPanel({
               {submitting
                 ? 'Sending...'
                 : mode === 'packet-downloaded'
-                  ? 'Download packet'
+                  ? 'Download PDF'
                   : mode === 'offer'
                     ? 'Send offer to seller'
                     : 'Send to seller'}
@@ -277,7 +278,7 @@ function BuyerActionPanel({
         </FieldGroup>
       )}
       {statusText && (
-        <p className="panel__description" role="status" style={{ marginTop: 10 }}>
+        <p className="stack-item__copy" role="status" style={{ marginTop: 10 }}>
           {statusText}
         </p>
       )}
@@ -416,6 +417,19 @@ export default function BuyerProfile() {
     };
   }, [id, localPayload, sharePath, shareToken]);
 
+  const packetContext = useRef({ key: '', local: localPayload });
+  const packetMounted = useRef(true);
+  const packetKey = `${id ?? ''}\0${shareToken}`;
+  if (packetContext.current.key !== packetKey || packetContext.current.local !== localPayload) {
+    packetContext.current = { key: packetKey, local: localPayload };
+  }
+  useEffect(() => {
+    packetMounted.current = true;
+    return () => {
+      packetMounted.current = false;
+    };
+  }, []);
+
   const resolvedPayload = remoteState.payload ?? localPayload;
 
   const horse = resolvedPayload?.horse;
@@ -431,49 +445,21 @@ export default function BuyerProfile() {
   );
   const mediaResolver = remoteState.source === 'rpc' ? buyerMediaResolver : undefined;
 
-  // Inject OG meta tags so social previews and link unfurls show horse info.
-  useEffect(() => {
-    if (!horse) return;
-    const title = `${horse.name} — XBAR Horse Profile`;
-    const description = [horse.breed, horse.sex, horse.age > 0 ? `${horse.age} yrs` : null, horse.color]
-      .filter(Boolean)
-      .join(' · ');
-    const image = primaryMedia?.src || '';
-
-    const setMeta = (property: string, content: string) => {
-      let el = document.querySelector<HTMLMetaElement>(`meta[property="${property}"]`);
-      if (!el) {
-        el = document.createElement('meta');
-        el.setAttribute('property', property);
-        document.head.appendChild(el);
-      }
-      el.setAttribute('content', content);
-    };
-    const setNameMeta = (name: string, content: string) => {
-      let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
-      if (!el) {
-        el = document.createElement('meta');
-        el.setAttribute('name', name);
-        document.head.appendChild(el);
-      }
-      el.setAttribute('content', content);
-    };
-
-    document.title = title;
-    setMeta('og:title', title);
-    setMeta('og:description', description);
-    setMeta('og:type', 'website');
-    if (image) setMeta('og:image', image);
-    setNameMeta('description', description);
-    setNameMeta('twitter:card', 'summary_large_image');
-    setNameMeta('twitter:title', title);
-    setNameMeta('twitter:description', description);
-    if (image) setNameMeta('twitter:image', image);
-
-    return () => {
-      document.title = 'XBAR';
-    };
-  }, [horse, primaryMedia?.src]);
+  // Clear prior public listing metadata before painting any private/loading route.
+  useLayoutEffect(() => {
+    applyBuyerPreviewMetadata(
+      document,
+      buyerPreviewMetadata({
+        shareToken,
+        sharePath,
+        loaded: remoteState.status === 'loaded',
+        listing: resolvedPayload?.sharedListing,
+        horse,
+        image: primaryMedia?.src,
+      }),
+    );
+    return () => applyBuyerPreviewMetadata(document);
+  }, [shareToken, sharePath, remoteState.status, resolvedPayload?.sharedListing, horse, primaryMedia?.src]);
   const documents = resolvedPayload?.documents ?? [];
   const sharedListing = resolvedPayload?.sharedListing;
 
@@ -543,14 +529,43 @@ export default function BuyerProfile() {
    * panel now reports the outcome in the status line the buyer is already
    * reading, and withholds the event.
    */
-  const downloadBuyerPacket = () =>
-    downloadPublicBuyerPacketArtifact(
-      buildPublicBuyerPacketArtifact({
-        horse,
-        documents: visibleDocuments.map(({ document }) => document),
-        sharedListing,
-      }),
+  const downloadBuyerPacket = async () => {
+    const context = packetContext.current;
+    const isCurrent = () => packetMounted.current && packetContext.current === context;
+    // Reuse the page's authoritative resolver, never mint a private-file grant.
+    // A retired/expired/revoked share must not download from a cached payload.
+    let payload = resolvedPayload;
+    if (remoteState.source === 'rpc') {
+      try {
+        const fresh = await loadPublicBuyerProfile({ sharePath, shareToken, signal: AbortSignal.timeout(30_000) });
+        if (!fresh.ok || !isCurrent())
+          return { ok: false, reason: 'This share link is unavailable. Reopen the link or contact the seller.' };
+        payload = fresh.payload;
+      } catch {
+        return { ok: false, reason: 'The share link could not be checked. Try again.' };
+      }
+    }
+    if (remoteState.source !== 'rpc') {
+      if (!localPreviewAllowed || !localAccessAllowed || !localPayload)
+        return { ok: false, reason: 'This share link is unavailable. Reopen the link or contact the seller.' };
+      payload = localPayload;
+    }
+    if (!payload || !isCurrent()) return { ok: false, reason: 'The share link changed. Open it again.' };
+    const approved = payload.documents.filter(
+      (document) =>
+        buildDocumentTrustProfile(document as Parameters<typeof buildDocumentTrustProfile>[0], [
+          payload.horse as Parameters<typeof buildDocumentTrustProfile>[1][0],
+        ]).readyForProfile,
     );
+    return downloadPublicBuyerPacketArtifact(
+      buildPublicBuyerPacketArtifact({
+        horse: payload.horse,
+        documents: approved,
+        sharedListing: payload.sharedListing,
+      }),
+      isCurrent,
+    );
+  };
 
   return (
     <main className="buyer-shell">

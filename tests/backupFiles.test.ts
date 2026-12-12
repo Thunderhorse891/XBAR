@@ -1500,13 +1500,12 @@ test('a record that installs but crashes the route it lands on is refused', asyn
       /\{horse\.aqhaNumber \|\| horse\.registrationNumber \|\| 'Pending'\}/,
       'a bare React child, not a template string',
     );
-    // The profile's `{animal.readiness?.packetStatus ?? 'Review'}` row was
-    // replaced by the computed sale readiness card, so the reads that keep
-    // `readiness.packetStatus` required are the buyer-packet renders.
-    assert.match(
+    // Public PDF exports exclude internal readiness. Keep the restore corpus
+    // intact without pinning the retired buyer HTML row.
+    assert.doesNotMatch(
       await readFile('src/lib/publicBuyerPacket.ts', 'utf8'),
-      /row\('Packet status', params\.horse\.readiness\.packetStatus\)/,
-      'printed into the buyer packet through String()',
+      /horse\.readiness|Record complete/,
+      'internal readiness must not re-enter the public buyer artifact',
     );
   }
 

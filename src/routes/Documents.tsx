@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DocumentLibrary } from '@/components/DocumentLibrary';
+import { DocumentCaptureInput } from '@/components/DocumentCaptureInput';
 import {
   documentWithFreshSource,
   documentIdentityCacheNeedsReview,
@@ -850,6 +851,14 @@ export default function Documents() {
                   {createHorseFromBatch ? 'Create horse profiles' : 'Review only'}
                 </button>
               </div>
+              <DocumentCaptureInput
+                disabled={!canUploadDocuments || isSubmitting}
+                onCapture={(file) => {
+                  setFiles((current) => [...current, file]);
+                  setIntakeOutcome(null);
+                  setFormErrors((current) => ({ ...current, files: undefined }));
+                }}
+              />
               <label className="field-stack field-stack--wide">
                 <span className="field-label">Files</span>
                 <input
