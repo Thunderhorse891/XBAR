@@ -389,8 +389,8 @@ test('an unrecognized price id fails closed: no entitlement is written', async (
 
   const response = await deliver(completedEvent({ eventId: 'evt_test_unknown_price' }));
 
-  assert.equal(response.statusCode, 400);
-  assert.match(response.body.message, /Unrecognized Stripe price id/);
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.body.message, 'Webhook processing failed. Please retry.');
   assert.deepEqual(calls.rpcParams, [], 'an unknown price must not grant anything');
 });
 
@@ -553,4 +553,25 @@ test('concurrent same-event handlers reach the atomic RPC boundary; no process-l
     2,
     'database must enforce same-event dedupe under its lock; preflight read alone cannot',
   );
+});
+
+test('invalid signature returns a fixed response without touching providers', async () => {
+  stripeScenario.calls = [];
+  const calls = supabaseFor();
+  const response = await invoke(Buffer.from('private-untrusted-body'), 'invalid-private-signature');
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(response.body, { ok: false, message: 'Invalid webhook signature.' });
+  assert.deepEqual(calls.rpcParams, []);
+  assert.deepEqual(stripeScenario.calls, []);
+});
+
+test('verified processing failure returns retryable fixed text without provider details', async () => {
+  stripeScenario.retrieveSubscription = async () => {
+    throw new Error('private customer and key details');
+  };
+  const calls = supabaseFor();
+  const response = await deliver(completedEvent({ eventId: 'evt_private_error' }));
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(response.body, { ok: false, message: 'Webhook processing failed. Please retry.' });
+  assert.deepEqual(calls.rpcParams, []);
 });

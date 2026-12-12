@@ -267,10 +267,19 @@ export default async function handler(req, res) {
     return sendJson(res, 503, { ok: false, message: 'Stripe webhook configuration is missing.' });
   }
 
+  let rawBody;
   try {
-    const rawBody = await readRawBody(req);
-    const signature = req.headers['stripe-signature'];
-    const event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    rawBody = await readRawBody(req);
+  } catch {
+    return sendJson(res, 400, { ok: false, message: 'Invalid webhook request.' });
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(rawBody, req.headers['stripe-signature'], webhookSecret);
+  } catch {
+    return sendJson(res, 400, { ok: false, message: 'Invalid webhook signature.' });
+  }
+  try {
     const payload = event.data.object;
 
     // Idempotency guard: Stripe retries deliveries, so a replayed event id is
@@ -466,15 +475,12 @@ export default async function handler(req, res) {
         billingPortalUrl: process.env.VITE_STRIPE_BILLING_PORTAL_URL || process.env.STRIPE_BILLING_PORTAL_URL || '',
       });
       if (!dunning.ok && !dunning.skipped) {
-        return sendJson(res, 502, { ok: false, message: dunning.message });
+        return sendJson(res, 503, { ok: false, message: 'Webhook processing failed. Please retry.' });
       }
     }
 
     return sendJson(res, 200, { ok: true });
-  } catch (error) {
-    return sendJson(res, 400, {
-      ok: false,
-      message: error instanceof Error ? error.message : 'Webhook processing failed.',
-    });
+  } catch {
+    return sendJson(res, 503, { ok: false, message: 'Webhook processing failed. Please retry.' });
   }
 }
