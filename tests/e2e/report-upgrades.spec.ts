@@ -48,9 +48,7 @@ async function openReports(page: Page, tier = 'Starter', cloud = true) {
   await expect(page.getByRole('heading', { name: 'Report presentation', exact: true })).toBeVisible();
 }
 
-test('offer opens only on action, second attempt discounts once, dismissal preserves route and focus', async ({
-  page,
-}) => {
+test('offer opens only on action, fixed monthly price and dismissal preserve route and focus', async ({ page }) => {
   const attempts: string[] = [];
   const declined = new Set<string>();
   await page.route('**/api/account/upgrade-offer', async (route) => {
@@ -60,7 +58,6 @@ test('offer opens only on action, second attempt discounts once, dismissal prese
       return route.fulfill({ json: { ok: true } });
     }
     if (!attempts.includes(body.attemptId)) attempts.push(body.attemptId);
-    const discount = attempts.indexOf(body.attemptId) === 1 && declined.has(attempts[0]) ? 10 : 0;
     return route.fulfill({
       json: {
         ok: true,
@@ -68,9 +65,9 @@ test('offer opens only on action, second attempt discounts once, dismissal prese
           ...body,
           targetTier: 'Ranch Ops',
           currency: 'USD',
-          regularAmountCents: 7900,
-          firstPeriodAmountCents: discount ? 7110 : 7900,
-          discountPercent: discount,
+          regularAmountCents: 2999,
+          firstPeriodAmountCents: 2999,
+          discountPercent: 0,
           checkoutAvailable: true,
         },
       },
@@ -81,7 +78,7 @@ test('offer opens only on action, second attempt discounts once, dismissal prese
   const trigger = page.getByRole('button', { name: 'Customize your reports' });
   await trigger.click();
   const modal = page.getByRole('dialog', { name: 'Report presentation studio' });
-  await expect(modal).toContainText('$79.00 per month');
+  await expect(modal).toContainText('$29.99 per month');
   await expect(modal).not.toContainText('10% off');
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
@@ -89,12 +86,12 @@ test('offer opens only on action, second attempt discounts once, dismissal prese
   await expect(trigger).toBeFocused();
   await expect.poll(() => declined.size).toBe(1);
   await trigger.click();
-  await expect(modal).toContainText('10% off your first billing period');
-  await expect(modal).toContainText('$71.10 for the first month, then $79.00 per month');
+  await expect(modal).not.toContainText('10% off');
+  await expect(modal).toContainText('$29.99 per month');
   await modal.getByRole('button', { name: 'Not now', exact: true }).click();
   await expect.poll(() => declined.size).toBe(2);
   await trigger.click();
-  await expect(modal).toContainText('$79.00 per month');
+  await expect(modal).toContainText('$29.99 per month');
   await expect(modal).not.toContainText('10% off');
   expect(attempts).toHaveLength(3);
 });
@@ -129,9 +126,9 @@ test('late quote cannot reopen a dismissed dialog or cross a workspace round tri
           ...body,
           targetTier: 'Ranch Ops',
           currency: 'USD',
-          regularAmountCents: 7900,
-          firstPeriodAmountCents: 7110,
-          discountPercent: 10,
+          regularAmountCents: 2999,
+          firstPeriodAmountCents: 2999,
+          discountPercent: 0,
           checkoutAvailable: true,
         },
       },
@@ -168,7 +165,7 @@ test('Ranch Ops controls preserve contrast and Enterprise-only artwork control a
   await page.screenshot({ path: info.outputPath('report-studio-mobile.png'), fullPage: true });
 });
 
-test('rapid reopen waits for a delayed decline and then receives the second-attempt offer', async ({ page }) => {
+test('rapid reopen waits for a delayed decline and then receives the current monthly offer', async ({ page }) => {
   let release!: () => void;
   const saveDecline = new Promise<void>((resolve) => {
     release = resolve;
@@ -183,7 +180,6 @@ test('rapid reopen waits for a delayed decline and then receives the second-atte
       return route.fulfill({ json: { ok: true } });
     }
     attempts += 1;
-    const discount = attempts === 2 && declined;
     return route.fulfill({
       json: {
         ok: true,
@@ -191,9 +187,9 @@ test('rapid reopen waits for a delayed decline and then receives the second-atte
           ...body,
           targetTier: 'Ranch Ops',
           currency: 'USD',
-          regularAmountCents: 7900,
-          firstPeriodAmountCents: discount ? 7110 : 7900,
-          discountPercent: discount ? 10 : 0,
+          regularAmountCents: 2999,
+          firstPeriodAmountCents: 2999,
+          discountPercent: 0,
           checkoutAvailable: true,
         },
       },
@@ -202,12 +198,15 @@ test('rapid reopen waits for a delayed decline and then receives the second-atte
   await openReports(page);
   const trigger = page.getByRole('button', { name: 'Customize your reports' });
   await trigger.click();
-  await expect(page.getByRole('dialog')).toContainText('$79.00 per month');
+  await expect(page.getByRole('dialog')).toContainText('$29.99 per month');
   await page.getByRole('button', { name: 'Not now' }).click();
   await trigger.click();
   await expect(page.getByRole('dialog')).toContainText('Checking available pricing');
   expect(attempts).toBe(1);
+  expect(declined).toBe(false);
   release();
-  await expect(page.getByRole('dialog')).toContainText('10% off your first billing period');
+  await expect(page.getByRole('dialog')).toContainText('$29.99 per month');
+  await expect(page.getByRole('dialog')).not.toContainText('10% off');
+  expect(declined).toBe(true);
   expect(attempts).toBe(2);
 });

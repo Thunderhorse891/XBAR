@@ -104,6 +104,15 @@ const server = http.createServer((req, res) => {
       ),
     );
     await context.close();
+    // A fresh installation still takes control, without navigating its page.
+    const firstVisitContext = await browser.newContext();
+    const firstVisit = await firstVisitContext.newPage();
+    await firstVisit.goto(origin);
+    await firstVisit.locator('#draft').fill('first-visit local original');
+    await firstVisit.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    assert.equal(await firstVisit.locator('#draft').inputValue(), 'first-visit local original');
+    await firstVisitContext.close();
+    console.log('FIRST_VISIT_CONTROL_PASS');
   } finally {
     if (browser) await browser.close();
     await new Promise((r) => server.close(r));

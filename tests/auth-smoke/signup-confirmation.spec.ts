@@ -168,35 +168,50 @@ test('the confirmation state hands back a way to correct the address', async ({ 
 
 // Keep the same visible response for both no-session results. Learning whether
 // an address already exists is not a prerequisite for giving useful next steps.
-test('new and existing accounts receive identical next steps without losing sign-in recovery', async ({ page }) => {
-  const rendered: string[] = [];
-  for (const identities of [[], [{ id: 'signup-email-identity', provider: 'email' }]]) {
-    await page.route('**/auth/v1/signup*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          ...userRecord(),
-          identities,
-          ...(identities.length ? { email_confirmed_at: null, confirmed_at: null, last_sign_in_at: null } : {}),
-        }),
-      });
-    });
-    await stubGoTrueUser(page);
-    await page.goto('/app/login?mode=signup');
-    await page.getByLabel('Email or User ID').fill(RECOVERY_EMAIL);
-    await page.getByLabel('Password', { exact: true }).fill('a-brand-new-password');
-    await page.getByRole('button', { name: 'Create Account' }).click();
+// WebKit-controlled requests can bypass page.route and reach the static server.
+// This case owns mocked GoTrue response parity, not worker lifecycle. Keep the
+// real SDK and UI, but ensure both provider responses reach the fixture. The
+// worker/auth-callback suite and real-worker transition rehearsal remain separate.
+test.describe('signup response parity with a mocked provider', () => {
+  test.use({ serviceWorkers: 'block' });
 
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-    await expect(page.getByText('Review the address below and open your confirmation link.')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Confirm your email', exact: true })).toHaveCount(0);
-    rendered.push(await page.locator('.clean-auth-card').innerText());
-    await page.getByRole('button', { name: 'Go to sign in' }).click();
-    await expect(page.getByLabel('Email or User ID')).toHaveValue(RECOVERY_EMAIL);
-    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeEnabled();
-    await page.unroute('**/auth/v1/signup*');
-  }
-  expect(rendered[0]).toBe(rendered[1]);
+  test('new and existing accounts receive identical next steps without losing sign-in recovery', async ({ page }) => {
+    const rendered: string[] = [];
+    let servedSignups = 0;
+    let expectedSignups = 0;
+    for (const identities of [[], [{ id: 'signup-email-identity', provider: 'email' }]]) {
+      expectedSignups += 1;
+      await page.route('**/auth/v1/signup*', async (route) => {
+        expect(route.request().method()).toBe('POST');
+        servedSignups += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ...userRecord(),
+            identities,
+            ...(identities.length ? { email_confirmed_at: null, confirmed_at: null, last_sign_in_at: null } : {}),
+          }),
+        });
+      });
+      await stubGoTrueUser(page);
+      await page.goto('/app/login?mode=signup');
+      await page.getByLabel('Email or User ID').fill(RECOVERY_EMAIL);
+      await page.getByLabel('Password', { exact: true }).fill('a-brand-new-password');
+      await page.getByRole('button', { name: 'Create Account' }).click();
+
+      await expect.poll(() => servedSignups).toBe(expectedSignups);
+      await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+      await expect(page.getByText('Review the address below and open your confirmation link.')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Confirm your email', exact: true })).toHaveCount(0);
+      rendered.push(await page.locator('.clean-auth-card').innerText());
+      await page.getByRole('button', { name: 'Go to sign in' }).click();
+      await expect(page.getByLabel('Email or User ID')).toHaveValue(RECOVERY_EMAIL);
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+      await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeEnabled();
+      await page.unroute('**/auth/v1/signup*');
+    }
+    expect(servedSignups).toBe(2);
+    expect(rendered[0]).toBe(rendered[1]);
+  });
 });

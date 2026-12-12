@@ -173,7 +173,8 @@ test('billing page shows tier cards', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Billing', exact: true }).click();
   await expect(page.getByRole('menu')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Review Billing' })).toBeVisible();
-  await expect(page.locator('.checkout-plan')).toHaveCount(4);
+  await expect(page.locator('.checkout-plan')).toHaveCount(2);
+  await expect(page.getByRole('article', { name: 'Free plan' })).toBeVisible();
 });
 
 test('OCR pipeline: an uploaded image is read on-device and matched to a horse by its pixels', async ({ page }) => {
@@ -1135,7 +1136,7 @@ for (const conflict of ['cross-file', 'single-file'] as const) {
           window.history.pushState({}, '', '/app/documents?stage=Upload');
           window.dispatchEvent(new PopStateEvent('popstate'));
         });
-        await page.locator('#documents-intake input[type="file"]').setInputFiles(files);
+        await page.locator('#documents-intake input[type="file"][multiple]').setInputFiles(files);
         await page.getByRole('button', { name: 'Review only', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Create horse profiles', exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Add docs', exact: true }).click();
