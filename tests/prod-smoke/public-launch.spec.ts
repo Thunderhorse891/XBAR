@@ -12,7 +12,7 @@ for (const width of [1440, 390]) {
       .filter({ has: page.getByRole('rowheader', { name: 'Monthly price', exact: true }) });
     await expect(priceRow.getByRole('cell')).toHaveText(['$0', '$19.99', '$29.99']);
     await expect(page.getByRole('rowheader', { name: /Annual price/ })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Start Free - no card required', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start Free — no card required', exact: true })).toBeVisible();
     await expect(
       page.getByText('Existing subscriptions keep their agreed pricing and billing period.', { exact: false }),
     ).toBeVisible();
