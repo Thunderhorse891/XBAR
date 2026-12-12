@@ -7,7 +7,7 @@ import {
   serverStripeModeReady,
   stripeAccountIdReady,
 } from './_lib/managed-billing.js';
-import { readLegacyPriceIds } from './_lib/subscription-plans.js';
+import { getCheckoutPriceIdByTier, readLegacyPriceIds } from './_lib/subscription-plans.js';
 
 /*
  * Liveness/readiness probe for uptime monitoring and load balancers.
@@ -38,7 +38,7 @@ function envValue(name) {
 }
 
 // Internal diagnostic collector for server tooling. Never serialize this
-// directly to an HTTP client; the public handler below projects safe copy.
+// directly to an HTTP client; the public handler evaluates coarse state separately.
 export function inspectHealth(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return sendJson(res, 405, { ok: false, message: 'Method not allowed.' });
@@ -248,50 +248,93 @@ export function inspectHealth(req, res) {
   });
 }
 
+const value = (name) => process.env[name]?.trim() || '';
+const has = (name) => Boolean(value(name));
+const SECRET = /^(?:sk|rk)_(live|test)_[A-Za-z0-9_]+$/;
+const WEBHOOK = /^whsec_[A-Za-z0-9+/=_-]+$/;
+const PRICE = /^price_[A-Za-z0-9_]+$/;
+const TIERS = ['STARTER', 'PROFESSIONAL', 'RANCH_OPS', 'ENTERPRISE'];
+function service(configured) {
+  return { configured, verified: false, healthy: false, status: configured ? 'unverified' : 'unconfigured' };
+}
+
+// Configuration/liveness only. No provider, SMTP or database I/O per ping.
+// Verification needs actual controlled workflow evidence; presence is not proof.
 export default function handler(req, res) {
-  return inspectHealth(req, {
-    set statusCode(value) {
-      res.statusCode = value;
+  if (!['GET', 'HEAD'].includes(req.method)) return sendJson(res, 405, { ok: false, message: 'Method not allowed.' });
+  const managedBilling = serverManagedBillingEnabled();
+  const clientManagedBilling = clientManagedBillingEnabled();
+  const supabaseAdmin = Boolean(
+    (value('SUPABASE_URL') || value('VITE_SUPABASE_URL')) && has('SUPABASE_SERVICE_ROLE_KEY'),
+  );
+  const stripeMode = SECRET.exec(value('STRIPE_SECRET_KEY'))?.[1] || null;
+  const prices = ['Professional', 'Ranch Ops'].map((tier) => getCheckoutPriceIdByTier(tier, 'monthly'));
+  const newPricesConfigured = prices.every(Boolean) && new Set(prices).size === prices.length;
+  const historicalNames = TIERS.flatMap((tier) => ['STRIPE_PRICE_ID_' + tier, 'STRIPE_PRICE_ID_' + tier + '_ANNUAL']);
+  const historicalValues = historicalNames.map(value).filter(Boolean);
+  const legacy = readLegacyPriceIds();
+  const historicalValid =
+    historicalValues.every((id) => PRICE.test(id)) &&
+    new Set(historicalValues).size === historicalValues.length &&
+    !legacy.errors.length &&
+    ![...legacy.entries.keys()].some((id) => historicalValues.includes(id));
+  const billingReady = Boolean(
+    supabaseAdmin &&
+    stripeMode &&
+    WEBHOOK.test(value('STRIPE_WEBHOOK_SECRET')) &&
+    stripeAccountIdReady(value('STRIPE_ACCOUNT_ID')) &&
+    newPricesConfigured &&
+    historicalValid &&
+    managedBilling &&
+    clientManagedBilling &&
+    serverStripeModeReady(),
+  );
+  const subsystems = {
+    supabaseAdmin,
+    stripeBilling: Boolean(stripeMode),
+    stripeWebhook: WEBHOOK.test(value('STRIPE_WEBHOOK_SECRET')),
+    stripePriceIds: newPricesConfigured,
+    stripeAnnualPriceIds: TIERS.every((tier) => PRICE.test(value('STRIPE_PRICE_ID_' + tier + '_ANNUAL'))),
+    stripeLiveKey: stripeMode === 'live',
+    managedBilling,
+    clientManagedBilling,
+    paymentLinks: TIERS.some((tier) => has('VITE_STRIPE_PAYMENT_LINK_' + tier)),
+    email: isEmailConfigured(),
+    remindersCron: has('CRON_SECRET'),
+  };
+  const database = service(supabaseAdmin);
+  const email = service(subsystems.email); // Application mail only; does not infer Supabase Auth SMTP.
+  const stripe = service(billingReady);
+  const reasons = [];
+  if (!database.configured) reasons.push('database_unconfigured');
+  if (!email.configured) reasons.push('application_email_unconfigured');
+  if (!stripe.configured) reasons.push('billing_configuration_incomplete');
+  if (!historicalValid) reasons.push('historical_price_configuration_invalid');
+  if (subsystems.clientManagedBilling && !subsystems.managedBilling) {
+    reasons.push('The app offers checkout the server will refuse.');
+  }
+  const status = [database, email, stripe].every((part) => part.configured) ? 'unverified' : 'degraded';
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  return sendJson(res, 503, {
+    ok: false,
+    healthy: false,
+    alive: true,
+    status,
+    timestamp: new Date().toISOString(),
+    database,
+    email,
+    stripe,
+    // Public compatibility fields expose coarse service state only.
+    subsystems: { email: email.configured, remindersCron: subsystems.remindersCron },
+    checks: {
+      billingReady: false, // Configuration alone never proves checkout readiness.
+      billingConfigured: billingReady,
+      checkoutVerified: false,
+      databaseConfigured: database.configured,
+      emailConfigured: email.configured,
+      servicesVerified: false,
     },
-    setHeader: (...args) => res.setHeader(...args),
-    end(payload) {
-      const body = JSON.parse(payload);
-      if (!body.subsystems) return res.end(payload);
-      const { reasons = [], warnings = [], ...publicStatus } = body;
-      // No raw provider errors, environment names or configured values in
-      // logs. These codes identify the operator action without logging keys.
-      if (reasons.length || warnings.length)
-        console.warn('xbar_service_readiness', {
-          billingReady: body.checks.billingReady,
-          emailConfigured: body.subsystems.email,
-          diagnosticCount: reasons.length + warnings.length,
-        });
-      return res.end(
-        JSON.stringify({
-          ...publicStatus,
-          ...(reasons.length ? { reasons: ['Purchases are currently unavailable. Please contact support.'] } : {}),
-          ...(warnings.length
-            ? {
-                warnings: [
-                  ...(body.checks.manualPlanConfirmationRequired
-                    ? [
-                        'Payment links require manual plan confirmation after payment. Contact support if access has not updated.',
-                      ]
-                    : []),
-                  ...(!body.subsystems.email
-                    ? ['Email service is currently unavailable. Please contact support.']
-                    : []),
-                  ...(body.checks.emailDeliveryVerificationRequired
-                    ? ['Email delivery needs verification. Please contact support before relying on delivery.']
-                    : []),
-                  ...(body.checks.annualBillingUnavailable
-                    ? ['Annual billing is currently unavailable. Choose an available monthly plan.']
-                    : []),
-                ],
-              }
-            : {}),
-        }),
-      );
-    },
+    reasons: reasons.length ? ['service_unavailable'] : ['verification_required'],
+    warnings: ['Service delivery and checkout have not been verified by this configuration-only probe.'],
   });
 }

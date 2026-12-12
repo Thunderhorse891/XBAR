@@ -412,7 +412,11 @@ export default function OwnerDashboard() {
                   <div>
                     <ShieldCheck aria-hidden="true" />
                     <span>Billing configuration</span>
-                    <strong>{data.readiness.checks.billingReady ? 'Configured' : 'Needs attention'}</strong>
+                    <strong>
+                      {(data.readiness.checks.billingConfigured ?? data.readiness.checks.billingReady)
+                        ? 'Configured'
+                        : 'Needs attention'}
+                    </strong>
                     <small>Configuration check; not proof of a successful payment</small>
                   </div>
                 </section>

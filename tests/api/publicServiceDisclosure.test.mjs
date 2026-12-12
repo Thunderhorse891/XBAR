@@ -32,81 +32,79 @@ function publicHealth(values) {
   }
 }
 
-test('billing-only warnings do not report an email delivery problem', () => {
-  const email = { RESEND_API_KEY: 'synthetic-key', EMAIL_FROM_ADDRESS: 'records@example.invalid' };
-  const links = publicHealth({ ...email, VITE_STRIPE_PAYMENT_LINK_STARTER: 'https://buy.stripe.com/test_synthetic' });
-  assert.equal(links.checks.manualPlanConfirmationRequired, true);
-  assert.doesNotMatch(links.warnings.join(' '), /email/i);
-  assert.equal(links.checks.emailDeliveryVerificationRequired, false);
-  const monthly = publicHealth({
-    ...email,
-    SUPABASE_URL: 'https://example.invalid',
-    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
-    STRIPE_SECRET_KEY: 'sk_live_synthetic',
-    STRIPE_WEBHOOK_SECRET: 'whsec_synthetic',
-    MANAGED_BILLING_ENABLED: 'true',
-    VITE_MANAGED_BILLING_ENABLED: 'true',
-    ...Object.fromEntries(
-      ['STARTER', 'PROFESSIONAL', 'RANCH_OPS', 'ENTERPRISE'].map((tier) => [
-        `STRIPE_PRICE_ID_${tier}`,
-        `price_${tier}`,
-      ]),
-    ),
-  });
-  assert.equal(monthly.ok, true);
-  assert.match(monthly.warnings.join(' '), /Annual billing is currently unavailable/);
-  assert.doesNotMatch(monthly.warnings.join(' '), /email/i);
-  assert.equal(monthly.checks.annualBillingUnavailable, true);
-  assert.equal(monthly.checks.emailDeliveryVerificationRequired, false);
-});
+const configured = {
+  SUPABASE_URL: 'https://synthetic.invalid',
+  SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
+  STRIPE_SECRET_KEY: 'sk_live_synthetic',
+  STRIPE_WEBHOOK_SECRET: 'whsec_synthetic',
+  MANAGED_BILLING_ENABLED: 'true',
+  VITE_MANAGED_BILLING_ENABLED: 'true',
+  STRIPE_NEW_PRICE_ID_PROFESSIONAL_MONTHLY: 'price_new_pro',
+  STRIPE_NEW_PRICE_ID_RANCH_OPS_MONTHLY: 'price_new_ranch',
+  RESEND_API_KEY: 'synthetic-key',
+  EMAIL_FROM_ADDRESS: 'records@example.invalid',
+};
 
-test('email-specific readiness warnings remain explicit without exposing configuration', () => {
-  for (const values of [
-    { RESEND_API_KEY: 'synthetic-key' },
-    { GMAIL_SMTP_ENABLED: 'true', GMAIL_SMTP_USER: 'synthetic@gmail.com', GMAIL_SMTP_APP_PASSWORD: 'abcdefghijklmnop' },
-  ]) {
-    const body = publicHealth(values);
-    assert.equal(body.subsystems.email, true);
-    assert.equal(body.checks.emailDeliveryVerificationRequired, true);
-    assert.match(body.warnings.join(' '), /Email delivery needs verification/);
+test('configuration is unverified service state, never checkout proof', () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw Error('No provider I/O from health');
+  };
+  try {
+    const body = publicHealth(configured);
+    assert.equal(body.status, 'unverified');
+    assert.equal(body.ok, false);
+    assert.equal(body.healthy, false);
+    assert.equal(body.alive, true);
+    assert.equal(body.checks.billingConfigured, true);
+    assert.equal(body.checks.billingReady, false);
+    assert.equal(body.checks.checkoutVerified, false);
+    assert.equal(body.checks.servicesVerified, false);
+    for (const part of [body.database, body.email, body.stripe]) {
+      assert.equal(part.configured, true);
+      assert.equal(part.verified, false);
+      assert.equal(part.healthy, false);
+    }
+    assert.deepEqual(Object.keys(body.subsystems).sort(), ['email', 'remindersCron']);
     assert.doesNotMatch(JSON.stringify(body), internal);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
-test('public health response never includes configuration diagnostics', async () => {
-  const saved = { ...process.env };
-  try {
-    for (const name of Object.keys(process.env))
-      if (/^(RESEND|SENDGRID|GMAIL|SMTP|STRIPE|SUPABASE|VITE_STRIPE|MANAGED_BILLING|VITE_MANAGED)/.test(name))
-        delete process.env[name];
-    let body;
-    health(
-      { method: 'GET' },
-      {
-        setHeader() {},
-        end(value) {
-          body = JSON.parse(value);
-        },
-      },
-    );
-    assert.equal(body.subsystems.email, false);
+test('missing application email is degraded even when billing is configured', () => {
+  const { RESEND_API_KEY, EMAIL_FROM_ADDRESS, ...withoutEmail } = configured;
+  void RESEND_API_KEY;
+  void EMAIL_FROM_ADDRESS;
+  const body = publicHealth(withoutEmail);
+  assert.equal(body.status, 'degraded');
+  assert.equal(body.subsystems.email, false);
+  assert.equal(body.email.status, 'unconfigured');
+  assert.equal(body.checks.billingConfigured, true);
+  assert.equal(body.checks.billingReady, false);
+  assert.doesNotMatch(JSON.stringify(body), internal);
+});
+
+test('public health suppresses internal diagnostic labels for every refused configuration', () => {
+  for (const values of [
+    {},
+    { STRIPE_SECRET_KEY: 'sk_live_private-provider-detail' },
+    {
+      ...configured,
+      STRIPE_NEW_PRICE_ID_RANCH_OPS_MONTHLY: 'price_new_pro',
+    },
+    { RESEND_API_KEY: 'synthetic-key' },
+  ]) {
+    const body = publicHealth(values);
+    assert.equal(body.ok, false);
+    assert.equal(body.status, 'degraded');
+    assert.equal(body.checks.billingReady, false);
+    assert.deepEqual(body.reasons, ['service_unavailable']);
     assert.doesNotMatch(JSON.stringify(body), internal);
-    assert.match(body.warnings.join(' '), /Email service is currently unavailable\. Please contact support\./);
-    process.env.VITE_STRIPE_PAYMENT_LINK_STARTER = 'https://buy.stripe.com/test_synthetic';
-    health(
-      { method: 'GET' },
-      {
-        setHeader() {},
-        end(value) {
-          body = JSON.parse(value);
-        },
-      },
-    );
-    assert.equal(body.checks.manualPlanConfirmationRequired, true);
-    assert.match(body.warnings.join(' '), /manual plan confirmation/);
-    assert.doesNotMatch(JSON.stringify(body), internal);
-  } finally {
-    process.env = saved;
+    assert.match(body.warnings.join(' '), /have not been verified/);
   }
 });
 

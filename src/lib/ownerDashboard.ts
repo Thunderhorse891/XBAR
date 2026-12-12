@@ -83,6 +83,8 @@ export type OwnerReadinessData = {
     subsystems: { email: boolean; remindersCron: boolean };
     checks: {
       billingReady: boolean;
+      billingConfigured?: boolean;
+      checkoutVerified?: boolean;
       manualPlanConfirmationRequired?: boolean;
       annualBillingUnavailable?: boolean;
       emailDeliveryVerificationRequired?: boolean;
