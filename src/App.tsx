@@ -18,6 +18,7 @@ import { RequireWorkspaceSetup } from './components/RequireWorkspaceSetup';
 import { RequireWorkspaceWrites } from './components/RequireWorkspaceWrites';
 import { SubscriptionEnforcement } from './components/SubscriptionEnforcement';
 import { InteractionShell } from './components/InteractionSystem';
+import { OfflineUpdateNotice } from './components/OfflineUpdateNotice';
 import { OwnerTestModeBar } from './components/OwnerTestModeBar';
 import { Toaster } from './components/ui/sonner';
 import { billingPath } from './lib/billingRoutes';
@@ -261,6 +262,7 @@ export default function App() {
     <Router {...(hashRouting ? {} : { basename: appBasePath })}>
       <ErrorBoundary>
         <Toaster position="top-right" richColors closeButton />
+        <OfflineUpdateNotice />
         <InteractionShell />
         <SubscriptionEnforcement />
         <RouteTelemetry />

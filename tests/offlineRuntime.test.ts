@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerOfflineRuntime, resetOfflineRuntime, urlCarriesAuthCallback } from '../src/lib/offlineRuntime.js';
+import {
+  getOfflineUpdatePending,
+  registerOfflineRuntime,
+  resetOfflineRuntime,
+  subscribeOfflineUpdate,
+  urlCarriesAuthCallback,
+} from '../src/lib/offlineRuntime.js';
 
 /*
  * A browser with a service worker that can be told to claim the page.
@@ -67,16 +73,12 @@ test('a first claim does not reload the page', async () => {
   }
 });
 
-test('a worker replacing an earlier one still reloads the page', async () => {
+test('a worker takeover never forces reload over potentially unsaved work', async () => {
   const browser = installBrowser({ controller: true });
   try {
     await registerOfflineRuntime();
     browser.claim();
-    assert.deepEqual(
-      browser.reloads,
-      ['https://xbar.test/app/settings'],
-      'this page is running assets the new worker has replaced; refusing to refresh here would leave a deploy half-applied',
-    );
+    assert.deepEqual(browser.reloads, [], 'takeover alone cannot prove that current edits and writes are settled');
   } finally {
     uninstallBrowser();
   }
@@ -141,14 +143,14 @@ test('an update does not reload a page still carrying an unread failure reason',
   }
 });
 
-test('repeated claims reload at most once', async () => {
+test('repeated claims never force reload', async () => {
   const browser = installBrowser({ controller: true });
   try {
     await registerOfflineRuntime();
     browser.claim();
     browser.claim();
     browser.claim();
-    assert.equal(browser.reloads.length, 1, 'a queued refresh must not be re-queued into a reload loop');
+    assert.equal(browser.reloads.length, 0, 'repeated updates cannot force navigation');
   } finally {
     uninstallBrowser();
   }
@@ -194,7 +196,7 @@ test('a rejected callback is recognised in the shape it actually has at registra
  * the runtime it booted with while the new deployment removed the chunks its
  * lazy routes were still going to request.
  */
-test('a tab that started uncontrolled still reloads for a LATER deployment', async () => {
+test('a later takeover defers navigation even after a first uncontrolled claim', async () => {
   const browser = installBrowser({ controller: false });
   try {
     assert.equal(await registerOfflineRuntime(), 'registered');
@@ -203,11 +205,7 @@ test('a tab that started uncontrolled still reloads for a LATER deployment', asy
     // A new deployment activates and claims the page again, minutes later.
     browser.advance(10 * 60_000);
     browser.claim();
-    assert.deepEqual(
-      browser.reloads,
-      ['https://xbar.test/app/settings'],
-      'the page is controlled now, so a takeover after it is a genuinely newer runtime',
-    );
+    assert.deepEqual(browser.reloads, [], 'a later update still cannot establish that drafts and writes are settled');
   } finally {
     uninstallBrowser();
   }
@@ -230,7 +228,7 @@ test('a tab that began on an auth callback stays exempt while the credential cou
   }
 });
 
-test('that exemption ends, so a later deployment is not swallowed by it', async () => {
+test('elapsed time never authorizes reload after unresolved auth', async () => {
   const browser = installBrowser({
     controller: true,
     href: 'https://xbar.test/app/login#access_token=abc&refresh_token=def',
@@ -240,11 +238,7 @@ test('that exemption ends, so a later deployment is not swallowed by it', async 
     browser.location.href = 'https://xbar.test/app/horses';
     browser.advance(10 * 60_000);
     browser.claim();
-    assert.deepEqual(
-      browser.reloads,
-      ['https://xbar.test/app/horses'],
-      'ten minutes later there is no credential in flight, only a stale runtime',
-    );
+    assert.deepEqual(browser.reloads, [], 'elapsed time is not proof of persisted auth or settled writes');
   } finally {
     uninstallBrowser();
   }
@@ -263,6 +257,26 @@ test('a URL still carrying the callback is exempt however long it has been', asy
       'the credential is in the URL right now, so elapsed time is not what decides this',
     );
   } finally {
+    uninstallBrowser();
+  }
+});
+
+test('a takeover announces one deferred update without navigation', async () => {
+  const browser = installBrowser({ controller: true });
+  let notices = 0;
+  const unsubscribe = subscribeOfflineUpdate(() => {
+    notices += 1;
+  });
+  try {
+    await registerOfflineRuntime();
+    browser.claim();
+    browser.advance(10 * 60_000);
+    browser.claim();
+    assert.equal(getOfflineUpdatePending(), true);
+    assert.equal(notices, 1);
+    assert.deepEqual(browser.reloads, []);
+  } finally {
+    unsubscribe();
     uninstallBrowser();
   }
 });

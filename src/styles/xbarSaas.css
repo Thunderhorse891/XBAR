@@ -3005,3 +3005,13 @@ aside.xs-drawer .xs-drawer__sub {
     bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
+
+.offline-update-notice {
+  position: relative;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  color: var(--xbar-text);
+  background: var(--xbar-surface);
+  border-bottom: 1px solid var(--xbar-border);
+  font-size: 0.875rem;
+}
