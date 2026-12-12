@@ -17,7 +17,7 @@ import {
  * taking an update. Only the rig can tell those two apart, so it models them
  * separately rather than firing one generic event.
  */
-function installBrowser(options: { controller?: boolean; href?: string; now?: number } = {}) {
+function installBrowser(options: { controller?: boolean; href?: string; now?: number; waiting?: boolean } = {}) {
   const listeners: Array<() => void> = [];
   const reloads: string[] = [];
   const location = {
@@ -29,7 +29,13 @@ function installBrowser(options: { controller?: boolean; href?: string; now?: nu
     addEventListener: (type: string, handler: () => void) => {
       if (type === 'controllerchange') listeners.push(handler);
     },
-    register: async () => ({ active: {}, waiting: null, installing: null, update: async () => {} }),
+    register: async () => ({
+      active: {},
+      waiting: options.waiting ? {} : null,
+      installing: null,
+      update: async () => {},
+      addEventListener() {},
+    }),
   };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { location } });
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker, onLine: true } });
@@ -277,6 +283,17 @@ test('a takeover announces one deferred update without navigation', async () => 
     assert.deepEqual(browser.reloads, []);
   } finally {
     unsubscribe();
+    uninstallBrowser();
+  }
+});
+
+test('an already waiting update is announced without a takeover or reload', async () => {
+  const browser = installBrowser({ controller: true, waiting: true });
+  try {
+    assert.equal(await registerOfflineRuntime(), 'registered');
+    assert.equal(getOfflineUpdatePending(), true);
+    assert.deepEqual(browser.reloads, []);
+  } finally {
     uninstallBrowser();
   }
 });

@@ -8,10 +8,6 @@ const NETWORK_FIRST_ASSET_PATHS = [
   /^\/site\.webmanifest$/,
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -22,8 +18,7 @@ self.addEventListener('activate', (event) => {
             .filter((key) => key.startsWith(XBAR_RUNTIME_CACHE_PREFIX) && key !== XBAR_CACHE)
             .map((key) => caches.delete(key)),
         ),
-      )
-      .then(() => self.clients.claim()),
+      ),
   );
 });
 

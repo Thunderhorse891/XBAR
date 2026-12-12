@@ -674,3 +674,13 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261107160000_gu
 ```
 
 Merging this code or deploying the website does not execute this command.
+
+### Reconciled atomic subscription-event claim
+
+`20261129163847_atomic_subscription_event_claim.sql` matches the already installed production migration identity and function body. See [billing reconciliation](docs/RELEASE-BILLING-RECONCILIATION.md). Do not replay this on an environment where that version/body is installed. A different ledger identity requires review before any action. This source checkpoint grants no migration approval.
+
+Only for an explicitly approved fresh disposable fixture after its prerequisites:
+
+```bash
+psql "$LOCAL_FIXTURE_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261129163847_atomic_subscription_event_claim.sql
+```

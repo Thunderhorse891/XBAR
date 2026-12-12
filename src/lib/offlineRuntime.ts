@@ -96,7 +96,15 @@ export async function registerOfflineRuntime(): Promise<OfflineRuntimeStatus> {
       announceUpdate();
     });
     const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL, { updateViaCache: 'none' });
+    if (registration.waiting && hadController) announceUpdate();
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && hadController) announceUpdate();
+      });
+    });
     await registration.update();
+    if (registration.waiting && hadController) announceUpdate();
     return registration.active || registration.waiting || registration.installing ? 'registered' : 'ready';
   } catch {
     return 'failed';
