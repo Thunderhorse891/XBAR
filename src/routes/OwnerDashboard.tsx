@@ -246,9 +246,13 @@ export default function OwnerDashboard() {
                   </p>
                 </div>
                 <ul>
-                  {!readiness.readiness.checks.billingReady && (
+                  {!(readiness.readiness.checks.billingConfigured ?? readiness.readiness.checks.billingReady) && (
                     <li>Purchases are currently unavailable. Please contact support.</li>
                   )}
+                  {readiness.readiness.checks.billingConfigured === true &&
+                    readiness.readiness.checks.checkoutVerified === false && (
+                      <li>Checkout has not been independently verified by this check.</li>
+                    )}
                   {readiness.readiness.checks.manualPlanConfirmationRequired && (
                     <li>
                       Payment links require manual plan confirmation after payment. Contact support if access has not
