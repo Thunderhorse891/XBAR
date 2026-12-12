@@ -1,3 +1,4 @@
+import { newCustomerOffers, newCustomerPaidOffer, newCustomerPriceId } from './new-customer-offers.js';
 import {
   BASELINE_TIER,
   billingStateForStripeStatus,
@@ -93,16 +94,16 @@ export const subscriptionPlans = {
  * billing interval — one Price cannot sell both monthly and annual.
  * An unset id fails closed downstream: checkout refuses without one.
  */
-export function getStripePriceIdByTier(tier, billingPeriod = 'monthly') {
+export function getStripePriceIdByTier(tier, billingPeriod = 'monthly', env = process.env) {
   const period = billingPeriod === 'annual' ? 'annual' : 'monthly';
   const suffix = period === 'annual' ? '_ANNUAL' : '';
   // Trimmed, as /api/health reads them: a pasted newline would otherwise reach
   // Stripe as part of the id and match no incoming price either.
   const envMap = {
-    Starter: process.env[`STRIPE_PRICE_ID_STARTER${suffix}`]?.trim() || '',
-    Professional: process.env[`STRIPE_PRICE_ID_PROFESSIONAL${suffix}`]?.trim() || '',
-    'Ranch Ops': process.env[`STRIPE_PRICE_ID_RANCH_OPS${suffix}`]?.trim() || '',
-    Enterprise: process.env[`STRIPE_PRICE_ID_ENTERPRISE${suffix}`]?.trim() || '',
+    Starter: env[`STRIPE_PRICE_ID_STARTER${suffix}`]?.trim() || '',
+    Professional: env[`STRIPE_PRICE_ID_PROFESSIONAL${suffix}`]?.trim() || '',
+    'Ranch Ops': env[`STRIPE_PRICE_ID_RANCH_OPS${suffix}`]?.trim() || '',
+    Enterprise: env[`STRIPE_PRICE_ID_ENTERPRISE${suffix}`]?.trim() || '',
   };
 
   return envMap[tier] || '';
@@ -117,11 +118,17 @@ const PRICE_ID_SHAPE = /^price_[A-Za-z0-9_]+$/;
  * is what production did with annual on 2026-10-02 (no annual price ids, toggle
  * shown anyway, a technical error at the moment of paying).
  */
+export function getCheckoutPriceIdByTier(tier, billingPeriod = 'monthly', env = process.env) {
+  const id = newCustomerPriceId(tier, billingPeriod, env);
+  const contract = resolvePriceContract(id, env);
+  return contract?.source === 'new' && contract.tier === tier ? id : '';
+}
+
 export function sellablePrices() {
   const sellable = { monthly: {}, annual: {} };
   for (const tier of Object.keys(subscriptionPlans)) {
     for (const period of ['monthly', 'annual']) {
-      sellable[period][tier] = PRICE_ID_SHAPE.test(getStripePriceIdByTier(tier, period));
+      sellable[period][tier] = PRICE_ID_SHAPE.test(getCheckoutPriceIdByTier(tier, period));
     }
   }
   return sellable;
@@ -176,56 +183,35 @@ export function readLegacyPriceIds(raw = process.env.STRIPE_LEGACY_PRICE_IDS) {
   return { entries, errors };
 }
 
-function legacyPrice(priceId) {
-  return readLegacyPriceIds().entries.get(priceId) ?? null;
-}
-
-/**
- * Resolve a Stripe price id to a tier, or null when it matches none.
- *
- * Checks both monthly and annual price ids: the webhook must recognize an
- * annual purchase's price just like a monthly one, or the workspace would
- * never be entitled after paying.
- *
- * An empty price id never matches, even when a tier's STRIPE_PRICE_ID_* env var
- * is also unset — otherwise an unconfigured deployment would resolve every
- * unknown price to whichever tier happened to be blank.
- */
-export function findTierByPriceId(priceId) {
+// Both generations remain recognizable when managed checkout is paused.
+// Conflicting bindings never resolve to the first matching tier or rate.
+function resolvePriceContract(priceId, env = process.env) {
   const normalized = String(priceId ?? '').trim();
   if (!normalized) return null;
-  return (
-    Object.keys(subscriptionPlans).find(
-      (tier) =>
-        getStripePriceIdByTier(tier, 'monthly') === normalized || getStripePriceIdByTier(tier, 'annual') === normalized,
-    ) ||
-    legacyPrice(normalized)?.tier ||
-    null
-  );
-}
-
-/**
- * Resolve a Stripe price id to its billing period, or null when it matches none.
- *
- * A Stripe Price pins its own billing interval, so the period is a property of
- * the price id, not of the tier — and the price ids this deployment sells live
- * in the same STRIPE_PRICE_ID_*(_ANNUAL) table that findTierByPriceId already
- * reads, so this extends that mapping rather than duplicating it.
- *
- * Null is not a guess: it means no env var this deployment knows matches, so
- * the period is genuinely unknown (a legacy row, or a price id from another
- * configuration). Callers must not default it to 'monthly'.
- */
-export function findBillingPeriodByPriceId(priceId) {
-  const normalized = String(priceId ?? '').trim();
-  if (!normalized) return null;
+  const matches = [];
   for (const tier of Object.keys(subscriptionPlans)) {
-    if (getStripePriceIdByTier(tier, 'monthly') === normalized) return 'monthly';
-    if (getStripePriceIdByTier(tier, 'annual') === normalized) return 'annual';
+    for (const period of ['monthly', 'annual']) {
+      if (getStripePriceIdByTier(tier, period, env) === normalized)
+        matches.push({ tier, period, source: 'historical' });
+    }
   }
-  return legacyPrice(normalized)?.period ?? null;
+  const legacy = readLegacyPriceIds(env.STRIPE_LEGACY_PRICE_IDS).entries.get(normalized);
+  if (legacy) matches.push({ ...legacy, source: 'historical' });
+  for (const offer of newCustomerOffers) {
+    if (offer.requiresCheckout && newCustomerPriceId(offer.tier, 'monthly', env) === normalized) {
+      matches.push({ tier: offer.tier, period: 'monthly', source: 'new', amountCents: offer.monthlyAmountCents });
+    }
+  }
+  if (!matches.length) return null;
+  const meanings = new Set(matches.map(({ tier, period, source }) => tier + ':' + period + ':' + source));
+  return meanings.size === 1 ? matches[0] : null;
 }
-
+export function findTierByPriceId(priceId) {
+  return resolvePriceContract(priceId)?.tier ?? null;
+}
+export function findBillingPeriodByPriceId(priceId) {
+  return resolvePriceContract(priceId)?.period ?? null;
+}
 /** Retained name; the decision itself lives in subscription-status.js. */
 export function normalizeBillingState(status) {
   return billingStateForStripeStatus(status);
@@ -274,6 +260,28 @@ export function buildSubscriptionProfile(params) {
   const plan = subscriptionPlans[tier];
   const existingUsage = params.existingUsage || {};
   const renewalDate = params.renewalDate || '';
+  const contract = resolvePriceContract(params.priceId);
+  const purchasedPlan = subscriptionPlans[purchasedTier];
+  let monthlyRate =
+    contract?.source === 'new' && contract.tier === purchasedTier
+      ? newCustomerPaidOffer(purchasedTier)?.monthlyAmountCents / 100
+      : purchasedPlan.monthlyRate;
+  let annualRate = purchasedPlan.annualRate;
+  // Provider Price data records the actual historical rate, never identity/access.
+  const price = params.price;
+  if (
+    contract?.source === 'historical' &&
+    contract.tier === purchasedTier &&
+    price?.id === params.priceId &&
+    price.currency === 'usd' &&
+    Number.isSafeInteger(price.unit_amount) &&
+    price.unit_amount >= 0 &&
+    price.recurring?.interval_count === 1 &&
+    price.recurring?.interval === (billingPeriod === 'annual' ? 'year' : 'month')
+  ) {
+    if (billingPeriod === 'annual') annualRate = price.unit_amount / 100;
+    else monthlyRate = price.unit_amount / 100;
+  }
 
   return {
     tier,
@@ -286,11 +294,11 @@ export function buildSubscriptionProfile(params) {
     // reading as a $29/mo one; quoting Starter's rate to a canceled Enterprise
     // workspace would imply a charge that is not happening, and billingState
     // is what says whether anything is being billed at all.
-    monthlyRate: subscriptionPlans[purchasedTier].monthlyRate,
+    monthlyRate,
     // The amount charged when billingPeriod is 'annual', carried alongside
     // monthlyRate so a billing screen never has to re-derive the price from
     // the tier and the period.
-    annualRate: subscriptionPlans[purchasedTier].annualRate,
+    annualRate,
     // 'monthly' | 'annual' for a purchase whose Stripe price id this
     // deployment recognizes; null when the period is not known (a row written
     // before the period was recorded, or an unrecognized price id).

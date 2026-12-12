@@ -22,7 +22,14 @@ process.env.STRIPE_PRICE_ID_PROFESSIONAL = 'price_pro';
 process.env.STRIPE_PRICE_ID_PROFESSIONAL_ANNUAL = 'price_pro_annual';
 process.env.STRIPE_PRICE_ID_RANCH_OPS = 'price_ranch';
 process.env.STRIPE_PRICE_ID_ENTERPRISE = 'price_enterprise';
-const prices = { price_pro: 2900, price_pro_annual: 29000, price_ranch: 7900, price_enterprise: 19900 };
+const prices = {
+  price_pro: 2900,
+  price_pro_annual: 29000,
+  price_ranch: 7900,
+  price_enterprise: 19900,
+  price_new_pro: 1999,
+  price_new_ranch: 2999,
+};
 const priceObject = (id) => ({
   id,
   active: true,
@@ -83,6 +90,8 @@ function scenario() {
       STRIPE_SECRET_KEY: 'sk_test_injected',
       MANAGED_BILLING_ENABLED: 'true',
       UPGRADE_OFFERS_ENABLED: 'true',
+      STRIPE_NEW_PRICE_ID_PROFESSIONAL_MONTHLY: 'price_new_pro',
+      STRIPE_NEW_PRICE_ID_RANCH_OPS_MONTHLY: 'price_new_ranch',
       STRIPE_UPGRADE_ACCOUNT_ID: 'acct_xbar',
       STRIPE_UPGRADE_LIVEMODE: 'false',
       STRIPE_UPGRADE_COUPON_ID: 'coupon_first',
@@ -339,14 +348,14 @@ function scenario() {
   return s;
 }
 
-test('first attempt, explicit decline, exactly second attempt, retry, and third attempt', async () => {
+test('attempt history and retries never introduce a discount', async () => {
   const s = scenario();
   const first = randomUUID();
   assert.equal((await s.request({ attemptId: first })).body.offer.discountPercent, 0);
   await s.request({ attemptId: first, action: 'decline' });
   await s.request({ attemptId: first, action: 'decline' });
   const second = randomUUID();
-  for (let i = 0; i < 3; i++) assert.equal((await s.request({ attemptId: second })).body.offer.discountPercent, 10);
+  for (let i = 0; i < 3; i++) assert.equal((await s.request({ attemptId: second })).body.offer.discountPercent, 0);
   assert.equal(s.campaigns.get('buyerDealRoom').count, 2);
   assert.equal((await s.request()).body.offer.discountPercent, 0);
   assert.equal(s.created('checkout').length, 0, 'display is not purchase');
@@ -359,25 +368,28 @@ test('late decline never retroactively grants a second attempt; other features h
   assert.equal((await s.request({ attemptId: second })).body.offer.discountPercent, 0);
   await s.request({ attemptId: first, action: 'decline' });
   assert.equal((await s.request({ attemptId: second })).body.offer.discountPercent, 0);
-  assert.equal((await s.request({ feature: 'reportWhiteLabel' })).body.offer.discountPercent, 0);
+  assert.equal((await s.request({ feature: 'reportWhiteLabel' })).body.code, 'price_unavailable');
 });
 test('every shared feature uses the authoritative required tier', async () => {
   for (const [feature, value] of Object.entries(UPGRADE_FEATURES)) {
     const s = scenario();
     const result = await s.request({ feature });
-    assert.equal(result.body.offer.targetTier, value.tier);
+    if (value.tier === 'Enterprise') {
+      assert.equal(result.body.code, 'price_unavailable');
+      assert.equal(s.attempts.size, 0);
+    } else assert.equal(result.body.offer.targetTier, value.tier);
   }
 });
-test('monthly and annual quote actual verified base price and exactly one 10% period', async () => {
-  for (const [billingPeriod, normal] of [
-    ['monthly', 2900],
-    ['annual', 29000],
-  ]) {
-    const s = scenario();
-    const result = await s.discountAttempt({ billingPeriod });
-    assert.equal(result.body.offer.regularAmountCents, normal);
-    assert.equal(result.body.offer.firstPeriodAmountCents, normal * 0.9);
-  }
+test('monthly quotes are full integer cents and annual requests cannot write offer state', async () => {
+  const s = scenario();
+  const result = await s.discountAttempt();
+  assert.equal(result.body.offer.regularAmountCents, 1999);
+  assert.equal(result.body.offer.firstPeriodAmountCents, 1999);
+  assert.equal(result.body.offer.discountPercent, 0);
+  const before = s.attempts.size;
+  const annual = await s.request({ billingPeriod: 'annual' });
+  assert.equal(annual.body.code, 'price_unavailable');
+  assert.equal(s.attempts.size, before);
 });
 test('forged price/tier/coupon is rejected before auth or persistence', async () => {
   for (const addition of [
@@ -411,7 +423,7 @@ test('attempt replay across workspace, feature, or cadence fails instead of reas
   const s = scenario();
   const id = randomUUID();
   await s.request({ attemptId: id });
-  for (const changed of [{ workspaceId: OTHER_WORKSPACE }, { feature: 'packetExport' }, { billingPeriod: 'annual' }]) {
+  for (const changed of [{ workspaceId: OTHER_WORKSPACE }, { feature: 'packetExport' }]) {
     assert.equal((await s.request({ attemptId: id, ...changed })).body.code, 'attempt_conflict');
   }
 });
@@ -497,33 +509,33 @@ test('checkout requires displayed discount acceptance and refuses changed discou
   assert.equal(result.body.code, 'offer_changed');
   assert.equal(s.created('checkout').length, 0);
 });
-test('new purchase creates one coupon-bound checkout, retry reuses it, no entitlements written', async () => {
+test('new purchase creates one full-price checkout, retry reuses it, no entitlements written', async () => {
   const s = scenario();
   const { attemptId } = await s.discountAttempt();
   for (let i = 0; i < 2; i++)
     assert.equal(
-      (await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 })).body.kind,
+      (await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 })).body.kind,
       'checkout',
     );
   assert.equal(s.created('checkout').length, 1);
   const params = s.created('checkout')[0][1];
-  assert.deepEqual(params.discounts, [{ coupon: 'coupon_first' }]);
-  assert.deepEqual(params.line_items, [{ price: 'price_pro', quantity: 1 }]);
+  assert.equal(params.discounts, undefined);
+  assert.deepEqual(params.line_items, [{ price: 'price_new_pro', quantity: 1 }]);
   assert.deepEqual(params.payment_method_types, ['card']);
   assert.equal(params.success_url, 'https://xbar.example/app/billing?checkout=success');
   assert.equal(params.cancel_url, 'https://xbar.example/app/billing?checkout=cancelled');
   assert.equal(params.subscription_data.trial_period_days, undefined);
   assert.equal(params.metadata.upgrade_offer_attempt_id, attemptId);
-  assert.equal(s.discountClaim, attemptId);
+  assert.equal(s.discountClaim, null);
   assert.equal(
     s.calls.some(([, ops]) => Array.isArray(ops) && ops.some((op) => op[1]?.entitlement_payload)),
     false,
   );
 });
-test('account-wide claim prevents a second feature’s discount session', async () => {
+test('a second feature still cannot introduce a discount', async () => {
   const s = scenario();
   const first = await s.discountAttempt();
-  await s.request({ attemptId: first.attemptId, action: 'checkout', expectedDiscountPercent: 10 });
+  await s.request({ attemptId: first.attemptId, action: 'checkout', expectedDiscountPercent: 0 });
   const second = await s.discountAttempt({ feature: 'packetExport' });
   assert.equal(second.body.offer.discountPercent, 0);
 });
@@ -539,9 +551,9 @@ test('failed session save is safely retryable without a second hosted purchase',
   const s = scenario();
   const { attemptId } = await s.discountAttempt();
   s.sessionWriteError = true;
-  assert.equal((await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 })).status, 503);
+  assert.equal((await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 })).status, 503);
   s.sessionWriteError = false;
-  assert.equal((await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 })).status, 200);
+  assert.equal((await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 })).status, 200);
   assert.equal(s.created('checkout').length, 1);
 });
 test('lost lease or busy checkout never creates payment session', async () => {
@@ -573,11 +585,11 @@ test('active paid subscription uses hosted confirm on existing item, never Check
   s.billing = { stripe_customer_id: 'cus_existing', stripe_subscription_id: 'sub_existing' };
   s.subscriptions = [subscription()];
   const result = await s.discountAttempt();
-  assert.equal(result.body.offer.discountPercent, 10);
+  assert.equal(result.body.offer.discountPercent, 0);
   assert.match(result.body.offer.message, /credit for unused time/);
   for (let i = 0; i < 2; i++)
     assert.equal(
-      (await s.request({ attemptId: result.attemptId, action: 'checkout', expectedDiscountPercent: 10 })).body.kind,
+      (await s.request({ attemptId: result.attemptId, action: 'checkout', expectedDiscountPercent: 0 })).body.kind,
       'subscription_update',
     );
   assert.equal(s.created('checkout').length, 0);
@@ -585,18 +597,20 @@ test('active paid subscription uses hosted confirm on existing item, never Check
   const flow = s.created('portal')[0][1].flow_data;
   assert.equal(flow.type, 'subscription_update_confirm');
   assert.equal(flow.subscription_update_confirm.subscription, 'sub_existing');
-  assert.deepEqual(flow.subscription_update_confirm.items, [{ id: 'si_existing', price: 'price_pro', quantity: 1 }]);
-  assert.deepEqual(flow.subscription_update_confirm.discounts, [{ coupon: 'coupon_first' }]);
+  assert.deepEqual(flow.subscription_update_confirm.items, [
+    { id: 'si_existing', price: 'price_new_pro', quantity: 1 },
+  ]);
+  assert.equal(flow.subscription_update_confirm.discounts, undefined);
 });
-test('expired discounted portal is never reissued', async () => {
+test('expired portal is never reissued', async () => {
   const s = scenario();
   s.billing.stripe_customer_id = 'cus_existing';
   s.subscriptions = [subscription()];
   const { attemptId } = await s.discountAttempt();
-  await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 });
+  await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 });
   s.now = new Date(NOW.getTime() + 5 * 60_000);
   assert.equal(
-    (await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 })).body.code,
+    (await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 })).body.code,
     'offer_expired',
   );
   assert.equal(s.created('portal').length, 1);
@@ -730,27 +744,27 @@ test('all paid subscription invariants are rechecked on the final expanded read'
     const { attemptId } = await s.discountAttempt();
     let reads = 0;
     s.onRetrieve = (sub) => (++reads === 2 ? { ...sub, ...override } : sub);
-    const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 });
+    const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 });
     assert.equal(result.status, 409, JSON.stringify(override));
     assert.equal(s.created('portal').length, 0);
   }
 });
 
-test('stale discounted paid offer cannot bypass a disabled confirmation gate', async () => {
+test('stale full-price paid offer cannot bypass a disabled confirmation gate', async () => {
   const s = scenario();
   s.billing.stripe_customer_id = 'cus_existing';
   s.subscriptions = [subscription()];
   const { attemptId, body } = await s.discountAttempt();
-  assert.equal(body.offer.discountPercent, 10);
+  assert.equal(body.offer.discountPercent, 0);
   s.env.STRIPE_UPGRADE_PAID_CONFIRMATIONS_VERIFIED = 'false';
-  const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 });
+  const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 });
   assert.equal(result.status, 503);
   assert.equal(result.body.code, 'paid_confirmation_unverified');
   assert.equal(s.created('portal').length, 0);
   assert.equal(s.created('checkout').length, 0);
   assert.equal(s.discountClaim, null);
 });
-test('checkout helper independently refuses paid flow when release gate is absent', async () => {
+test('checkout helper rejects an incomplete untrusted quote before any side effect', async () => {
   const s = scenario();
   await assert.rejects(
     createUpgradeCheckout({
@@ -762,7 +776,7 @@ test('checkout helper independently refuses paid flow when release gate is absen
       claimToken: 'untrusted',
       env: {},
     }),
-    (error) => error.code === 'paid_confirmation_unverified',
+    (error) => error.code === 'offer_changed',
   );
   assert.equal(s.calls.length, 0);
 });

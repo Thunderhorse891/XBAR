@@ -1,3 +1,4 @@
+import { newCustomerPaidOffer } from './new-customer-offers.js';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { applyCors } from './cors.js';
@@ -64,6 +65,13 @@ export function createUpgradeOfferHandler({
       const targetTier = UPGRADE_FEATURES[request.feature].tier;
       if (tierIncludesPlan(entitlement.effectiveTier, targetTier)) {
         return sendJson(res, 200, { ok: true, allowed: true, offer: null });
+      }
+      if (request.billingPeriod !== 'monthly' || !newCustomerPaidOffer(targetTier, request.billingPeriod)) {
+        return sendJson(res, 409, {
+          ok: false,
+          code: 'price_unavailable',
+          message: 'This feature has no new monthly offer. Existing subscriptions are unchanged.',
+        });
       }
       const state = await offerAction(access.supabase, input, request.action === 'checkout' ? 'read' : request.action);
       if (request.action === 'decline') return sendJson(res, 200, { ok: true });

@@ -24,6 +24,8 @@ import { register } from 'node:module';
 // Module-scope reads: env must be set before the handler is imported.
 process.env.STRIPE_SECRET_KEY = 'sk_test_webhook_grant';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_webhook_grant';
+process.env.STRIPE_NEW_PRICE_ID_PROFESSIONAL_MONTHLY = 'price_new_pro';
+process.env.STRIPE_NEW_PRICE_ID_RANCH_OPS_MONTHLY = 'price_new_ranch';
 process.env.STRIPE_PRICE_ID_STARTER = 'price_starter_m';
 process.env.STRIPE_PRICE_ID_PROFESSIONAL = 'price_pro_m';
 process.env.STRIPE_PRICE_ID_PROFESSIONAL_ANNUAL = 'price_pro_a';
@@ -507,4 +509,48 @@ test("a failed profile read keeps the database's text out of the response", asyn
   assert.ok(response.statusCode >= 400, 'still a non-2xx, so Stripe retries');
   assert.deepEqual(calls.rpcParams, [], 'nothing is written without the stored tier');
   assert.doesNotMatch(JSON.stringify(response.body), /relation|column|does not exist/);
+});
+
+for (const [priceId, tier, rate] of [
+  ['price_new_pro', 'Professional', 19.99],
+  ['price_new_ranch', 'Ranch Ops', 29.99],
+]) {
+  test('signed new-price event preserves tier and exact contract rate ' + tier, async () => {
+    stripeScenario.retrieveSubscription = async () => activeSubscription(priceId);
+    const calls = supabaseFor();
+    assert.equal((await deliver(completedEvent({ eventId: 'evt_' + priceId }))).statusCode, 200);
+    assert.equal(calls.rpcParams[0].p_tier, tier);
+    assert.equal(calls.rpcParams[0].p_monthly_rate, rate);
+    assert.equal(calls.rpcParams[0].p_billing_period, 'monthly');
+  });
+}
+test('signed historical price amount is recorded without migrating its tier or contract', async () => {
+  stripeScenario.retrieveSubscription = async () => {
+    const s = activeSubscription(PRICE_PRO_MONTHLY);
+    Object.assign(s.items.data[0].price, {
+      currency: 'usd',
+      unit_amount: 4500,
+      recurring: { interval: 'month', interval_count: 1 },
+    });
+    return s;
+  };
+  const calls = supabaseFor();
+  assert.equal((await deliver(completedEvent())).statusCode, 200);
+  assert.equal(calls.rpcParams[0].p_monthly_rate, 45);
+  assert.equal(calls.rpcParams[0].p_tier, 'Professional');
+});
+test('concurrent same-event handlers reach the atomic RPC boundary; no process-local exactly-once claim', async () => {
+  stripeScenario.retrieveSubscription = async () => activeSubscription('price_new_pro');
+  const calls = supabaseFor();
+  const event = completedEvent({ eventId: 'evt_concurrent_synthetic' });
+  const responses = await Promise.all([deliver(event), deliver(event)]);
+  assert.equal(
+    responses.every((r) => r.statusCode === 200),
+    true,
+  );
+  assert.equal(
+    calls.rpcParams.length,
+    2,
+    'database must enforce same-event dedupe under its lock; preflight read alone cannot',
+  );
 });

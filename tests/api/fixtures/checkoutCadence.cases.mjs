@@ -8,7 +8,7 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 const sourceUrl = new URL('../../../api/stripe/checkout.js', import.meta.url);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const prices = { Starter: 'STARTER', Professional: 'PROFESSIONAL', 'Ranch Ops': 'RANCH_OPS', Enterprise: 'ENTERPRISE' };
-const priceFor = (tier, period) => `price_${prices[tier]}_${period}`;
+const priceFor = (tier, period) => `price_new_${prices[tier]}_${period}`;
 
 async function fixture(options = {}) {
   const events = [];
@@ -20,9 +20,11 @@ async function fixture(options = {}) {
     PUBLIC_APP_URL: 'https://xbar.test',
   };
   for (const [tier, key] of Object.entries(prices)) {
-    env[`STRIPE_PRICE_ID_${key}`] = priceFor(tier, 'monthly');
+    env[`STRIPE_PRICE_ID_${key}`] = `price_old_${key}_monthly`;
     if (!options.noAnnual) env[`STRIPE_PRICE_ID_${key}_ANNUAL`] = priceFor(tier, 'annual');
   }
+  env.STRIPE_NEW_PRICE_ID_PROFESSIONAL_MONTHLY = priceFor('Professional', 'monthly');
+  env.STRIPE_NEW_PRICE_ID_RANCH_OPS_MONTHLY = priceFor('Ranch Ops', 'monthly');
   const database = {
     async rpc(name) {
       assert.equal(name, 'xbar_claim_checkout_lock');
@@ -65,9 +67,9 @@ async function fixture(options = {}) {
   const stripe = {
     prices: {
       async retrieve(id) {
-        const tier = Object.keys(prices).find((name) => id.startsWith(`price_${prices[name]}_`));
+        const tier = Object.keys(prices).find((name) => id.startsWith(`price_new_${prices[name]}_`));
         const annual = id.endsWith('_annual');
-        const monthlyAmounts = { Starter: 1200, Professional: 2900, 'Ranch Ops': 7900, Enterprise: 19900 };
+        const monthlyAmounts = { Starter: 1200, Professional: 1999, 'Ranch Ops': 2999, Enterprise: 19900 };
         assert.ok(tier, `Unexpected fixture price ${id}`);
         return {
           id,
@@ -160,6 +162,15 @@ async function fixture(options = {}) {
         },
         { context, identifier: key },
       );
+    } else if (key.endsWith('.json')) {
+      const parsed = JSON.parse(await readFile(new URL(key), 'utf8'));
+      module = new SyntheticModule(
+        ['default'],
+        function () {
+          this.setExport('default', parsed);
+        },
+        { context, identifier: key },
+      );
     } else {
       module = new SourceTextModule(await readFile(new URL(key), 'utf8'), { context, identifier: key });
     }
@@ -199,34 +210,25 @@ async function fixture(options = {}) {
   };
 }
 
-for (const tier of Object.keys(prices)) {
-  for (const first of ['monthly', 'annual']) {
-    test(`${tier}: ${first} checkout, opposite period, then a retry`, async () => {
-      const app = await fixture();
-      const second = first === 'monthly' ? 'annual' : 'monthly';
-      assert.equal((await app.request(tier, first)).status, 200);
-      const response = await app.request(tier, second, { priceId: 'price_client_must_not_choose' });
-      assert.equal(response.status, 200);
-      assert.equal(app.sessions.length, 2);
-      assert.equal(app.sessions[0].status, 'expired');
-      const current = app.sessions[1];
-      assert.deepEqual(current.line_items, [{ price: priceFor(tier, second), quantity: 1 }]);
-      assert.equal(current.metadata.workspace_price_id, priceFor(tier, second));
-      assert.equal(current.metadata.workspace_billing_period, second);
-      assert.equal(response.url, current.url);
-      assert.ok(app.events.indexOf('expire:cs_0') < app.events.lastIndexOf('create'));
-      const writes = app.events.filter((event) => event === 'write').length;
-      assert.equal((await app.request(tier, second)).url, current.url);
-      assert.equal(app.sessions.length, 2, 'retry must not create another billable session');
-      assert.equal(
-        app.events.filter((event) => event === 'write').length,
-        writes,
-        'reuse must not overwrite webhook state',
-      );
-    });
-  }
+for (const tier of ['Professional', 'Ranch Ops']) {
+  test(tier + ': monthly checkout, opposite tier, then a retry', async () => {
+    const app = await fixture();
+    const other = tier === 'Professional' ? 'Ranch Ops' : 'Professional';
+    assert.equal((await app.request(tier, 'monthly')).status, 200);
+    const response = await app.request(other, 'monthly', { priceId: 'price_client_must_not_choose' });
+    assert.equal(response.status, 200);
+    assert.equal(app.sessions.length, 2);
+    assert.equal(app.sessions[0].status, 'expired');
+    const current = app.sessions[1];
+    assert.deepEqual(current.line_items, [{ price: priceFor(other, 'monthly'), quantity: 1 }]);
+    assert.equal(current.metadata.workspace_tier, other);
+    assert.equal(current.metadata.workspace_billing_period, 'monthly');
+    const writes = app.events.filter((e) => e === 'write').length;
+    assert.equal((await app.request(other, 'monthly')).url, current.url);
+    assert.equal(app.sessions.length, 2);
+    assert.equal(app.events.filter((e) => e === 'write').length, writes);
+  });
 }
-
 test('an old session without cadence metadata is closed before replacement', async () => {
   const app = await fixture();
   await app.request();
@@ -253,10 +255,10 @@ for (const [race, status, code] of [
   ['complete', 409, 'subscription_active'],
   ['open', 503, 'billing_unavailable'],
 ]) {
-  test(`switching periods refuses when the old session is ${race} after expiry fails`, async () => {
+  test(`switching monthly tiers refuses when the old session is ${race} after expiry fails`, async () => {
     const app = await fixture({ expireRace: race });
     await app.request();
-    const response = await app.request('Professional', 'annual');
+    const response = await app.request('Ranch Ops', 'monthly');
     assert.equal(response.status, status);
     assert.equal(response.code, code);
     assert.equal(app.sessions.length, 1, 'no second subscription may be created');

@@ -1,4 +1,4 @@
-import { subscriptionPlans } from './subscription-plans.js';
+import { newCustomerPaidOffer } from './new-customer-offers.js';
 import { stripeAccountIdReady } from './managed-billing.js';
 
 // Only fixed, code-owned reasons enter server logs. Stripe exception messages
@@ -23,9 +23,9 @@ export async function verifyCheckoutPrice(
   stripe,
   { tier, billingPeriod, priceId, expectedAccountId, expectedLivemode },
 ) {
-  const plan = subscriptionPlans[tier];
-  if (!stripe || !plan || !priceId || !['monthly', 'annual'].includes(billingPeriod)) return false;
-  const expectedAmount = (billingPeriod === 'annual' ? plan.annualRate : plan.monthlyRate) * 100;
+  const offer = newCustomerPaidOffer(tier, billingPeriod);
+  if (!stripe || !offer || !priceId) return false;
+  const expectedAmount = offer.monthlyAmountCents;
   let stage = 'account';
   try {
     // Account IDs are nonsecret configuration, never a client-supplied value.
