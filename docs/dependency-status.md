@@ -1,5 +1,40 @@
 # Dependency backlog reconciliation — September 17, 2026
 
+## December 2 security follow-up — PR422
+
+The production audit on PR422 head `55a23c5` failed before CI reached the
+functional tests. The security threshold remains unchanged. This follow-up
+updates React Router to 7.18.7, Nodemailer to 10.1.4, and compatible transitive
+cross-spawn, ws and rimraf/glob dependencies. Stripe and the Supabase SDK are
+unchanged. Vite receives the 8.3.8 security patch within its existing minor
+series; source-map-js and postcss-selector-parser receive compatible updates.
+The wider development-tool upgrades in PR429 are not integrated here.
+
+Capacitor CLI 8.5.1 still requests vulnerable tar 7. A version-scoped override
+selects tar 8.0.5. This is deliberately limited to that CLI: tar 8 removes
+stream/callback and sync-option APIs, but both of this CLI's extraction callers
+await `extract({ file, cwd })`, which is supported. The existing Node 24 release
+toolchain satisfies tar 8's Node 22 minimum; Capacitor already requires Node 22.
+This does not claim support for the older Node minimum in the root manifest.
+
+`tests/nativeToolchain.test.mjs` exercises the actual CLI extraction helper on
+all five shipped Android/iOS/Cordova templates and requires a corrupt archive
+to reject. It retains the native project parse/write and UUID checks. Remove
+the override only when a reviewed upstream CLI uses a secure compatible tar
+release and these checks pass. A green archive test does not establish device,
+signing or App Store acceptance.
+
+References: [cross-spawn advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m),
+[React Router advisory](https://github.com/advisories/GHSA-qhgm-jj2j-75wj),
+[ws advisory](https://github.com/advisories/GHSA-37g9-w4hg-h9qr),
+[tar security advisory](https://github.com/advisories/GHSA-25mm-r35j-6hgm),
+[tar 8 migration notes](https://github.com/isaacs/node-tar/releases/tag/v8.0.0).
+
+The September reconciliation below is historical; its version statements do
+not supersede this follow-up or the checked-in lockfile.
+
+## September reconciliation
+
 PR #201 is reconciled with current main. Newer authentication, billing,
 workspace access, document storage and native export implementations are
 preserved. The duplicate August 19 RPC migration is omitted because main

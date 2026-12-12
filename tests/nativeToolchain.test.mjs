@@ -62,3 +62,40 @@ test('xcode retains CommonJS UUID generation and project parse/write compatibili
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('Capacitor extracts every shipped native template with its secured archive dependency', async () => {
+  const cliPackage = require.resolve('@capacitor/cli/package.json');
+  const cliRequire = createRequire(cliPackage);
+  const { extractTemplate } = cliRequire('./dist/util/template.js');
+  const templates = [
+    ['android-template.tar.gz', 'app/src/main/java/com/getcapacitor/myapp/MainActivity.java', 'BridgeActivity'],
+    ['capacitor-cordova-android-plugins.tar.gz', 'build.gradle', 'android'],
+    ['capacitor-cordova-ios-plugins.tar.gz', 'CordovaPluginsResources.podspec', 'Pod::Spec'],
+    ['ios-pods-template.tar.gz', 'App/App/AppDelegate.swift', 'UIApplicationDelegate'],
+    ['ios-spm-template.tar.gz', 'App/CapApp-SPM/Package.swift', 'Package'],
+  ];
+  for (const [archive, entry, marker] of templates) {
+    const directory = mkdtempSync(join(tmpdir(), 'xbar native template '));
+    try {
+      await extractTemplate(join(dirname(cliPackage), 'assets', archive), directory);
+      assert.ok(readFileSync(join(directory, entry), 'utf8').includes(marker), archive);
+    } finally {
+      assert.equal(dirname(directory), tmpdir());
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+test('Capacitor reports a damaged template instead of acknowledging extraction', async () => {
+  const cliRequire = createRequire(require.resolve('@capacitor/cli/package.json'));
+  const { extractTemplate } = cliRequire('./dist/util/template.js');
+  const directory = mkdtempSync(join(tmpdir(), 'xbar damaged template '));
+  try {
+    const archive = join(directory, 'damaged.tar.gz');
+    writeFileSync(archive, 'not a native archive');
+    await assert.rejects(extractTemplate(archive, join(directory, 'output')));
+  } finally {
+    assert.equal(dirname(directory), tmpdir());
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

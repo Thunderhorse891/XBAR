@@ -16,10 +16,17 @@ export async function ownerRequest<T>(action: string, token: string, signal: Abo
     credentials: 'omit',
     signal,
   });
+  const message =
+    response.status === 401
+      ? 'Your session could not be verified. Sign in again.'
+      : response.status === 403
+        ? 'Owner access could not be verified. Sign in again.'
+        : 'This section could not load. Refresh to try again or contact support.';
+  // Authorization is established by HTTP status, never by a parseable body.
+  // A proxy's HTML/empty denial must still clear every owner resource.
+  if (!response.ok) throw new OwnerRequestError(response.status, message);
   const body = await response.json();
-  if (!response.ok || body.ok !== true) {
-    throw new OwnerRequestError(response.status, body.message || 'The owner service is unavailable.');
-  }
+  if (body?.ok !== true) throw new OwnerRequestError(response.status, message);
   return body as T;
 }
 
@@ -74,7 +81,12 @@ export type OwnerReadinessData = {
     warnings?: string[];
     reasons?: string[];
     subsystems: { email: boolean; remindersCron: boolean };
-    checks: { billingReady: boolean };
+    checks: {
+      billingReady: boolean;
+      manualPlanConfirmationRequired?: boolean;
+      annualBillingUnavailable?: boolean;
+      emailDeliveryVerificationRequired?: boolean;
+    };
   };
 };
 

@@ -873,7 +873,12 @@ export default function Settings() {
       // The other half of the same choice: taking the cloud copy settles the
       // conflict exactly as pushing the local one does.
       if (result.ok) {
-        unlockAutosaveAfterManualSync('recoveryContext' in remote ? remote.recoveryContext : undefined);
+        // Capture synchronously after import. Later edits must still differ
+        // from this acknowledged cloud copy and reach the next autosave.
+        unlockAutosaveAfterManualSync(
+          'recoveryContext' in remote ? remote.recoveryContext : undefined,
+          exportWorkspaceBackup(),
+        );
         setCloudSyncState('idle', 'Cloud workspace ready.');
       }
     } catch {

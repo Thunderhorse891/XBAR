@@ -115,6 +115,8 @@ type CloudStore = {
    * wrong one deletes a rancher's only copy of a document.
    */
   autosaveUnlocked: boolean;
+  /** Exact copy installed by a completed manual pull, never the later live edits. */
+  manualCloudCopy?: { userId: string; workspaceId: string; backup: unknown };
   /*
    * Bytes this client has already put in the document bucket whose relational
    * rows the server has not accepted yet.
@@ -152,7 +154,7 @@ type CloudStore = {
    * refuses while hydration is still running, because `finish` is authoritative
    * about which copy won and would overwrite this a moment later anyway.
    */
-  unlockAutosaveAfterManualSync: (context?: CloudRecoveryContext) => void;
+  unlockAutosaveAfterManualSync: (context?: CloudRecoveryContext, installedBackup?: unknown) => void;
   signInWithPassword: (email: string, password: string) => Promise<CloudActionResult>;
   sendMagicLink: (email: string) => Promise<CloudActionResult>;
   /**
@@ -1596,14 +1598,29 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
         ? { workspaceRole: context.workspaceRole }
         : {}),
     })),
-  unlockAutosaveAfterManualSync: (context) =>
+  unlockAutosaveAfterManualSync: (context, installedBackup) =>
     set((state) => {
       if (!state.autosaveReady) return state;
+      const acknowledged =
+        installedBackup !== undefined && state.session?.user.id
+          ? {
+              manualCloudCopy: {
+                userId: state.session.user.id,
+                workspaceId: state.workspaceId,
+                backup: structuredClone(installedBackup),
+              },
+            }
+          : {};
       if (isSupabaseConfigured() && !isRelationalCloudEnabled()) {
         if (!context || context.userId !== state.session?.user.id) return state;
-        return { autosaveUnlocked: true, recoveryContext: context, workspaceRole: context.workspaceRole };
+        return {
+          ...acknowledged,
+          autosaveUnlocked: true,
+          recoveryContext: context,
+          workspaceRole: context.workspaceRole,
+        };
       }
-      return { autosaveUnlocked: true, recoveryContext: undefined };
+      return { ...acknowledged, autosaveUnlocked: true, recoveryContext: undefined };
     }),
   sendMagicLink: async (email) => {
     const client = getSupabaseClient();
