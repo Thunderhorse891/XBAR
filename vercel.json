@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/private-dashboard-dcf7e163-20261213": false
+    }
+  },
   "trailingSlash": false,
   "headers": [
     {
