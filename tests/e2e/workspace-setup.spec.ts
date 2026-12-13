@@ -69,8 +69,10 @@ test('creates a workspace and lands on the getting-started dashboard', async ({ 
   await bootstrapWorkspace(page);
   await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
   await expect(page.locator('.xs-ribbon')).toBeVisible();
-  await expect(page.getByText('Smart Help')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add your first horse' })).toBeVisible();
+  await expect(page.locator('.xs-hero__actions').getByRole('button', { name: 'Add horse', exact: true })).toBeEnabled();
+  await expect(
+    page.locator('.xs-hero__actions').getByRole('button', { name: 'Upload documents', exact: true }),
+  ).toBeEnabled();
 });
 
 test('global Create opens a real create drawer with fields', async ({ page }) => {

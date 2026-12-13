@@ -21,7 +21,7 @@ import { formatCompactCurrency } from '@/lib/format';
 import { events, track } from '@/lib/telemetry';
 import { buildRanchReport } from '@/lib/ranchReport';
 import { useDayKey } from '@/hooks/useDayKey';
-import { useXbarStore } from '@/store/useXbarStore';
+import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 
 // Stagger index for the motion system; the CSS var drives each child's delay.
 const motionIndex = (index: number): CSSProperties => ({ ['--motion-index' as string]: index }) as CSSProperties;
@@ -41,6 +41,8 @@ type Signal = {
 export default function Dashboard() {
   const navigate = useNavigate();
   const dayKey = useDayKey();
+  const canCreateHorse = useCurrentRoleCapability('createHorse');
+  const canUploadDocuments = useCurrentRoleCapability('uploadDocuments');
   const horses = useXbarStore((s) => s.horses);
   const documents = useXbarStore((s) => s.documents);
   const ownershipRecords = useXbarStore((s) => s.ownershipRecords);
@@ -185,10 +187,24 @@ export default function Dashboard() {
               and buyer follow-up in one place — and tells you when a horse is ready to sell.
             </p>
             <div className="xs-hero__actions">
-              <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
-                Add first horse
+              <ActionButton
+                variant="primary"
+                icon={<Plus size={15} />}
+                onClick={() => navigate('/horses?new=1')}
+                disabled={!canCreateHorse}
+              >
+                Add horse
               </ActionButton>
-              <ActionButton onClick={() => navigate('/documents?upload=1')}>Upload documents</ActionButton>
+              <ActionButton
+                icon={<Upload size={15} />}
+                onClick={() => navigate('/documents?upload=1')}
+                disabled={!canUploadDocuments}
+              >
+                Upload documents
+              </ActionButton>
+              <ActionButton variant="ghost" onClick={() => navigate('/settings')}>
+                Ranch settings
+              </ActionButton>
             </div>
           </div>
         </section>
@@ -211,68 +227,6 @@ export default function Dashboard() {
         {/* Even before the first horse, surface real spend so the money picture is
             never hidden (matches the Money view's overhead-only handling). */}
         {financials.totalInvested > 0 ? moneyBand : null}
-
-        <div className="xs-homegrid">
-          <div>
-            <div className="xs-sectlabel">
-              <span className="xs-sectlabel__title">First steps</span>
-            </div>
-            {[
-              {
-                icon: <HorsesIcon width={20} height={20} />,
-                title: 'Add your first horse',
-                meta: 'Name, sex, age, and where it lives — the record everything hangs off.',
-                to: '/horses?new=1',
-              },
-              {
-                icon: <Upload size={20} />,
-                title: 'Upload documents',
-                meta: 'Coggins, registration papers, and health records — we read them and file them for you.',
-                to: '/documents?upload=1',
-              },
-              {
-                icon: <ShieldCheck size={20} />,
-                title: 'Set up your ranch',
-                meta: 'Owner, barn, and who else can help.',
-                to: '/settings',
-              },
-            ].map((s) => (
-              <button key={s.title} type="button" className="xs-signal xs-signal--info" onClick={() => navigate(s.to)}>
-                <span className="xs-signal__icon">{s.icon}</span>
-                <span className="xs-signal__body">
-                  <span className="xs-signal__title">{s.title}</span>
-                  <span className="xs-signal__meta">{s.meta}</span>
-                </span>
-                <span className="xs-signal__cta">
-                  <ArrowRight size={16} className="xs-muted" />
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="xs-intel">
-            <div className="xs-intel__head">
-              <Sparkles size={13} /> Smart Help
-            </div>
-            <div className="xs-intel__nba">
-              <div className="xs-intel__sec-label" style={{ color: 'var(--xbar-cyan-ink)' }}>
-                Start here
-              </div>
-              <div className="xs-intel__nba-title">Add your first horse</div>
-              <div className="xs-intel__nba-reason">
-                Your care tasks, documents, and sale-ready status all fill in from your own records.
-              </div>
-              <ActionButton
-                variant="primary"
-                size="sm"
-                icon={<Plus size={14} />}
-                onClick={() => navigate('/horses?new=1')}
-              >
-                Add horse
-              </ActionButton>
-            </div>
-          </div>
-        </div>
       </div>
     );
   }
@@ -298,7 +252,7 @@ export default function Dashboard() {
       action.intent === 'upload'
         ? `${action.horseName} needs ${action.label}`
         : `${action.horseName}: ${action.action}`,
-    meta: `Sale-packet checklist · ${action.detail}`,
+    meta: action.detail,
     chip: action.intent === 'upload' ? 'Upload' : action.intent === 'review' ? 'Review' : 'View',
     actionLabel: `${action.action} for ${action.horseName}`,
     to: action.path,
@@ -411,16 +365,29 @@ export default function Dashboard() {
           <p className="xs-hero__status">{heroLine}</p>
           <p className="xs-hero__sub">
             {documentActions.length > 0
-              ? `${documentGapHorseCount} horse${documentGapHorseCount === 1 ? ' has' : 's have'} missing or unreviewed sale-packet documents. Open a requirement to work on that horse.`
+              ? `${documentGapHorseCount} horse${documentGapHorseCount === 1 ? ' has' : 's have'} missing or unreviewed sale-packet documents.`
               : openItems > 0
-                ? `${openItems} thing${openItems === 1 ? '' : 's'} need attention. Start with what's most likely to hold up a sale or a horse's care.`
+                ? `${openItems} thing${openItems === 1 ? '' : 's'} need attention.`
                 : `Nothing needs attention right now. ${activeSales.length} buyer${activeSales.length === 1 ? '' : 's'} in progress.`}
           </p>
           <div className="xs-hero__actions">
             <ActionButton variant="primary" icon={<ArrowRight size={15} />} onClick={() => navigate(primary.to)}>
               {primary.actionLabel ?? 'Review priority'}
             </ActionButton>
-            <ActionButton onClick={() => navigate('/horses')}>Horses</ActionButton>
+            <ActionButton
+              icon={<Plus size={15} />}
+              onClick={() => navigate('/horses?new=1')}
+              disabled={!canCreateHorse}
+            >
+              Add horse
+            </ActionButton>
+            <ActionButton
+              icon={<Upload size={15} />}
+              onClick={() => navigate('/documents?upload=1')}
+              disabled={!canUploadDocuments}
+            >
+              Upload documents
+            </ActionButton>
             <ActionButton variant="ghost" onClick={() => navigate('/reports')}>
               Ready-to-sell report
             </ActionButton>
