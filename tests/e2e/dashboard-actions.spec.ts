@@ -14,7 +14,18 @@ async function dashboard(page: Page) {
       cloudPath = '/src/store/useCloudStore.ts';
     const { useXbarStore } = await import(storePath);
     const { useCloudStore } = await import(cloudPath);
+    // Model the normal settled Auth/workspace result, not just a bearer token.
+    // No app route or write guard is replaced by this local fixture.
+    localStorage.setItem('xbar-records-owner', 'dashboard-fixture');
     useCloudStore.setState({
+      status: 'signed-in',
+      initialized: true,
+      authReady: true,
+      workspaceReady: true,
+      workspaceId: 'dashboard-fixture',
+      workspaceRole: 'Admin',
+      autosaveReady: true,
+      autosaveUnlocked: true,
       session: {
         access_token: 'synthetic-local-only',
         user: { id: 'dashboard-fixture', email: 'dashboard@example.test' },

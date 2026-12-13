@@ -182,10 +182,7 @@ export default function Dashboard() {
               <Sparkles size={13} /> {ranchName} · Getting started
             </div>
             <h1 className="xs-hero__headline">Get your horse records in order.</h1>
-            <p className="xs-hero__sub">
-              Add your first horse and its documents. XBAR keeps your health records, registration, ownership history,
-              and buyer follow-up in one place — and tells you when a horse is ready to sell.
-            </p>
+            <p className="xs-hero__sub">Add a horse or upload its documents to begin.</p>
             <div className="xs-hero__actions">
               <ActionButton
                 variant="primary"
