@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Actual app routes with local synthetic identity/state; no hosted login or writes.
+// Actual Dashboard routes in the existing local-mode fixture; no hosted login or writes.
 async function dashboard(page: Page) {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:4174(?:\/|$))/, (route) => route.abort());
   await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
@@ -9,28 +9,11 @@ async function dashboard(page: Page) {
   await page.getByPlaceholder('Primary Ranch').fill('Synthetic ranch');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app$/);
+  // Existing intentional device-only mode, not a simulated successful cloud login.
+  // The production Auth/connection/write guards are unchanged.
   await page.evaluate(async () => {
-    const storePath = '/src/store/useXbarStore.ts',
-      cloudPath = '/src/store/useCloudStore.ts';
+    const storePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(storePath);
-    const { useCloudStore } = await import(cloudPath);
-    // Model the normal settled Auth/workspace result, not just a bearer token.
-    // No app route or write guard is replaced by this local fixture.
-    localStorage.setItem('xbar-records-owner', 'dashboard-fixture');
-    useCloudStore.setState({
-      status: 'signed-in',
-      initialized: true,
-      authReady: true,
-      workspaceReady: true,
-      workspaceId: 'dashboard-fixture',
-      workspaceRole: 'Admin',
-      autosaveReady: true,
-      autosaveUnlocked: true,
-      session: {
-        access_token: 'synthetic-local-only',
-        user: { id: 'dashboard-fixture', email: 'dashboard@example.test' },
-      },
-    });
     useXbarStore.setState({ currentRole: 'Admin' });
   });
 }
