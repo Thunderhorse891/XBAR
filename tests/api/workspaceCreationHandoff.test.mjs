@@ -81,10 +81,12 @@ async function setupFixture({ configured = true } = {}) {
           });
           b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => {
             const modules = {
-              react: 'export const useState=(v)=>[v,()=>{}];export const useMemo=(fn)=>fn();',
+              react:
+                'export const useState=(v)=>[v,()=>{}];export const useMemo=(fn)=>fn();export const useRef=(current)=>({current});export const useEffect=()=>{};',
               'react/jsx-runtime': 'export const jsx=(type,props)=>({type,props});export const jsxs=jsx;',
               'react-router-dom':
                 'export const useNavigate=()=>p=>f.navigated.push(p);export const useLocation=()=>({});export const useSearchParams=()=>[new URLSearchParams()];export const Navigate=()=>null;',
+              '@/components/AccountDeletionPanel': 'export const AccountDeletionPanel=()=>null;',
               '@/components/BrandMark': 'export const XbarMark=()=>null;',
               '@/lib/billingRoutes': 'export const billingPathForTier=()=>"/billing";',
               '@/lib/workspaceSetupDefaults': 'export const applyWorkspaceProfileDefaults=v=>v;',
@@ -92,7 +94,8 @@ async function setupFixture({ configured = true } = {}) {
                 'export const saveWorkspaceBackupToCloud=()=>new Promise(resolve=>{f.resolveSave=resolve});',
               '@/lib/platformConfig':
                 'export const isStaticPreviewHost=()=>true;export const isSupabaseConfigured=()=>f.configured;',
-              '@/lib/nativePlatform': 'export const canPresentPurchaseFlow=()=>true;',
+              '@/lib/nativePlatform':
+                'export const canPresentPurchaseFlow=()=>true;export const publicSiteHref=(path)=>path;',
               '@/store/useCloudStore':
                 'export const useCloudStore=fn=>fn(f.cloud);useCloudStore.getState=()=>f.cloud;useCloudStore.subscribe=fn=>{f.observeCloud=fn;return ()=>{f.observeCloud=null}};',
               '@/store/useUiStore': 'export const useUiStore=fn=>fn({pushToast:()=>{}});',
