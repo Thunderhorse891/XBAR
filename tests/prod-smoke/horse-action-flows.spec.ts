@@ -17,8 +17,16 @@ async function addHorse(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Add Horse', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Add Horse', exact: true });
-  await drawer.getByPlaceholder('e.g. THR Copper Canyon').fill(name);
+  const field = drawer.getByPlaceholder('e.g. THR Copper Canyon');
+  if ((page.viewportSize()?.width ?? 0) <= 1023) {
+    await expect(field).toBeVisible();
+    expect(await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await field.fill(name);
+  const previousPath = new URL(page.url()).pathname;
   await drawer.getByRole('button', { name: 'Add Horse', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/app/horses/') && url.pathname !== previousPath);
   const heading = page.locator('.xs-objhead__name');
   await expect(heading).toHaveText(name.toUpperCase());
   return { name: (await heading.innerText()).trim(), id: new URL(page.url()).pathname.split('/').at(-1)! };
@@ -30,6 +38,116 @@ async function navigate(page: Page, path: string) {
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, `/app${path}`);
 }
+
+test('phone roster puts records and search in reach, keeps filters and opens the right horse', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const blue = await setupHorse(page);
+  const luna = await addHorse(page, 'Luna de Málaga');
+  await addHorse(page, 'Cedar Ridge');
+  await navigate(page, '/horses');
+  const search = page.getByRole('textbox', { name: 'Search horse records' });
+  const review = page.getByRole('button', { name: `Quick review ${blue.name}`, exact: true });
+  await expect(review).toBeVisible();
+  for (const close of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) {
+    if (await close.isVisible()) await close.click();
+  }
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('workspace-roster-phone.png') });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const navigation = page.getByRole('navigation', { name: 'Mobile navigation' });
+  const last = await page.locator('.hc-horse-list li').last().boundingBox();
+  expect(last!.y + last!.height).toBeLessThanOrEqual((await navigation.boundingBox())!.y);
+  await expect(page.getByRole('tab', { name: 'List', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await search.fill('malaga');
+  await expect(review).toHaveCount(0);
+  const record = page.getByRole('link', { name: `Open ${luna.name} horse record` });
+  await expect(record).toHaveAttribute('href', `/app/horses/${luna.id}`);
+  await page.getByRole('button', { name: 'Clear horse search' }).click();
+  await expect(search).toBeFocused();
+  await expect(review).toBeVisible();
+  await page.getByRole('tab', { name: 'Retired', exact: true }).click();
+  await expect(page.getByText('No horses match these filters')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(review).toBeVisible();
+  await page.getByRole('tab', { name: 'Cards', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('.horse-card')).toHaveCount(3);
+  await page.getByRole('tab', { name: 'List', exact: true }).click();
+  await record.click();
+  await expect(page).toHaveURL(new RegExp('/horses/' + luna.id + '$'));
+  await page.goBack();
+  await expect(review).toBeVisible();
+  await page.getByRole('button', { name: `Open actions for ${blue.name}` }).click();
+  await page.getByRole('menuitem', { name: 'Archive from roster' }).click();
+  await expect(review).toHaveCount(0);
+  await page.getByRole('button', { name: 'Archived (1)' }).click();
+  await expect(review).toBeVisible();
+  await page.goBack();
+  await expect(review).toHaveCount(0);
+  await page.goForward();
+  await expect(review).toBeVisible();
+  await page.getByRole('button', { name: `Open actions for ${blue.name}` }).click();
+  await page.getByRole('menuitem', { name: 'Restore horse' }).click();
+  await page.getByRole('button', { name: 'Active (3)' }).click();
+  await expect(review).toBeVisible();
+});
+
+test('tablet roster supports keyboard actions, rotation, long names and larger text', async ({ page }, info) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const horse = await setupHorse(page);
+  await addHorse(page, 'Estrella de la Sierra Nevada');
+  await navigate(page, '/horses');
+  const list = page.getByRole('list', { name: 'Active horses' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  const toggle = page.getByRole('button', { name: 'Sale readiness overview' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(page.getByText('Ready to List', { exact: true })).toBeVisible();
+  await toggle.click();
+  const review = page.getByRole('button', { name: `Quick review ${horse.name}` });
+  await review.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Archive from roster' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (const close of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) {
+    if (await close.isVisible()) await close.click();
+  }
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('workspace-roster-tablet.png') });
+  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await expect(page.locator('.data-table tbody tr')).toHaveCount(2);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expect(page.locator('.data-table tbody tr')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'List', exact: true }).click();
+  await page.addStyleTag({ content: 'html { font-size: 150% !important; }' });
+  await expect(list).toBeVisible();
+  const small = await page
+    .locator(':is(.hc-workspace, .xs-topbar, .xs-mobilebar) :is(button, a, input):visible')
+    .evaluateAll((elements) =>
+      elements
+        .filter((element) => {
+          const { width, height } = element.getBoundingClientRect();
+          return width < 44 || height < 44;
+        })
+        .map((element) => element.getAttribute('aria-label') || element.textContent),
+    );
+  expect(small).toEqual([]);
+  const brand = await page.getByRole('link', { name: 'XBAR dashboard' }).boundingBox();
+  const globalSearch = await page
+    .getByRole('button', { name: 'Search horses, documents, buyers, and modules' })
+    .boundingBox();
+  expect(brand!.x + brand!.width).toBeLessThanOrEqual(globalSearch!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  const bounds = await page.locator('.hc-workspace').boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+  expect(await page.locator('.hc-workspace').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.getByText('ESTRELLA DE LA SIERRA NEVADA', { exact: true })).toBeVisible();
+  await page.locator('.hc-horse-list li').last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('workspace-roster-large-type.png') });
+});
 
 for (const width of [1440, 390]) {
   test(`horse quick review retains filters, scroll and keyboard focus at ${width}px`, async ({ page }) => {
