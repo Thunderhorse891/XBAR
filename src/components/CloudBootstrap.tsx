@@ -27,6 +27,7 @@ export function CloudBootstrap() {
   const workspaceRole = useCloudStore((state) => state.workspaceRole);
   const autosaveReady = useCloudStore((state) => state.autosaveReady);
   const autosaveUnlocked = useCloudStore((state) => state.autosaveUnlocked);
+  const manualCloudCopy = useCloudStore((state) => state.manualCloudCopy);
   const setLastSyncAt = useCloudStore((state) => state.setLastSyncAt);
   const setSyncState = useCloudStore((state) => state.setSyncState);
   const setWorkspaceAccessProfile = useCloudStore((state) => state.setWorkspaceAccessProfile);
@@ -73,6 +74,21 @@ export function CloudBootstrap() {
    * to match the cloud's; a save then writes every record, as before.
    */
   const lastPersistedBackupRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    const current = useCloudStore.getState();
+    if (
+      !manualCloudCopy ||
+      manualCloudCopy.userId !== current.session?.user.id ||
+      manualCloudCopy.workspaceId !== current.workspaceId
+    )
+      return;
+    // Unlocking alone left the old device copy as the autosave baseline.
+    // The freshly pulled records were then treated as local edits and saved
+    // back against unrelated history, producing false concurrency conflicts.
+    lastPersistedBackupRef.current = manualCloudCopy.backup;
+    lastPersistedSignatureRef.current = serializeWorkspaceBackup(manualCloudCopy.backup);
+  }, [manualCloudCopy]);
 
   useEffect(() => {
     let dispose: (() => void) | void;
@@ -477,6 +493,7 @@ export function CloudBootstrap() {
         cloud.status === 'signed-in' &&
         cloud.session?.user.id === session?.user.id &&
         cloud.workspaceId === workspaceId &&
+        cloud.manualCloudCopy === manualCloudCopy &&
         cloud.autosaveReady &&
         cloud.autosaveUnlocked
       );
@@ -556,6 +573,7 @@ export function CloudBootstrap() {
     cloudStatus,
     autosaveReady,
     autosaveUnlocked,
+    manualCloudCopy,
     session?.user.id,
     workspaceId,
     exportWorkspaceBackup,
@@ -578,6 +596,7 @@ export function CloudBootstrap() {
         current.status === 'signed-in' &&
         current.session?.user.id === userId &&
         current.workspaceId === workspaceId &&
+        current.manualCloudCopy === manualCloudCopy &&
         current.autosaveReady &&
         current.autosaveUnlocked
       );
@@ -711,6 +730,7 @@ export function CloudBootstrap() {
     autosaveReady,
     autosaveUnlocked,
     cloudStatus,
+    manualCloudCopy,
     exportWorkspaceBackup,
     pushToast,
     setLastSyncAt,
