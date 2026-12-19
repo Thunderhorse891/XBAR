@@ -1,5 +1,6 @@
 import { HORSE_SEGMENTS } from '@/lib/recordOptions';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Plus, Search, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ContextMenu } from '@/components/ContextMenu';
 import { ActionMenuButton } from '@/components/InteractionSystem';
@@ -22,6 +23,7 @@ import { buildHorseDocumentActions, horseAgeLabel } from '@/lib/horseDocumentAct
 import { useHorseArchiveActions } from '@/hooks/useHorseArchiveActions';
 import './horsesCommand.css';
 import './horseActionFlows.css';
+import './horseRoster.css';
 
 function createHorseFormDefaults(params: {
   defaultOwnerName: string;
@@ -44,7 +46,18 @@ function createHorseFormDefaults(params: {
   };
 }
 
-type ViewMode = 'Cards' | 'Table';
+const views = ['List', 'Cards', 'Table'] as const;
+const compactRoster = '(max-width: 1023px), (max-width: 1366px) and (pointer: coarse)';
+
+// Compare Latin names accent-insensitively without changing records or removing
+// vowel marks from other scripts. Registration and identity rules stay separate.
+function rosterSearchKey(value: string) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1');
+}
+
 type SegmentFilter = 'All' | HorseSegment;
 
 const statusTone: Record<HorseStatus, 'blue' | 'slate' | 'amber' | 'rose' | 'emerald'> = {
@@ -87,16 +100,53 @@ export default function Horses() {
   const canEditHorse = useCurrentRoleCapability('editHorse');
   const applyHorseNameRepairs = useXbarStore((state) => state.applyHorseNameRepairs);
   const [searchParams, setSearchParams] = useSearchParams();
-  const viewMode: ViewMode = searchParams.get('view') === 'Table' ? 'Table' : 'Cards';
+  const searchInput = useRef<HTMLInputElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(compactRoster).matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const media = window.matchMedia(compactRoster);
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const viewMode = views.find((mode) => mode === searchParams.get('view')) ?? (compact ? 'List' : 'Cards');
   const requestedSegment = searchParams.get('segment');
   const segmentFilter: SegmentFilter = segments.find((segment) => segment === requestedSegment) ?? 'All';
   const search = searchParams.get('search') ?? '';
   const documentsOnly = searchParams.get('documents') === 'missing';
+  const query = rosterSearchKey(search.trim());
+  const hasFilters = Boolean(query || segmentFilter !== 'All' || documentsOnly);
+
+  useEffect(() => {
+    // Reveal a restored segment within its strip, without scrolling the page.
+    if (!compact) return;
+    const strip = controls.current?.querySelector<HTMLElement>('.surface-tabs--wrap');
+    const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !selected) return;
+    const bounds = strip.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    if (tab.left < bounds.left || tab.right > bounds.right) {
+      strip.scrollLeft += tab.left - bounds.left - (bounds.width - tab.width) / 2;
+    }
+  }, [compact, segmentFilter, horses.length]);
+
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['search', 'segment', 'documents']) next.delete(key);
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+    searchInput.current?.focus();
+  };
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    setSearchParams(next, { replace: true, preventScrollReset: true });
+    // Archived is a separate destination. Back should return to the prior roster.
+    setSearchParams(next, { replace: key !== 'archived', preventScrollReset: true });
   };
   const [formErrors, setFormErrors] = useState<
     Partial<Record<'name' | 'barnName' | 'owner' | 'ownerEntity' | 'barn' | 'pasture', string>>
@@ -163,48 +213,49 @@ export default function Horses() {
       ),
     [horses, documents, ownershipRecords],
   );
-  const horsesWithDocumentGaps = horses.filter((horse) => documentActionsById.get(horse.id)?.length);
+  const roster = horses.filter((horse) => Boolean(horse.archive) === showingArchived);
+  const horsesWithDocumentGaps = roster.filter((horse) => documentActionsById.get(horse.id)?.length);
 
-  const filtered = horses.filter((horse) => {
+  const filtered = roster.filter((horse) => {
     const matchesSearch =
-      !search.trim() ||
-      [
-        horse.name,
-        horse.barnName,
-        horse.owner,
-        horse.ownerEntity,
-        horse.aqhaNumber,
-        horse.registrationNumber,
-        horse.location.barn,
-        horse.location.pasture,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase());
+      !query ||
+      rosterSearchKey(
+        [
+          horse.name,
+          horse.barnName,
+          horse.owner,
+          horse.ownerEntity,
+          horse.aqhaNumber,
+          horse.registrationNumber,
+          horse.location.barn,
+          horse.location.pasture,
+        ].join(' '),
+      ).includes(query);
     const matchesSegment = segmentFilter === 'All' || horse.segment === segmentFilter;
-    return (
-      matchesSearch &&
-      matchesSegment &&
-      (!documentsOnly || Boolean(documentActionsById.get(horse.id)?.length)) &&
-      Boolean(horse.archive) === showingArchived
-    );
+    return matchesSearch && matchesSegment && (!documentsOnly || Boolean(documentActionsById.get(horse.id)?.length));
   });
 
-  const commandPackets = horses.map((horse) => ({
-    horse,
-    packet: buildHorsePacketCompleteness(
-      horse,
-      documents.filter((document) => document.horseId === horse.id),
-      ownershipRecords.find((record) => record.horseId === horse.id),
-    ),
-  }));
+  const packets = useMemo(
+    () =>
+      new Map(
+        horses.map((horse) => [
+          horse.id,
+          buildHorsePacketCompleteness(
+            horse,
+            documents.filter((document) => document.horseId === horse.id),
+            ownershipRecords.find((record) => record.horseId === horse.id),
+          ),
+        ]),
+      ),
+    [horses, documents, ownershipRecords],
+  );
   const readyToListCount = horses.filter((horse) => horse.readiness.packetStatus === 'Ready').length;
   // A sale-track horse is blocked when it is on medical review or its sale
   // packet still has unmet document slots.
-  const blockedFromSaleCount = commandPackets.filter(
-    ({ horse, packet }) =>
+  const blockedFromSaleCount = horses.filter(
+    (horse) =>
       (horse.segment === 'Sale Prospect' || horse.status === 'Sale Prep') &&
-      (horse.status === 'Medical Review' || packet.saleSlots.some((slot) => slot.status !== 'ready')),
+      (horse.status === 'Medical Review' || packets.get(horse.id)?.saleSlots.some((slot) => slot.status !== 'ready')),
   ).length;
   const missingDocumentCount = [...documentActionsById.values()].reduce((sum, actions) => sum + actions.length, 0);
   const buyerPacketsLiveCount = activeSharedHorseIds.size;
@@ -288,13 +339,7 @@ export default function Horses() {
   const menuSaved = menuHorse
     ? sharedListings.some((listing) => listing.horseId === menuHorse.id && listing.state !== 'Archived')
     : false;
-  const menuPacket = menuHorse
-    ? buildHorsePacketCompleteness(
-        menuHorse,
-        documents.filter((document) => document.horseId === menuHorse.id),
-        ownershipRecords.find((record) => record.horseId === menuHorse.id),
-      )
-    : undefined;
+  const menuPacket = menuHorse ? packets.get(menuHorse.id) : undefined;
   const menuListing = menuHorse
     ? sharedListings.find((listing) => listing.horseId === menuHorse.id && listing.state !== 'Archived')
     : undefined;
@@ -377,16 +422,66 @@ export default function Horses() {
     }
   };
 
+  const emptyRoster = (
+    <EmptyState
+      title={
+        showingArchived && !archivedCount
+          ? 'No archived horses'
+          : !showingArchived && archivedCount === horses.length
+            ? 'Your horses are in Archived'
+            : 'No horses match these filters'
+      }
+      description={
+        showingArchived
+          ? 'Archived horses stay here until you restore them. Adjust filters if a record is missing.'
+          : 'Check Archived to restore a horse, or adjust your search and filters.'
+      }
+      action={
+        hasFilters ? (
+          <button type="button" className="button button--primary button--compact" onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : (
+          <button
+            className="button button--primary button--compact"
+            type="button"
+            onClick={() => setNewHorseParam(true)}
+            disabled={!canCreateHorse}
+          >
+            Create horse record
+          </button>
+        )
+      }
+    />
+  );
+
   return (
-    <div className="hc-workspace">
+    <div className={compact ? 'hc-workspace hc-workspace--compact' : 'hc-workspace'}>
       <section className="hc-roster-head">
         <div className="hc-roster-head__body">
-          <div>
+          <div className="hc-heading">
             <span className="xs-eyebrow">Your horse records</span>
             <h1 className="xs-title">Horses</h1>
+            {compact && (
+              <button
+                className="hc-overview-toggle"
+                type="button"
+                aria-label="Sale readiness overview"
+                aria-expanded={overviewOpen}
+                aria-controls="horse-overview"
+                onClick={() => setOverviewOpen((open) => !open)}
+              >
+                <ChevronDown size={20} aria-hidden="true" />
+              </button>
+            )}
             <p className="xs-subtitle">Identity, care, documents, and sale readiness. All together.</p>
           </div>
-          <div className="hc-kpis" aria-label="Sale readiness overview">
+          <div
+            id="horse-overview"
+            className="hc-kpis"
+            hidden={compact && !overviewOpen}
+            aria-label="Sale readiness overview"
+          >
             <div className="hc-kpi">
               <span>Total Horses</span>
               <strong>{horses.length}</strong>
@@ -413,16 +508,20 @@ export default function Horses() {
             </div>
           </div>
           <div className="inline-actions hc-roster-head__actions">
-            <Link to="/documents?upload=1" className="button button--ghost button--compact">
-              Upload Documents
+            <Link
+              to="/documents?upload=1"
+              aria-label="Upload Documents"
+              className={compact ? 'hc-compact-action' : 'button button--ghost button--compact'}
+            >
+              {compact ? <Upload size={20} aria-hidden="true" /> : 'Upload Documents'}
             </Link>
             <button
-              className="button button--primary button--compact"
+              className={compact ? 'hc-compact-action' : 'button button--primary button--compact'}
               type="button"
               onClick={() => setNewHorseParam(true)}
               disabled={!canCreateHorse}
             >
-              Add Horse
+              {compact && <Plus size={18} aria-hidden="true" />} Add Horse
             </button>
           </div>
         </div>
@@ -757,34 +856,57 @@ export default function Horses() {
 
       {horses.length > 0 ? (
         <>
-          <div className="inline-actions" role="group" aria-label="Horse roster visibility">
-            {[false, true].map((archived) => (
-              <button
-                key={String(archived)}
-                type="button"
-                className={`button button--${showingArchived === archived ? 'primary' : 'ghost'} button--compact`}
-                aria-pressed={showingArchived === archived}
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  if (archived) next.set('archived', '1');
-                  else next.delete('archived');
-                  setSearchParams(next);
-                }}
-              >
-                {archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`}
-              </button>
-            ))}
-          </div>
-          <p className="panel__hint">
-            Archiving hides a horse from the active roster. Records, care reminders, buyer packets, and plan usage are
-            retained. Restore any time from Archived.
-          </p>
-          <section className="portfolio-toolbar">
-            <div className="portfolio-toolbar__controls">
+          <section className="portfolio-toolbar" aria-label="Find horses">
+            <div className="hc-roster-search">
+              <Search size={19} aria-hidden="true" />
+              <input
+                ref={searchInput}
+                value={search}
+                inputMode="search"
+                enterKeyHint="search"
+                onChange={(event) => setFilter('search', event.target.value)}
+                className="field-input field-input--wide"
+                placeholder={
+                  compact ? 'Name, owner, registration or barn' : 'Search name, owner, registration, or barn'
+                }
+                aria-label="Search horse records"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear horse search"
+                  onClick={() => {
+                    setFilter('search', '');
+                    searchInput.current?.focus();
+                  }}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <div className="portfolio-toolbar__controls" ref={controls}>
+              <div className="inline-actions hc-visibility" role="group" aria-label="Horse roster visibility">
+                {[false, true].map((archived) => (
+                  <button
+                    key={String(archived)}
+                    type="button"
+                    className={
+                      compact
+                        ? 'hc-compact-action'
+                        : `button button--${showingArchived === archived ? 'primary' : 'ghost'} button--compact`
+                    }
+                    aria-pressed={showingArchived === archived}
+                    onClick={() => setFilter('archived', archived ? '1' : '')}
+                  >
+                    {archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`}
+                  </button>
+                ))}
+              </div>
               <SurfaceTabs
-                items={['Cards', 'Table']}
+                items={views}
+                className="hc-view-mode"
                 active={viewMode}
-                onChange={(mode) => setFilter('view', mode === 'Cards' ? '' : mode)}
+                onChange={(mode) => setFilter('view', mode)}
               />
               <SurfaceTabs
                 items={segments}
@@ -793,22 +915,21 @@ export default function Horses() {
                 className="surface-tabs--wrap"
               />
             </div>
-            <input
-              value={search}
-              onChange={(event) => setFilter('search', event.target.value)}
-              className="field-input field-input--wide"
-              placeholder="Search name, owner, registration, or barn"
-              aria-label="Search horse records"
-            />
           </section>
+          {(!compact || showingArchived) && (
+            <p className="panel__hint">
+              Archiving hides a horse from the active roster. Records, care reminders, buyer packets, and plan usage are
+              retained. Restore any time from Archived.
+            </p>
+          )}
 
           <div className="hc-filter-summary">
             <span role="status">
-              {filtered.length} of {horses.length} horses
+              {filtered.length} of {roster.length} {roster.length === 1 ? 'horse' : 'horses'}
             </span>
             <button
               type="button"
-              className="button button--ghost button--compact"
+              className={compact ? 'hc-compact-action' : 'button button--ghost button--compact'}
               aria-pressed={documentsOnly}
               onClick={() => setFilter('documents', documentsOnly ? '' : 'missing')}
             >
@@ -847,7 +968,75 @@ export default function Horses() {
             </section>
           ) : null}
 
-          {viewMode === 'Cards' ? (
+          {viewMode === 'List' ? (
+            filtered.length ? (
+              <ul
+                role="list"
+                className="hc-horse-list"
+                aria-label={showingArchived ? 'Archived horses' : 'Active horses'}
+              >
+                {filtered.map((horse) => {
+                  const media = primaryHorseMedia(horse);
+                  const identity = horse.registrationNumber || horse.aqhaNumber || horse.location.barn;
+                  return (
+                    <li
+                      key={horse.id}
+                      onContextMenu={(event) => {
+                        if ((event.target as HTMLElement).closest('a')) return;
+                        event.preventDefault();
+                        openHorseMenu(horse.id, event.clientX, event.clientY);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'F10' || !event.shiftKey) return;
+                        event.preventDefault();
+                        const bounds = event.currentTarget.getBoundingClientRect();
+                        openHorseMenu(horse.id, bounds.right, bounds.bottom);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="hc-review"
+                        aria-label={`Quick review ${horse.name}`}
+                        aria-describedby={`hc-info-${horse.id}`}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          openHorseDetails(horse);
+                        }}
+                      >
+                        <span className="hc-portrait" aria-hidden="true">
+                          <HorseMediaPreview
+                            src={media.src}
+                            storagePath={media.storagePath}
+                            name={horse.name}
+                            imageClassName="hc-portrait-image"
+                            fallbackClassName="hc-monogram"
+                          />
+                        </span>
+                        <span className="hc-info">
+                          <strong dir="auto">{horse.name}</strong>
+                          <span id={`hc-info-${horse.id}`}>
+                            {horse.sex} · <bdi>{identity}</bdi>
+                          </span>
+                        </span>
+                        <span className="hc-row-status">{horse.status}</span>
+                      </button>
+                      <ActionMenuButton
+                        label={`Open actions for ${horse.name}`}
+                        onOpen={(x, y) => openHorseMenu(horse.id, x, y)}
+                      >
+                        <DotsIcon className="icon-button__icon" />
+                      </ActionMenuButton>
+                      <Link to={`/horses/${horse.id}`} aria-label={`Open ${horse.name} horse record`}>
+                        <ChevronRight size={21} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              emptyRoster
+            )
+          ) : viewMode === 'Cards' ? (
             filtered.length ? (
               <div className="horse-grid">
                 {filtered.map((horse) => {
@@ -855,11 +1044,7 @@ export default function Horses() {
                     (listing) => listing.horseId === horse.id && listing.state !== 'Archived',
                   );
                   const toggling = togglingListingId === horse.id;
-                  const packet = buildHorsePacketCompleteness(
-                    horse,
-                    documents.filter((document) => document.horseId === horse.id),
-                    ownershipRecords.find((record) => record.horseId === horse.id),
-                  );
+                  const packet = packets.get(horse.id)!;
                   const valueLabel = horse.segment === 'Sale Prospect' && horse.sale.askPrice ? 'Ask' : 'Insured';
                   const accessLabel = saved ? 'Released' : 'Private';
                   const showSaleSignals = horse.segment === 'Sale Prospect' || horse.status === 'Sale Prep';
@@ -1039,30 +1224,7 @@ export default function Horses() {
                 })}
               </div>
             ) : (
-              <EmptyState
-                title={
-                  showingArchived && !archivedCount
-                    ? 'No archived horses'
-                    : !showingArchived && archivedCount === horses.length
-                      ? 'Your horses are in Archived'
-                      : 'No horses match these filters'
-                }
-                description={
-                  showingArchived
-                    ? 'Archived horses stay here until you restore them. Adjust filters if a record is missing.'
-                    : 'Check Archived to restore a horse, or adjust your search and filters.'
-                }
-                action={
-                  <button
-                    className="button button--primary button--compact"
-                    type="button"
-                    onClick={() => setNewHorseParam(true)}
-                    disabled={!canCreateHorse}
-                  >
-                    Create horse record
-                  </button>
-                }
-              />
+              emptyRoster
             )
           ) : filtered.length ? (
             <div className="table-shell">
@@ -1127,30 +1289,7 @@ export default function Horses() {
               </table>
             </div>
           ) : (
-            <EmptyState
-              title={
-                showingArchived && !archivedCount
-                  ? 'No archived horses'
-                  : !showingArchived && archivedCount === horses.length
-                    ? 'Your horses are in Archived'
-                    : 'No horses match these filters'
-              }
-              description={
-                showingArchived
-                  ? 'Archived horses stay here until you restore them. Adjust filters if a record is missing.'
-                  : 'Check Archived to restore a horse, or adjust your search and filters.'
-              }
-              action={
-                <button
-                  className="button button--primary button--compact"
-                  type="button"
-                  onClick={() => setNewHorseParam(true)}
-                  disabled={!canCreateHorse}
-                >
-                  Create horse record
-                </button>
-              }
-            />
+            emptyRoster
           )}
         </>
       ) : null}
