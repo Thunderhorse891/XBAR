@@ -260,13 +260,20 @@ test('native code sign-in submits independently of the required password and sta
 
 test('setup cloud failure is announced, retains details and offers an independent retry', async () => {
   const f = await renderRoute('SetupWorkspace', {}, 'plan=Professional', {
+    recordsOwner: 'account:synthetic-rider',
     cloud: {
       status: 'signed-in',
       session: { user: { id: 'synthetic-rider' } },
       workspaceId: null,
+      workspaceReady: true,
+      autosaveReady: true,
+      setAutosaveReady() {},
       setSyncState() {},
       setLastSyncAt() {},
-      setWorkspaceAccessProfile() {},
+      setWorkspaceAccessProfile(workspaceId, role) {
+        f.calls.push(['publish workspace', workspaceId, role, f.recordsOwner]);
+        f.cloud.workspaceId = workspaceId;
+      },
       saveWorkspace: async () => ({ ok: false, message: 'Synthetic connection interrupted.' }),
     },
     modules: {
@@ -274,6 +281,8 @@ test('setup cloud failure is announced, retains details and offers an independen
         'export const useXbarStore=(fn)=>fn(f.state); export const useWorkspaceHydrated=()=>true;export const useWorkspaceReady=()=>Boolean(f.state.workspaceProfile.setupCompleteAt);',
       '@/lib/platformConfig': 'export const isSupabaseConfigured=()=>true;export const isStaticPreviewHost=()=>false;',
       '@/lib/cloudWorkspace': 'export const saveWorkspaceBackupToCloud=()=>f.cloud.saveWorkspace();',
+      '@/lib/recordsOwner':
+        'export const readRecordsOwner=()=>f.recordsOwner;export const rememberRecordsOwner=(id)=>{f.recordsOwner=id};',
     },
   });
   const originals = [];
@@ -282,7 +291,9 @@ test('setup cloud failure is announced, retains details and offers an independen
     f.state.workspaceProfile = { ...profile, setupCompleteAt: 'synthetic-time' };
     return { ok: true, message: 'Created on this device.' };
   };
-  f.state.exportWorkspaceBackup = () => ({ workspace: f.state.workspaceProfile });
+  f.state.exportWorkspaceBackup = () => ({
+    workspace: { workspaceProfile: f.state.workspaceProfile, documents: [], expenseReceipts: [], salePacketBuilds: [] },
+  });
   f.render();
   const field = (placeholder) => nodes(f.tree, (n) => n.type === 'input' && n.props.placeholder === placeholder)[0];
   field('XBAR LLC').props.onChange({ target: { value: 'Patient Rider LLC' } });
@@ -299,9 +310,10 @@ test('setup cloud failure is announced, retains details and offers an independen
   assert.equal(field('XBAR LLC').props.value, 'Patient Rider LLC');
   assert.equal(field('Primary Ranch').props.value, 'Patient Ranch');
   assert.equal(
-    f.calls.some((c) => c[0] === 'navigate'),
+    f.calls.some((c) => c[0] === 'navigate' || c[0] === 'publish workspace'),
     false,
   );
+  assert.equal(f.recordsOwner, 'account:synthetic-rider', 'a failed save does not rebind local records');
   let release;
   f.cloud.saveWorkspace = () =>
     new Promise((done) => {
@@ -323,7 +335,11 @@ test('setup cloud failure is announced, retains details and offers an independen
   f.render();
   assert.deepEqual(originals[1], originals[0], 'retry preserves exact submitted details and derived owner defaults');
   assert.deepEqual(
-    f.calls.filter((c) => c[0] === 'navigate'),
-    [['navigate', '/billing?plan=Professional']],
+    f.calls.filter((c) => c[0] === 'publish workspace' || c[0] === 'navigate'),
+    [
+      ['publish workspace', 'synthetic-ranch', 'Admin', 'synthetic-ranch'],
+      ['navigate', '/billing?plan=Professional'],
+    ],
+    'retry binds the acknowledged ranch before publishing its ID or navigating',
   );
 });
