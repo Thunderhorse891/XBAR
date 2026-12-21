@@ -246,30 +246,27 @@ export default function handler(req, res) {
           emailConfigured: body.subsystems.email,
           diagnosticCount: reasons.length + warnings.length,
         });
+      // Public copy follows the explicit readiness flags, not the presence of operator warnings.
+      const publicWarnings = [];
+      if (body.checks.manualPlanConfirmationRequired) {
+        publicWarnings.push(
+          'Payment links require manual plan confirmation after payment. Contact support if access has not updated.',
+        );
+      }
+      if (!body.subsystems.email) {
+        publicWarnings.push('Email service is currently unavailable. Please contact support.');
+      }
+      if (body.checks.emailDeliveryVerificationRequired) {
+        publicWarnings.push('Email delivery needs verification. Please contact support before relying on delivery.');
+      }
+      if (body.checks.annualBillingUnavailable) {
+        publicWarnings.push('Annual billing is currently unavailable. Choose an available monthly plan.');
+      }
       return res.end(
         JSON.stringify({
           ...publicStatus,
           ...(reasons.length ? { reasons: ['Purchases are currently unavailable. Please contact support.'] } : {}),
-          ...(warnings.length
-            ? {
-                warnings: [
-                  ...(body.checks.manualPlanConfirmationRequired
-                    ? [
-                        'Payment links require manual plan confirmation after payment. Contact support if access has not updated.',
-                      ]
-                    : []),
-                  ...(!body.subsystems.email
-                    ? ['Email service is currently unavailable. Please contact support.']
-                    : []),
-                  ...(body.checks.emailDeliveryVerificationRequired
-                    ? ['Email delivery needs verification. Please contact support before relying on delivery.']
-                    : []),
-                  ...(body.checks.annualBillingUnavailable
-                    ? ['Annual billing is currently unavailable. Choose an available monthly plan.']
-                    : []),
-                ],
-              }
-            : {}),
+          ...(publicWarnings.length ? { warnings: publicWarnings } : {}),
         }),
       );
     },
