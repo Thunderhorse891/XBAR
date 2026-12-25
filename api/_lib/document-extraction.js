@@ -612,7 +612,7 @@ export function extractCogginsFields(text) {
   const testDate = dateField(text, [
     '(?:test|sample|collection|drawn?)\\s*date',
     'date\\s+(?:of\\s+)?(?:test|sample|collection)',
-    'date\\s+drawn',
+    'date\\s+(?:blood\\s+)?drawn',
   ]);
   if (testDate) {
     fields.testDate = testDate;
@@ -655,6 +655,24 @@ export function extractHealthCertFields(text) {
   const fields = {};
   const name = nameField(text, ['(?:horse\\s+|animal\\s+)?name'], { maxLength: 60 });
   if (name) fields.name = name;
+
+  // Carry the animal's printed identifiers into grouping. Otherwise a
+  // certificate can be grouped with an unrelated horse of the same name.
+  const registration = captureField(
+    text,
+    [
+      /^[ \t]*(?:(?:horse|animal)[ \t]+)?registration[ \t]*(?:number|no\.?|#)[ \t]*[:#-]?[ \t]*([A-Z]{0,4}[ \t-]?\d{4,}[A-Z]*)[ \t]*\r?$/im,
+    ],
+    { uppercase: true, maxLength: 20 },
+  );
+  if (registration) fields.registrationNumber = { ...registration, value: registration.value.replace(/\s+/g, '') };
+
+  const microchip = captureField(
+    text,
+    [/^[ \t]*(?:(?:horse|animal)[ \t]+)?microchip[ \t]*(?:number|no\.?|#)?[ \t]*[:#-]?[ \t]*(\d{9,15})[ \t]*\r?$/im],
+    { maxLength: 15 },
+  );
+  if (microchip) fields.microchip = microchip;
 
   const examDate = dateField(text, [
     '(?:exam(?:ination)?|inspection)\\s*date',
