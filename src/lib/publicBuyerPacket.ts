@@ -85,9 +85,9 @@ export function buildPublicBuyerPacketArtifact(params: {
 <body>
   <main>
     <header>
-      <div class="eyebrow">XBAR verified buyer packet</div>
+      <div class="eyebrow">Seller-shared buyer packet</div>
       <h1>${escapeHtml(params.horse.name)}</h1>
-      <p>Generated ${escapeHtml(generatedOn)} from the seller-approved public profile.</p>
+      <p>Generated ${escapeHtml(generatedOn)} from the records the seller chose to share.</p>
     </header>
     <section>
       <h2>Horse profile</h2>
@@ -101,11 +101,10 @@ export function buildPublicBuyerPacketArtifact(params: {
       </table>
     </section>
     <section>
-      <h2>Release posture</h2>
+      <h2>Listing details</h2>
       <table>
         ${row('Listing state', params.horse.sale.listingState)}
         ${row('Packet status', params.horse.readiness.packetStatus)}
-        ${row('Record complete', `${params.horse.readiness.score}%`)}
         ${row('Access mode', params.sharedListing?.accessMode)}
       </table>
     </section>

@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/components/EmptyState';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
-import { SalePacketSlots } from '@/components/SalePacketSlots';
 import { KeyValue, MetricCard, Panel, Pill } from '@/components/app-ui';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { buildPublicShareUrl, openFacebookShareDialog } from '@/lib/facebookSharing';
-import { formatCompactCurrency, formatPercent } from '@/lib/format';
+import { formatCompactCurrency } from '@/lib/format';
 import { SUPPORT_CONTACT } from '@/lib/legalDocuments';
 import { fetchBuyerHorseMediaUrl, primaryHorseMedia } from '@/lib/horseMedia';
 import { apiConfig, isPublicShareLocalPreviewEnabled } from '@/lib/platformConfig';
@@ -577,7 +576,6 @@ export default function BuyerProfile() {
             <div className="eyebrow">Sale profile</div>
             <h1 className="page-title">{horse.name}</h1>
             <div className="status-inline">
-              <Pill tone={packet.tone}>{formatPercent(packet.score)} record coverage</Pill>
               <Pill tone="blue">{horse.sale.listingState}</Pill>
               <Pill tone={sharedListing?.accessMode === 'Public Link' ? 'emerald' : 'slate'}>
                 {sharedListing?.accessMode ?? 'Private Token'}
@@ -617,16 +615,10 @@ export default function BuyerProfile() {
 
         <div className="metric-grid">
           <MetricCard
-            label="Record coverage"
-            value={formatPercent(packet.score)}
-            detail={packet.trustSummary}
-            tone={packet.tone}
-          />
-          <MetricCard
-            label="Verified documents"
+            label="Documents shared by the seller"
             value={`${visibleDocuments.length}`}
-            detail="Ready for buyer view"
-            tone="emerald"
+            detail="Seller-provided; not independently verified."
+            tone="slate"
           />
           <MetricCard
             label="Asking price"
@@ -660,10 +652,6 @@ export default function BuyerProfile() {
         />
 
         <div className="detail-grid">
-          <Panel eyebrow="Sale packet" title="Coverage">
-            <SalePacketSlots slots={packet.saleSlots} />
-          </Panel>
-
           <Panel eyebrow="Horse profile" title="Profile">
             <div className="key-grid key-grid--wide">
               {horse.registry || horse.registrationNumber ? (
@@ -684,17 +672,16 @@ export default function BuyerProfile() {
         </div>
 
         <div className="detail-grid">
-          <Panel eyebrow="Verified support" title="Approved docs">
+          <Panel eyebrow="Sale records" title="Shared documents">
             <div className="stack-list">
               {visibleDocuments.length ? (
-                visibleDocuments.map(({ document, trust }) => (
+                visibleDocuments.map(({ document }) => (
                   <div key={document.id} className="stack-item">
                     <div className="stack-item__top">
                       <div>
                         <div className="stack-item__title">{document.title}</div>
                         <div className="stack-item__copy">{document.type}</div>
                       </div>
-                      <Pill tone={trust.tone}>{formatPercent(trust.trustScore)} complete</Pill>
                     </div>
                     <div className="stack-item__copy">{document.summary}</div>
                   </div>
@@ -702,8 +689,8 @@ export default function BuyerProfile() {
               ) : (
                 <EmptyState
                   compact
-                  title="No approved docs"
-                  description="No linked files clear the buyer-ready threshold yet."
+                  title="No documents shared"
+                  description="Ask the seller for the records you need before buying."
                 />
               )}
             </div>

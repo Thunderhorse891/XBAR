@@ -128,7 +128,15 @@ export default function AnimalProfile() {
   async function onPhotoSelected(files: File[], ticket: PhotoSelectionTicket) {
     if (!files.length || photoUploadPending.current) return;
     const targetHorseId = photoSelection.consume(ticket);
-    if (!targetHorseId) return;
+    if (!targetHorseId) {
+      pushToast({
+        title: 'Photo not added',
+        message:
+          'The horse, ranch, or account changed while the file picker was open. Reopen Add Photo on the intended horse and select the file again.',
+        tone: 'warning',
+      });
+      return;
+    }
     photoUploadPending.current = true;
     setUploadingPhoto(true);
     try {
@@ -145,9 +153,9 @@ export default function AnimalProfile() {
         makePrimary: true,
       });
       pushToast({
-        title: result.ok ? 'Photo added' : 'Upload failed',
+        title: result.ok ? (result.warning ? 'Photo upload needs attention' : 'Photo added') : 'Upload failed',
         message: result.message,
-        tone: result.ok ? 'success' : 'error',
+        tone: result.ok ? (result.warning ? 'warning' : 'success') : 'error',
       });
     } catch {
       pushToast({ title: 'Upload failed', message: 'The photo could not be uploaded. Try again.', tone: 'error' });

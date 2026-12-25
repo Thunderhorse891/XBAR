@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { loadWorkspaceAccessProfile, type CloudRecoveryContext } from '@/lib/cloudWorkspace';
 import { authStorageKey, getSupabaseClient } from '@/lib/supabaseClient';
-import { mayRejoinDurableStore, readAuthStorage } from '@/lib/authStorage';
+import { authStorageAdapter, authStorageIsShared, mayRejoinDurableStore, readAuthStorage } from '@/lib/authStorage';
 import {
   buildPasswordUpdateRequest,
   readPasswordUpdateError,
@@ -41,6 +41,10 @@ type CloudActionResult = {
    */
   uncertain?: boolean;
 };
+
+// Only password sign-in can select this recovery state. Keep other auth action
+// contracts unchanged, including password-update locking and uncertainty.
+type PasswordSignInResult = CloudActionResult & { confirmationRequired?: boolean };
 
 /*
  * What a signup actually did, which is not knowable from `error` alone.
@@ -115,6 +119,8 @@ type CloudStore = {
    * wrong one deletes a rancher's only copy of a document.
    */
   autosaveUnlocked: boolean;
+  /** Exact copy installed by a completed manual pull, never the later live edits. */
+  manualCloudCopy?: { userId: string; workspaceId: string; backup: unknown };
   /*
    * Bytes this client has already put in the document bucket whose relational
    * rows the server has not accepted yet.
@@ -152,8 +158,8 @@ type CloudStore = {
    * refuses while hydration is still running, because `finish` is authoritative
    * about which copy won and would overwrite this a moment later anyway.
    */
-  unlockAutosaveAfterManualSync: (context?: CloudRecoveryContext) => void;
-  signInWithPassword: (email: string, password: string) => Promise<CloudActionResult>;
+  unlockAutosaveAfterManualSync: (context?: CloudRecoveryContext, installedBackup?: unknown) => void;
+  signInWithPassword: (email: string, password: string) => Promise<PasswordSignInResult>;
   sendMagicLink: (email: string) => Promise<CloudActionResult>;
   /**
    * Email a one-time CODE, and verify it in place.
@@ -206,7 +212,10 @@ type CloudStore = {
   signInWithApple: () => Promise<CloudActionResult>;
   signOut: () => Promise<CloudActionResult>;
   /* `incomplete`: the account is gone, but some stored files are not. */
-  deleteAccount: (confirmation: string) => Promise<CloudActionResult & { incomplete?: boolean }>;
+  deleteAccount: (
+    confirmation: string,
+    expectedAccountId?: string,
+  ) => Promise<CloudActionResult & { incomplete?: boolean; deviceSessionCleared?: boolean }>;
 };
 
 /*
@@ -1596,14 +1605,29 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
         ? { workspaceRole: context.workspaceRole }
         : {}),
     })),
-  unlockAutosaveAfterManualSync: (context) =>
+  unlockAutosaveAfterManualSync: (context, installedBackup) =>
     set((state) => {
       if (!state.autosaveReady) return state;
+      const acknowledged =
+        installedBackup !== undefined && state.session?.user.id
+          ? {
+              manualCloudCopy: {
+                userId: state.session.user.id,
+                workspaceId: state.workspaceId,
+                backup: structuredClone(installedBackup),
+              },
+            }
+          : {};
       if (isSupabaseConfigured() && !isRelationalCloudEnabled()) {
         if (!context || context.userId !== state.session?.user.id) return state;
-        return { autosaveUnlocked: true, recoveryContext: context, workspaceRole: context.workspaceRole };
+        return {
+          ...acknowledged,
+          autosaveUnlocked: true,
+          recoveryContext: context,
+          workspaceRole: context.workspaceRole,
+        };
       }
-      return { autosaveUnlocked: true, recoveryContext: undefined };
+      return { ...acknowledged, autosaveUnlocked: true, recoveryContext: undefined };
     }),
   sendMagicLink: async (email) => {
     const client = getSupabaseClient();
@@ -1650,6 +1674,13 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
     });
 
     if (error) {
+      if (error.code === 'email_not_confirmed') {
+        return {
+          ok: false,
+          confirmationRequired: true,
+          message: 'Confirm your email before signing in. Request a new link or review the email address.',
+        };
+      }
       return { ok: false, message: describeAuthError(error.message) };
     }
 
@@ -1799,13 +1830,21 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
       options: { emailRedirectTo: currentAuthRedirectUrl('signup') },
     });
 
-    if (error) {
-      return { ok: false, message: describeAuthError(error.message) };
+    if (error && error.code !== 'user_not_found') {
+      return {
+        ok: false,
+        message:
+          error.status === 429 || error.code === 'over_email_send_rate_limit'
+            ? 'Please wait before requesting another confirmation email.'
+            : 'We could not request that email. Check your connection and try again.',
+      };
     }
 
-    // Resend is subject to the same anti-enumeration silence as signup, so this
-    // says what was asked for rather than what was delivered.
-    return { ok: true, message: `Requested another confirmation email for ${trimmedEmail}.` };
+    // Same outcome for unknown addresses: never assert account existence or delivery.
+    return {
+      ok: true,
+      message: 'If confirmation is needed, a new link has been requested. Check your inbox and spam folder.',
+    };
   },
   requestWelcomeEmail: async () => {
     /*
@@ -2177,14 +2216,26 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
     });
     return { ok: true, message: 'Signed out of cloud sync.' };
   },
-  deleteAccount: async (confirmation: string) => {
+  deleteAccount: async (confirmation: string, expectedAccountId?: string) => {
     const client = getSupabaseClient();
     if (!client) {
       return { ok: false, message: 'Supabase is not configured for this build.' };
     }
-    const token = get().session?.access_token;
-    if (!token) {
+    const deletingSession = get().session;
+    const accountId = deletingSession?.user.id;
+    const token = deletingSession?.access_token;
+    if (!token || !accountId) {
       return { ok: false, message: 'You must be signed in to delete your account.' };
+    }
+
+    if (expectedAccountId && accountId !== expectedAccountId) {
+      return { ok: false, message: 'The signed-in account changed. Nothing was deleted.' };
+    }
+    const deletingGeneration = sessionGenerationOf(deletingSession);
+    const authKey = authStorageKey();
+    const storedBeforeRequest = readAuthStorage(authKey);
+    if (storedBeforeRequest && !liveSessionAgrees(storedBeforeRequest, deletingSession, sessionGenerationOf)) {
+      return { ok: false, message: 'The signed-in account changed. Nothing was deleted.' };
     }
 
     let response: Response;
@@ -2216,43 +2267,79 @@ export const useCloudStore = create<CloudStore>((set, get) => ({
       };
     }
 
-    // The server has already deleted the auth user; clear the local session so
-    // the app returns to the signed-out state. Caller purges the local workspace.
-    const recoveryFor = get().passwordRecoveryFor;
-    const deletingSession = get().session;
-    const recoveryGrant =
-      recoveryFor && recoveryFor === deletingSession?.user.id ? recoveryGrantToken(deletingSession) : '';
-    await client.auth.signOut().catch(() => {});
-    if (recoveryFor) recordSpentRecoveryUser(recoveryFor, recoveryGrant);
-    set({
-      session: null,
-      status: 'signed-out',
-      // Otherwise a later ordinary sign-in inherits a recovery that is over.
-      passwordRecoveryFor: '',
-      passwordRecoveryGrant: '',
-      workspaceId: '',
-      recoveryContext: undefined,
-      workspaceRole: 'Pending access',
-      syncState: 'idle',
-      syncMessage: '',
-      autosaveReady: false,
-      autosaveUnlocked: false,
-      stagedStorageBytes: 0,
-    });
+    // Never ask auth-js to sign out its ambient session after the network
+    // turn: that might now be a different account, including one another tab
+    // has persisted but this tab has not published yet. Account removal is
+    // confirmed server-side; only retire the original local session here.
+    const retireConfirmedSession = () => {
+      const currentSession = get().session;
+      if (!currentSession || currentSession.user.id !== accountId) return false;
+      const currentGeneration = sessionGenerationOf(currentSession);
+      if (currentSession.access_token !== token && (!deletingGeneration || currentGeneration !== deletingGeneration))
+        return false;
+      const storedSession = readAuthStorage(authKey);
+      if (storedSession && !liveSessionAgrees(storedSession, currentSession, sessionGenerationOf)) return false;
+
+      authStorageAdapter.removeItem(authKey);
+      if (readAuthStorage(authKey)) return false;
+      const recoveryFor = get().passwordRecoveryFor;
+      if (recoveryFor === accountId) recordSpentRecoveryUser(accountId, recoveryGrantToken(currentSession));
+      set({
+        session: null,
+        status: 'signed-out',
+        passwordRecoveryFor: '',
+        passwordRecoveryGrant: '',
+        workspaceId: '',
+        recoveryContext: undefined,
+        workspaceRole: 'Pending access',
+        syncState: 'idle',
+        syncMessage: '',
+        autosaveReady: false,
+        autosaveUnlocked: false,
+        stagedStorageBytes: 0,
+      });
+      return true;
+    };
+    // Shared auth storage requires the same Web Lock auth-js uses. Older
+    // engines without it get no competing durable clear. A private in-memory
+    // store can compare and remove synchronously without a cross-tab lock.
+    let deviceSessionCleared = false;
+    try {
+      if (!authStorageIsShared()) {
+        deviceSessionCleared = retireConfirmedSession();
+      } else if (typeof navigator !== 'undefined' && navigator.locks) {
+        const lockWait = new AbortController();
+        const deadline = setTimeout(() => lockWait.abort(), 4000);
+        try {
+          deviceSessionCleared = await navigator.locks.request(
+            `lock:${authKey}`,
+            { signal: lockWait.signal },
+            retireConfirmedSession,
+          );
+        } finally {
+          clearTimeout(deadline);
+        }
+      }
+    } catch {
+      // The server result remains conclusive even when device cleanup cannot
+      // share the auth lock or storage is temporarily unavailable.
+    }
     // The account is gone either way; say so when stored files are not.
     return deletedWithIncompleteOutcome
       ? {
           ok: true,
+          deviceSessionCleared,
           incomplete: true,
           message: `Your account was deleted, but cloud cleanup or its confirmation is incomplete. Email Xbarje@gmail.com${typeof payload.operationId === 'string' ? ` with operation ID ${payload.operationId}` : ''}.`,
         }
       : payload.storageCleanupComplete === false
         ? {
             ok: true,
+            deviceSessionCleared,
             incomplete: true,
             message:
               'Your account has been deleted, but some cloud files could not be erased yet. Email Xbarje@gmail.com and we will finish removing them.',
           }
-        : { ok: true, message: 'Your account and data have been deleted.' };
+        : { ok: true, deviceSessionCleared, message: 'Your cloud account and data have been deleted.' };
   },
 }));

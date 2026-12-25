@@ -36,7 +36,9 @@ test('no dead mailto without a recipient on the public profile', () => {
 
 test('internal scoring language is off the public profile', () => {
   assert.doesNotMatch(buyerProfile, /record complete/i, '"record complete" scoring copy is buyer-facing again');
-  assert.match(buyerProfile, /record coverage/i, 'buyer-plain "record coverage" copy is missing');
+  assert.match(buyerProfile, /Documents shared by the seller/i);
+  assert.match(buyerProfile, /not independently verified/i);
+  assert.doesNotMatch(buyerProfile, /formatPercent\(|Verified documents|Verified support|SalePacketSlots/);
   assert.doesNotMatch(buyerProfile, /Inquiry count/, 'the inquiry-count card is back on the buyer profile');
   assert.doesNotMatch(
     buyerProfile,

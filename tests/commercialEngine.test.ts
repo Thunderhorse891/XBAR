@@ -191,6 +191,9 @@ test('public buyer packet includes approved summaries without internal record da
   assert.equal(artifact.fileName, 'xbar-buyer-packet-blue-moon.html');
   assert.match(artifact.html, /Blue Moon/);
   assert.match(artifact.html, /Current Coggins/);
+  assert.match(artifact.html, /Seller-shared buyer packet/);
+  assert.match(artifact.html, /independent verification/);
+  assert.doesNotMatch(artifact.html, /92%|XBAR verified buyer packet|Record complete/i);
   assert.match(artifact.html, /Negative EIA test confirmed/);
   assert.doesNotMatch(artifact.html, /PRIVATE MEDICAL NOTE/);
   assert.doesNotMatch(artifact.html, /PRIVATE OCR TEXT/);

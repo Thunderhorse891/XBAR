@@ -42,6 +42,10 @@ import type {
 export type ActionResult = {
   ok: boolean;
   message: string;
+  /** Records were retained, but original files or their cloud references need attention. */
+  warning?: boolean;
+  /** True only after original-file Storage acknowledgement and scoped relational readback. */
+  cloudSaved?: boolean;
   id?: string;
   createdHorseIds?: string[];
   duplicateCount?: number;
@@ -180,7 +184,13 @@ export type XbarStore = {
   ) => ActionResult;
   addBreedingEvent: (
     horseId: string,
-    event: Pick<HorseNote, 'title' | 'body' | 'author'> & { date: string },
+    // kind and result are what the entry IS, chosen by the person (audit F07).
+    event: Pick<HorseNote, 'title' | 'body' | 'author'> & {
+      date: string;
+      kind: string;
+      result?: string;
+      completionState: string;
+    },
   ) => ActionResult;
   updateBreedingEconomics: (horseId: string, economics: BreedingEconomics) => ActionResult;
   deleteBreedingEvent: (horseId: string, eventId: string) => ActionResult;
