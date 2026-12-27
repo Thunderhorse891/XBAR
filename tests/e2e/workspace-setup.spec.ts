@@ -99,8 +99,14 @@ test('a seeded horse produces care tasks and a task drawer', async ({ page }) =>
 test('horses roster shows an empty state until a horse is added', async ({ page }) => {
   await bootstrapWorkspace(page);
   await page.getByRole('link', { name: 'Horses', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Build your first sale-ready horse record.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with a name or a document.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Horse', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Upload Documents', exact: true })).toHaveAttribute(
+    'href',
+    '/app/documents?upload=1',
+  );
+  await page.getByRole('button', { name: 'Add Horse', exact: true }).click();
+  await expect(page.getByLabel('Registered name', { exact: true })).toBeVisible();
 });
 
 test('sale packets opens the real packet generator once a horse exists', async ({ page }) => {
