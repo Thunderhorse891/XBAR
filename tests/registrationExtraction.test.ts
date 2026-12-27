@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractRegistrationFields } from '../src/lib/registrationExtraction.js';
 
+test('short alphanumeric registrations require a number label and an intact identifier', () => {
+  const read = (text: string) => extractRegistrationFields('Horse Name: COPPER CANYON\n' + text);
+  assert.equal(read('Registration Number: qa1234').registrationNumber, 'QA1234');
+  assert.equal(read('Reg. No. X1234').registrationNumber, 'X1234');
+  assert.equal(read('Registration # QA1234\nRegistration Number: QA8888').identityReviewRequired, true);
+  for (const text of [
+    'Registration Number: 2026',
+    'Registration Date: 2026',
+    'AQHA #1234',
+    'QA1234',
+    'Reg No: QA123',
+    'Sire: PAINTED SKY\nReg No: QA1234',
+  ]) {
+    assert.equal(read(text).registrationNumber, undefined, text);
+  }
+});
+
 test('unlabeled pedigree identities cannot supply a subject registration, sex or color', () => {
   const chart =
     'THE FAMILY MARE\nBuckskin\nAQHA #1234567 1962 Quarter Horse\nOTHER ANCESTOR\nBay AQHA #7654321 1954 Quarter Horse';
