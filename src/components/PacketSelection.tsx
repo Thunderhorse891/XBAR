@@ -36,8 +36,14 @@ export function PacketSelection({ scope, horse, records, onBuild }: PacketSelect
     // Match the expiry radar's saved exam dates, only for eligible files.
     const eligible = new Set(records.map((r) => r.id));
     const dated = originals.filter((r) => r.horseId === horse.id && eligible.has(r.id));
-    const radar = buildExpiryRadar(dated, [horse], new Date(dayKey + 'T12:00:00'));
-    return new Map([...radar.expired, ...radar.under30].map((item) => [item.documentId, item]));
+    // Each attachment remains selectable even after a renewal. Run the
+    // calendar rule independently so a newer certificate cannot hide it.
+    const today = new Date(dayKey + 'T12:00:00');
+    const warnings = dated.flatMap((doc) => {
+      const { expired, under30 } = buildExpiryRadar([doc], [horse], today);
+      return [...expired, ...under30];
+    });
+    return new Map(warnings.map((item) => [item.documentId, item]));
   }, [records, horse, dayKey, originals]);
   const selected = new Set(ids);
   const included = records.filter((r) => selected.has(r.id));

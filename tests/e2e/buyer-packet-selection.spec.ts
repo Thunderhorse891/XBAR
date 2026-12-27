@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('a mobile packet preview respects the selection, hides private files and still requires disclosures', async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => window.localStorage.setItem('xbar-command-center-entry', 'true'));
   await page.goto('/app/setup');
@@ -49,6 +47,11 @@ test('a mobile packet preview respects the selection, hides private files and st
     }));
     useXbarStore.setState({ documents });
   });
+});
+
+test('a mobile packet preview respects the selection, hides private files and still requires disclosures', async ({
+  page,
+}) => {
   const tab = page.getByRole('link', { name: 'Buyer Packet', exact: true });
   await tab.click();
   const packet = page.locator('.packet-detail');
@@ -94,4 +97,35 @@ test('a mobile packet preview respects the selection, hides private files and st
       return (await import(/* @vite-ignore */ path)).useXbarStore.getState().salePacketBuilds.length;
     }),
   ).toBe(0);
+});
+
+test('a current renewal never hides an older selectable file’s expiry warning', async ({ page }) => {
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const paper = store.getState().documents[1];
+    const dated = (id: string, title: string, daysAgo: number) => ({
+      ...paper,
+      id,
+      title,
+      localFileKey: id,
+      entities: { ...paper.entities, examDate: new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10) },
+    });
+    store.setState({
+      documents: [
+        dated('one', 'Old Coggins', 410),
+        dated('two', 'Recent Coggins', 355),
+        dated('three', 'Current renewal', 30),
+      ],
+    });
+  });
+  await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
+  const options = page.locator('.packet-detail .packet-option');
+  await expect(options).toHaveCount(3);
+  await expect(options.filter({ hasText: 'Old Coggins' }).locator('time')).toHaveText('Overdue');
+  await expect(options.filter({ hasText: 'Recent Coggins' }).locator('time')).toHaveAttribute(
+    'datetime',
+    /^\d{4}-\d{2}-\d{2}$/,
+  );
+  await expect(options.filter({ hasText: 'Current renewal' }).locator('time')).toHaveCount(0);
 });
