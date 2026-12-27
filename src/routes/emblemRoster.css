@@ -1,0 +1,410 @@
+.catalog .xb-roster {
+  --cat-action: var(--xb-brand);
+  --cat-muted: var(--xb-muted);
+  --cat-ink: var(--xb-ink);
+  --cat-rule: var(--xb-line);
+  --cat-surface: var(--xb-paper);
+  width: 100%;
+  margin-inline: auto;
+  max-width: 1344px;
+  gap: 15px;
+  overflow-wrap: anywhere;
+}
+.xb-roster .hc-roster-head__body {
+  align-items: flex-start;
+}
+.catalog .xb-roster .hc-roster-head .xs-title {
+  margin: 0;
+  font: 750 clamp(2rem, 3.5vw, 2.6rem)/1.1 var(--cat-sans);
+  letter-spacing: -0.05em;
+  color: var(--xb-ink) !important;
+}
+.xb-roster-count {
+  margin: 6px 0 0;
+  font-size: 0.87rem;
+  color: var(--xb-muted);
+}
+.catalog .xb-roster .hc-roster-head__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  width: auto;
+  margin: 0;
+}
+.xb-roster-add,
+.xb-roster-upload,
+.xb-roster-tools button,
+.xb-roster-gaps button {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font: 650 0.875rem/1.2 var(--cat-sans);
+  letter-spacing: -0.025em;
+  background: var(--xb-soft);
+  color: var(--xb-muted);
+  gap: 6px;
+  border: 0;
+  border-radius: 14px;
+  padding: 0 14px;
+}
+.xb-roster-add,
+.xb-roster-tools button[aria-pressed='true'],
+.xb-roster-gaps button[aria-pressed='true'] {
+  background: var(--xb-blue);
+  color: var(--xbar-white);
+}
+.xb-roster-upload,
+.xb-roster-gaps button {
+  color: var(--xb-brand);
+}
+.xb-roster-tools {
+  display: grid;
+  gap: 10px;
+}
+.xb-roster-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  background: var(--xb-soft);
+  border-radius: 15px;
+  padding: 0 15px;
+  color: var(--xb-muted);
+}
+.xb-roster-search:focus-within {
+  outline: 2px solid var(--xb-brand);
+}
+.catalog .xb-roster .xb-roster-search input {
+  flex: 1;
+  min-width: 0;
+  font: 450 1rem/1.3 var(--cat-sans);
+  color: var(--xb-ink) !important;
+  border: 0;
+  background: transparent !important;
+  outline: none;
+  padding: 0;
+  box-shadow: none !important;
+}
+.catalog .xb-roster .xb-roster-search input::placeholder {
+  color: var(--xb-muted) !important;
+  opacity: 1;
+}
+.xb-roster-chips,
+.xb-roster-views,
+.xb-roster-views > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.xb-roster-chips button {
+  font-size: 0.827rem;
+  border-radius: 30px;
+  padding: 0 clamp(7px, 2.85vw, 14px);
+}
+.catalog .xb-roster .xb-roster-views {
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  gap: 8px;
+}
+.catalog .xb-roster .xb-roster-views select {
+  background: var(--xb-paper) !important;
+  color: var(--xb-muted) !important;
+  border-color: var(--xb-line) !important;
+  box-shadow: none !important;
+  font: 600 0.82rem/1.2 var(--cat-sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-height: 44px;
+  padding: 0 6px;
+  min-width: 0;
+  border: 1px solid var(--xb-line);
+  border-radius: 12px;
+}
+.xb-roster-views > div {
+  background: var(--xb-soft);
+  border-radius: 12px;
+  gap: 0;
+}
+.xb-roster-views button {
+  padding: 0 10px;
+  font-size: 0.78rem;
+  background: transparent;
+  box-shadow: none;
+}
+.xb-roster-views button[aria-pressed='true'],
+.xb-roster-sort[data-sorted='true'] {
+  color: var(--xb-brand);
+  background: var(--xb-frost);
+  border-radius: 12px;
+}
+.xb-roster-sort {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  color: var(--xb-muted);
+}
+.xb-roster-sort select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.catalog .xb-roster .xb-roster-tools label,
+.catalog .xb-roster .xb-roster-tools label svg,
+.catalog .xb-roster .horse-card__media .icon-button svg {
+  color: var(--xb-muted) !important;
+}
+.xb-roster-sort:focus-within {
+  outline: 2px solid var(--xb-brand);
+}
+.catalog .xb-roster .hc-document-gaps {
+  color: var(--xb-ink);
+  background: var(--xb-paper);
+  border-color: var(--xb-line);
+}
+.xb-roster-gaps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.catalog .xb-roster .xb-roster-gaps h2 {
+  color: var(--xb-ink) !important;
+  font: 700 1.25rem/1.1 var(--cat-sans);
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.catalog .xb-roster .horse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 306px), 1fr));
+  gap: 18px;
+}
+.catalog .xb-roster .horse-card {
+  background: var(--xb-paper) !important;
+  box-shadow: var(--xb-shadow) !important;
+  border: 1px solid var(--xb-line) !important;
+  border-radius: 18px !important;
+  overflow: hidden;
+  min-width: 0;
+}
+.catalog .xb-roster .horse-card__media:has(.horse-card__image-fallback) {
+  min-height: auto;
+}
+.catalog .xb-roster .horse-card__media .horse-card__image-fallback {
+  padding: 0;
+  gap: 3px;
+  background: var(--xb-mist);
+}
+.catalog .xb-roster .horse-media-fallback__label {
+  font: 550 0.76rem/1.25 var(--cat-sans);
+  color: var(--xb-muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.catalog .xb-roster .horse-card__image-fallback .xb-horse-emblem {
+  height: 68%;
+}
+.catalog .xb-roster .horse-card__media-top {
+  inset: 5px 5px auto auto;
+  z-index: 1;
+}
+.catalog .xb-roster .horse-card__media .icon-button {
+  border-radius: 22px;
+  border: 0;
+  color: var(--xb-ink);
+  background: color-mix(in srgb, var(--xb-paper) 94%, transparent);
+}
+.catalog .xb-roster .horse-card__title button {
+  font: 720 1.24rem/1.2 var(--cat-sans);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.catalog .xb-roster .horse-card__body {
+  background: var(--xb-paper);
+}
+.catalog .xb-roster .horse-card__metric {
+  min-width: 0;
+}
+.xb-roster-summary,
+.xb-roster-status {
+  display: none;
+}
+@media (min-width: 1030px) {
+  .xb-roster-tools {
+    grid-template-columns: minmax(225px, 1fr) auto;
+    align-items: center;
+  }
+  .xb-roster-tools .xb-roster-views {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 760px) {
+  .catalog .xb-roster .hc-roster-head__body {
+    position: relative;
+    gap: 8px;
+  }
+  .catalog .xb-roster .hc-roster-head__actions {
+    position: absolute;
+    inset: 0 0 auto auto;
+    gap: 4px;
+  }
+  .catalog .xb-roster .hc-roster-head .xb-roster-upload,
+  .catalog .xb-roster .hc-roster-head .xb-roster-add {
+    flex: none;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+  }
+  .xb-roster .xb-roster-upload span,
+  .xb-roster-views button span {
+    display: none;
+  }
+  .xb-roster-count {
+    margin-top: 12px;
+  }
+  .catalog .xb-roster .xb-roster-views {
+    gap: 3px;
+  }
+  .catalog .xb-roster .xb-roster-views > select {
+    flex: 1 1 112px;
+    min-width: 112px;
+  }
+  .xb-roster-views button {
+    padding: 0;
+  }
+  .catalog .xb-roster .horse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(9px, 3.35vw, 16px);
+  }
+  .catalog .xb-roster .horse-card__media {
+    padding: 0;
+    min-height: 0;
+    justify-content: flex-start;
+    border: 0;
+    background: var(--xb-paper);
+  }
+  .catalog .xb-roster .horse-card__media .horse-card__image-fallback,
+  .catalog .xb-roster .horse-card__media .horse-card__image {
+    position: relative;
+    inset: auto;
+    aspect-ratio: 1.88;
+    min-height: 72px;
+    width: 100%;
+    height: auto;
+    flex: none;
+    isolation: isolate;
+  }
+  .catalog .xb-roster .horse-card:nth-child(4n + 2) .horse-card__image-fallback {
+    background: linear-gradient(140deg, var(--xb-soft), var(--xb-line));
+  }
+  .catalog .xb-roster .horse-card:nth-child(4n + 3) .horse-card__image-fallback {
+    background: linear-gradient(140deg, var(--xb-soft), color-mix(in srgb, var(--xbar-ice) 35%, var(--xb-paper)));
+  }
+  .catalog .xb-roster .horse-card__image-fallback .xb-horse-emblem {
+    height: 77%;
+  }
+  .catalog .xb-roster .horse-card__image-fallback:has(.xb-horse-emblem) .horse-media-fallback__label {
+    display: none;
+  }
+  .catalog .xb-roster .horse-card__media-top {
+    top: 0;
+    right: 0;
+  }
+  .catalog .xb-roster .horse-card__media .icon-button {
+    color: var(--xb-ink);
+    background: transparent;
+  }
+  .catalog .xb-roster .horse-card__media .icon-button svg {
+    background: var(--xb-paper);
+    border-radius: 24px;
+    padding: 3px;
+    max-width: none;
+    width: 26px;
+    height: 26px;
+  }
+  .catalog .xb-roster .horse-card__media-bottom {
+    padding: 12px clamp(9px, 2.95vw, 16px) 8px;
+    gap: 7px;
+    background: none;
+    color: var(--xb-ink);
+  }
+  .catalog .xb-roster .horse-card__media-bottom .horse-card__title button {
+    font: 710 clamp(0.875rem, 3.9vw, 1.07rem)/1.18 var(--cat-sans);
+    letter-spacing: -0.036em;
+    min-height: 0;
+    color: var(--xb-ink);
+  }
+  .catalog .xb-roster .horse-card__title button:focus-visible {
+    outline-color: var(--xb-brand);
+  }
+  .catalog .xb-roster .horse-card__media-bottom .horse-card__subtitle {
+    display: none;
+  }
+  .xb-roster-summary {
+    display: block;
+    color: var(--xb-muted);
+    font: 450 0.785rem/1.33 var(--cat-sans);
+    letter-spacing: 0;
+  }
+  .catalog .xb-roster .horse-card__kicker,
+  .catalog .xb-roster .horse-card__body {
+    display: none;
+  }
+  .xb-roster-status {
+    display: flex;
+    gap: 5px;
+    align-items: flex-start;
+    color: var(--xb-brand);
+    font: 630 0.765rem/1.31 var(--cat-sans);
+    letter-spacing: -0.012em;
+    margin-top: 6px;
+  }
+  .xb-roster-status svg {
+    flex: none;
+    margin-top: 1px;
+  }
+  .catalog .xb-roster .xb-roster-status a {
+    color: inherit;
+    display: flex;
+    align-items: flex-start;
+    min-height: 28px;
+  }
+  .xb-roster-status[data-clear='true'] {
+    color: var(--cat-ready);
+  }
+}
+@media (max-width: 365px) {
+  .catalog .xb-roster .xb-roster-views {
+    gap: 7px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .catalog .xb-roster .xb-roster-views > select {
+    flex-basis: 100%;
+  }
+  .xb-roster-chips {
+    gap: 3px;
+  }
+  .xb-roster-chips button {
+    font-size: 0.76rem;
+    padding: 0 6px;
+  }
+  .catalog .xb-roster .horse-card__image-fallback .xb-horse-emblem {
+    margin-right: 10px;
+  }
+  .xb-roster .xb-roster-add span {
+    display: none;
+  }
+}

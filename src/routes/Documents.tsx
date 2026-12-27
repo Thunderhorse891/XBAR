@@ -2,6 +2,10 @@ import { HorseMediaPreview } from '@/components/HorseMediaPreview';
 import { primaryHorseMedia } from '@/lib/horseMedia';
 import { buildHorseDocumentActions } from '@/lib/horseDocumentActions';
 import '../styles/catalogDocuments.css';
+import '../styles/workspaceDocuments.css';
+import { WorkspaceWave } from '@/components/WorkspaceWave';
+import { useDayKey } from '@/hooks/useDayKey';
+import { recordHealthRows, summarizeRecords } from '@/lib/recordsHealth';
 import { ArrowUpRight, Check, ChevronRight, ChevronDown, FileText, Upload } from 'lucide-react';
 import { documentsForReview, documentShareStatus } from '@/features/documents/review';
 import { getWorkspacePersistReceipt } from '@/lib/workspaceStorage';
@@ -38,6 +42,7 @@ import {
   type PipelineStage,
 } from '@/features/documents/pipeline';
 
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const SHARED_ACCESS_PATH = '/shared-access';
 
 type SurfaceId = 'review' | 'buyer' | 'intake' | 'batches' | 'duplicates' | 'processing' | 'proof';
@@ -73,6 +78,7 @@ export default function Documents() {
   const storedDocuments = useXbarStore((state) => state.documents);
   const horses = useXbarStore((state) => state.horses);
   const documents = useMemo(() => documentsForReview(storedDocuments, horses), [storedDocuments, horses]);
+  const dayKey = useDayKey();
   const intakeBatches = useXbarStore((state) => state.intakeBatches);
   const subscription = useEffectiveSubscription();
   const ownershipRecords = useXbarStore((state) => state.ownershipRecords);
@@ -181,6 +187,23 @@ export default function Documents() {
   const uploadOpen = searchParams.get('upload') === '1';
   // ?stage= opens a named stage, e.g. Processing for an upload still being read.
   const requestedStage = stageFromParam(searchParams.get('stage'));
+  // New rows arrive before the persistence receipt. Keep the intake stage in
+  // place until that receipt resolves, including on an initially empty ranch.
+  const overviewPath = !requestedStage && !uploadOpen && !requestedHorseId && !searchParams.has('document');
+  const overview =
+    overviewPath && documents.length > 0 && !isSubmitting && !intakeOutcome?.warning && intakeOutcome?.ok !== false;
+  const filter = searchParams.get('filter');
+  const list = filter === 'all' || filter === 'current' ? filter : 'review';
+  const rows = useMemo(
+    () => (overview ? recordHealthRows(horses, storedDocuments, dayKey) : []),
+    [overview, horses, storedDocuments, dayKey],
+  );
+  const health = summarizeRecords(rows);
+  const visibleRows = useMemo(() => {
+    if (list === 'all') return [...rows.filter((row) => !row.current), ...rows.filter((row) => row.current)];
+    return rows.filter((row) => row.current === (list === 'current'));
+  }, [rows, list]);
+  const horseNames = useMemo(() => new Map(horses.map((horse) => [horse.id, horse.name])), [horses]);
   const [activeStage, setActiveStage] = useState<PipelineStage>(
     uploadOpen ? 'Upload' : (requestedStage ?? (documents.length === 0 && canUploadDocuments ? 'Upload' : 'Review')),
   );
@@ -207,7 +230,13 @@ export default function Documents() {
     } else if (requestedStage) {
       setActiveStage(requestedStage);
     }
-  }, [uploadOpen, requestedStage]);
+  }, [uploadOpen, requestedStage, overviewPath]);
+
+  // Data arriving on the current route is not a stage selection and must not
+  // cancel the upload's own navigation via intakeStageRevision.
+  useEffect(() => {
+    if (overview) setActiveStage('Review');
+  }, [overview]);
 
   const scopedDocuments = useMemo(
     () =>
@@ -223,6 +252,7 @@ export default function Documents() {
   );
   const { queuedDocuments, reviewQueue, readyDocuments, proofDocuments, processingBatches } = stageBuckets;
 
+  const reviewIds = useMemo(() => new Set(reviewQueue.map((row) => row.id)), [reviewQueue]);
   // Proof chain context: which documents already back an ownership requirement.
   const proofLinksByDocumentId = useMemo(() => buildProofLinks(ownershipRecords), [ownershipRecords]);
   const stageCounts: Record<PipelineStage, number> = computeStageCounts(scopedDocuments, stageBuckets);
@@ -247,6 +277,15 @@ export default function Documents() {
     next.delete('upload');
     setSearchParams(next, { replace: true, preventScrollReset: true });
   };
+
+  // The workspace scrolls within main on phones. Focus the requested file only
+  // after its identity is resolved, not the previously selected review.
+  useEffect(() => {
+    if (activeStage === 'Review' && selectedId && selectedId === pending?.id && !approvedId) {
+      activeReview.current?.focus({ preventScroll: true });
+      activeReview.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [activeStage, selectedId, pending?.id, approvedId]);
 
   const applyExtractedFacts = (document: DocumentRecord) => {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
@@ -911,13 +950,26 @@ export default function Documents() {
   };
 
   return (
-    <div className="cat-page cat-docs">
+    <div className="cat-page cat-docs xb-documents" data-overview={overview}>
       <header className="cat-header">
         <div>
-          <p className="cat-eyebrow">Ranch records</p>
           <h1 className="cat-title">Documents</h1>
+          {overview ? (
+            <p className="xb-record-total">
+              {health.total} {health.total === 1 ? 'record' : 'records'} · {health.total - health.current} to review
+            </p>
+          ) : !requestedHorseId && documents.length ? (
+            <Link className="xb-record-return" to="/documents" onClick={() => setIntakeOutcome(null)}>
+              Records overview
+            </Link>
+          ) : null}
         </div>
-        {activeStage !== 'Upload' && canUploadDocuments ? (
+        {overview && (
+          <Link className="xb-library-shortcut" to="/documents?stage=Library">
+            Library <ChevronRight size={15} aria-hidden />
+          </Link>
+        )}
+        {!overview && activeStage !== 'Upload' && canUploadDocuments ? (
           <button
             type="button"
             className={`cat-btn ${activeStage === 'Review' && pending ? '' : 'cat-primary'}`}
@@ -928,6 +980,107 @@ export default function Documents() {
           </button>
         ) : null}
       </header>
+      {overview && (
+        <section className="xb-inbox" aria-label="Records health">
+          <div className="xb-facade xb-record-meter">
+            <WorkspaceWave />
+            <div>
+              <b>Records health</b>
+              <strong>{health.percent === null ? '—' : health.percent + '%'}</strong>
+            </div>
+            <div aria-hidden="true" className="xb-record-bar">
+              <span style={{ width: (health.percent ?? 0) + '%' }} />
+            </div>
+            <p>
+              {health.total
+                ? `${health.current} of ${health.total} record${health.total === 1 ? '' : 's'} up to date`
+                : 'No active records to score'}
+            </p>
+          </div>
+          <div className="xb-record-filter" role="group" aria-label="Filter active records">
+            {(
+              [
+                ['all', 'All'],
+                ['review', 'To review'],
+                ['current', 'Current'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={list === value}
+                onClick={() => setSearchParams({ filter: value }, { replace: true, preventScrollReset: true })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <h2>{list === 'all' ? 'All active records' : list === 'review' ? 'Needs attention' : 'Current records'}</h2>
+          {!visibleRows.length ? (
+            <p className="xb-record-empty">
+              {!health.total
+                ? 'Archived originals are in the library.'
+                : list === 'review'
+                  ? 'No active records need attention.'
+                  : 'No records are current yet.'}
+            </p>
+          ) : null}
+          {visibleRows.map(({ document: doc, current, reason, expiresOn }) => {
+            const inReview = reviewIds.has(doc.id);
+            const available = hasStoredFile(doc) && (!doc.fileUrl?.trim() || isNavigableFileUrl(doc.fileUrl));
+            const needsFile = !available && canUploadDocuments;
+            const horseName = horseNames.get(doc.horseId ?? '');
+            const action = inReview
+              ? canReviewDocuments
+                ? 'Review'
+                : 'View'
+              : doc.state === 'Queued'
+                ? 'Reading'
+                : needsFile
+                  ? 'Upload'
+                  : available
+                    ? 'Open'
+                    : 'Library';
+            return (
+              <button
+                type="button"
+                className="xb-record-row"
+                key={doc.id}
+                disabled={openingDocumentId === doc.id}
+                onClick={() => {
+                  if (inReview) {
+                    chooseDocument(doc.id);
+                  } else if (doc.state === 'Queued') goToStage('Processing');
+                  else if (needsFile)
+                    navigate(
+                      '/documents?stage=Upload' +
+                        (horseName && doc.horseId ? '&from=profile&horse=' + encodeURIComponent(doc.horseId) : ''),
+                    );
+                  else if (available) void openDocument(doc);
+                  else goToStage('Library');
+                }}
+              >
+                <span className="xb-record-icon">
+                  {current ? <Check size={18} aria-hidden /> : <FileText size={18} aria-hidden />}
+                </span>
+                <span className="xb-record-copy">
+                  <b>{doc.title || doc.fileName || doc.type}</b>
+                  <small>
+                    {horseName ?? 'Unassigned'}
+                    {reason && reason !== 'Needs review' ? ' · ' + reason : ''}
+                    {!current && expiresOn ? ' · ' + shortDate.format(new Date(expiresOn + 'T12:00:00')) : ''}
+                  </small>
+                </span>
+                {current ? (
+                  <ChevronRight aria-hidden size={18} />
+                ) : (
+                  <span className="xb-record-action">{openingDocumentId === doc.id ? 'Opening…' : action}</span>
+                )}
+              </button>
+            );
+          })}
+        </section>
+      )}
       <div className="cd-nav" data-expanded={expanded}>
         <div
           className="cd-tabs"
@@ -1290,7 +1443,10 @@ export default function Documents() {
           </DocumentSection>
         ) : null}
 
-        {activeStage === 'Review' ? (
+        {activeStage === 'Review' &&
+        (!overview ||
+          approved ||
+          (list === 'review' && pending && visibleRows.some((row) => row.document.id === pending.id))) ? (
           <>
             {approved ? (
               <div role="status" className="cd-receipt cd-approved" tabIndex={-1} ref={approvalNotice}>
@@ -1324,52 +1480,54 @@ export default function Documents() {
             ) : null}
             {pending ? (
               <div id="documents-review" className="cd-review">
-                <section
-                  className="cd-queue"
-                  aria-label="Records awaiting review"
-                  onContextMenu={(event) => openSurfaceMenu('review', event)}
-                >
-                  <h2>
-                    Needs Review <span>{reviewQueue.length}</span>
-                  </h2>
-                  <div className="cd-rows">
-                    {reviewQueue.map((item) => {
-                      const selected = pending.id === item.id;
-                      return (
-                        <div
-                          key={item.id}
-                          role={selected ? undefined : 'group'}
-                          aria-label={selected ? undefined : `${item.title} review actions`}
-                        >
-                          <button
-                            type="button"
-                            aria-current={selected ? 'true' : undefined}
-                            onClick={() => chooseDocument(item.id)}
+                {!overview && (
+                  <section
+                    className="cd-queue"
+                    aria-label="Records awaiting review"
+                    onContextMenu={(event) => openSurfaceMenu('review', event)}
+                  >
+                    <h2>
+                      Needs Review <span>{reviewQueue.length}</span>
+                    </h2>
+                    <div className="cd-rows">
+                      {reviewQueue.map((item) => {
+                        const selected = pending.id === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            role={selected ? undefined : 'group'}
+                            aria-label={selected ? undefined : `${item.title} review actions`}
                           >
-                            <FileText size={20} aria-hidden="true" />
-                            <span>
-                              <strong>{item.fileName || item.title}</strong>
-                              <small>{horses.find((horse) => horse.id === item.horseId)?.name ?? 'Unassigned'}</small>
-                            </span>
-                            <ChevronRight size={18} aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {reviewQueue.length > 1 ? (
-                    <label className="cd-field cd-switch">
-                      <span>Record to review</span>
-                      <select value={pending.id} onChange={(event) => chooseDocument(event.target.value)}>
-                        {reviewQueue.map((item, i) => (
-                          <option key={item.id} value={item.id}>
-                            {i + 1} of {reviewQueue.length} · {item.fileName || item.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-                </section>
+                            <button
+                              type="button"
+                              aria-current={selected ? 'true' : undefined}
+                              onClick={() => chooseDocument(item.id)}
+                            >
+                              <FileText size={20} aria-hidden="true" />
+                              <span>
+                                <strong>{item.fileName || item.title}</strong>
+                                <small>{horses.find((horse) => horse.id === item.horseId)?.name ?? 'Unassigned'}</small>
+                              </span>
+                              <ChevronRight size={18} aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {reviewQueue.length > 1 ? (
+                      <label className="cd-field cd-switch">
+                        <span>Record to review</span>
+                        <select value={pending.id} onChange={(event) => chooseDocument(event.target.value)}>
+                          {reviewQueue.map((item, i) => (
+                            <option key={item.id} value={item.id}>
+                              {i + 1} of {reviewQueue.length} · {item.fileName || item.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                  </section>
+                )}
                 {renderReview(pending)}
               </div>
             ) : (

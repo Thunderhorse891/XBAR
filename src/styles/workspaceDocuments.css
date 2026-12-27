@@ -1,0 +1,232 @@
+/* The overview and the original six document tools share one route and one set of permissions. */
+.catalog .cat-docs.xb-documents {
+  gap: 18px;
+  color: var(--xb-ink);
+}
+.xb-documents .cat-header .cat-title {
+  font: 700 clamp(29px, 9.4cqi, 39px)/1.12 var(--cat-sans);
+  color: var(--xb-ink);
+  letter-spacing: -0.047em;
+}
+.xb-documents .xb-record-total,
+.xb-documents .xb-record-return {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  letter-spacing: -0.013em;
+  line-height: 1.38;
+  color: var(--xb-muted);
+}
+.xb-documents .xb-record-return {
+  color: var(--xb-brand);
+}
+.xb-documents .xb-record-meter {
+  padding: clamp(16px, 4.8cqi, 24px);
+  color: var(--xbar-white);
+  border-radius: 20px;
+}
+.xb-record-meter > div:first-of-type {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  gap: 10px;
+}
+.xb-record-meter strong {
+  font-size: 29px;
+  letter-spacing: -0.05em;
+  line-height: 1.25;
+}
+.xb-record-meter .xb-record-bar {
+  height: 7px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--xbar-white) 22%, transparent);
+}
+.xb-record-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--xb-sky) 65%, var(--xb-blue)),
+    color-mix(in srgb, var(--xb-sky) 70%, var(--xbar-white))
+  );
+  border-radius: inherit;
+}
+.xb-record-meter p {
+  margin: 9px 0 0;
+  color: var(--xbar-white);
+  font-size: 13.5px;
+  line-height: 1.38;
+  letter-spacing: -0.013em;
+}
+.xb-record-filter {
+  display: flex;
+  padding: 4px;
+  margin: 18px 0;
+  border-radius: 14px;
+  background: var(--xb-soft);
+}
+.xb-documents .xb-record-filter button,
+.xb-documents .xb-record-row {
+  color: var(--xb-muted);
+  font: 700 14px/1.3 var(--cat-sans);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  min-width: 0;
+}
+.xb-documents .xb-record-filter button {
+  flex: 1;
+  border-radius: 11px;
+  min-height: 38px;
+  padding: 4px;
+  letter-spacing: -0.014em;
+}
+.xb-record-filter button[aria-pressed='true'] {
+  color: var(--xb-ink);
+  background: var(--xb-paper);
+  box-shadow: var(--xb-shadow);
+}
+.xb-documents .xb-inbox h2 {
+  font: 700 11.5px/1.4 var(--cat-sans);
+  letter-spacing: 0.106em;
+  color: var(--xb-muted);
+  text-transform: uppercase;
+  margin: 0;
+}
+.xb-documents .xb-record-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  border-radius: 0;
+  padding: 12px 0;
+  min-height: 77px;
+}
+.xb-record-row + .xb-record-row {
+  border-top: 1px solid var(--xb-line);
+}
+.xb-record-row:hover .xb-record-copy b,
+.xb-record-filter button:hover {
+  color: var(--xb-brand);
+}
+.xb-record-row .xb-record-icon,
+.xb-record-row .xb-record-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--xb-brand);
+  background: var(--xb-frost);
+  border-radius: 13px;
+  width: 40px;
+  height: 40px;
+}
+.xb-record-row .xb-record-action {
+  border-radius: 24px;
+  font-size: 13.5px;
+  height: 35px;
+  width: auto;
+  padding: 0 13px;
+  letter-spacing: -0.014em;
+}
+.xb-record-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.xb-record-copy b {
+  display: block;
+  font-size: 15.5px;
+  letter-spacing: -0.033em;
+  line-height: 1.16;
+  color: var(--xb-ink);
+}
+.xb-record-copy small,
+.xb-documents .xb-record-empty {
+  margin-top: 4px;
+  display: block;
+  font-size: 13px;
+  color: var(--xb-muted);
+  font-weight: 400;
+  line-height: 1.38;
+  letter-spacing: -0.013em;
+}
+.xb-documents .xb-record-row > svg {
+  flex: none;
+}
+.xb-documents .cd-review:not(:has(.cd-queue)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.xb-documents .cd-review .cd-detail {
+  border: 1px solid var(--xb-line);
+  border-radius: 18px;
+  box-shadow: var(--xb-shadow);
+}
+.xb-documents .cd-nav .cd-tabs button[aria-selected='true'] {
+  color: var(--xb-brand);
+}
+.xb-documents .cd-nav .cd-tabs button {
+  color: var(--xb-muted);
+}
+.xb-documents .cd-nav {
+  border-bottom-color: var(--xb-line);
+}
+.xb-documents .cd-detail .cd-facts dd,
+.xb-documents :is(.cd-queue, .cd-library, .cd-upload, .cd-empty, .cd-section) h2 {
+  font-family: var(--cat-sans);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+@container documents (max-width:310px) {
+  .xb-documents .xb-record-row {
+    gap: 8px;
+  }
+  .xb-record-row .xb-record-action {
+    padding: 0 10px;
+  }
+}
+@container documents (min-width:760px) {
+  .xb-documents .xb-inbox {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(0, 1.8fr);
+    align-items: start;
+    column-gap: 32px;
+  }
+  .xb-documents .xb-record-meter {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  .xb-documents .xb-inbox > :not(.xb-record-meter) {
+    grid-column: 2;
+  }
+  .xb-documents .xb-record-filter {
+    margin-top: 0;
+  }
+}
+/* Narrow overview routes lead directly to a specific file or to the full
+   library. Every explicit stage still renders the complete workflow. */
+.xb-documents .xb-library-shortcut {
+  display: none;
+}
+@container documents (max-width:740px) {
+  .xb-documents .xb-library-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 44px;
+    text-decoration: none;
+    color: var(--xb-brand);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .xb-documents[data-overview='true'] .cd-nav,
+  .xb-documents[data-overview='true'] .cd-review:not(:has([role='alert'])) {
+    display: none;
+  }
+}

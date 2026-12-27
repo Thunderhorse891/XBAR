@@ -141,3 +141,13 @@ restoration does not alter customer logos, sealed packets or their verification.
 Generate original exports with `python scripts/brand/original-build.py`; use
 `--verify` to compare decoded output pixels with the exact proportional resize
 and verify the maskable safe circle. Pillow is a tooling dependency only.
+
+## December 2026 workspace
+
+The owner-approved interactive film supplies the two 762 × 232 header images
+`xbar-day.jpg` and `xbar-night.jpg`. Both are embedded originals extracted
+unchanged from the supplied HTML. The signed-in mobile header switches between
+them. A CSS window onto the day emblem identifies empty photo slots without
+creating a horse image or media record. The opening animation and packet cover
+use the existing original B artwork. Inter Latin regular and bold are served
+locally from `inter/` with their SIL Open Font License.

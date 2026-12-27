@@ -1,11 +1,11 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Check, ChevronRight, FileText, Plus, Upload } from 'lucide-react';
+import { ArrowRight, ChevronRight, FileText, Plus, Upload } from 'lucide-react';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
 import { documentsForReview } from '@/features/documents/review';
 import { isHorsePhotoAsset } from '@/lib/animalPassport';
 import { primaryHorseMedia } from '@/lib/horseMedia';
-import { buildHorseDocumentActions, horseAgeLabel } from '@/lib/horseDocumentActions';
+import { buildHorseDocumentActions } from '@/lib/horseDocumentActions';
 import { buildRanchPriorities, type RanchPriority } from '@/lib/ranchPriorities';
 import { buildCareBoardRows, buildTransferGapRows } from '@/lib/dashboardOps';
 import { buildBankedHeadline, buildRanchFinancials } from '@/lib/profitIntelligence';
@@ -15,16 +15,21 @@ import { useDayKey } from '@/hooks/useDayKey';
 import { useUiStore } from '@/store/useUiStore';
 import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 
+import { recordsHealth } from '@/lib/recordsHealth';
+import { PacketActivity } from '@/components/PacketActivity';
+import { WorkspaceWave } from '@/components/WorkspaceWave';
+import '@/styles/ranchHome.css';
+
 function PriorityLink({ item }: { item: RanchPriority }) {
   return (
     <Link className="ranch-priority" data-urgency={item.urgency} to={item.href}>
-      <strong>
-        {item.horseName} · {item.title}
-      </strong>
-      <span>{item.detail}</span>
-      <b>
-        {item.actionLabel} <ArrowRight aria-hidden size={16} />
-      </b>
+      <span>
+        <strong>{item.title}</strong>
+        <small>
+          {item.horseName} · {item.detail}
+        </small>
+      </span>
+      <b>{item.actionLabel}</b>
     </Link>
   );
 }
@@ -42,6 +47,8 @@ export default function Dashboard() {
   const canCreate = useCurrentRoleCapability('createHorse');
   const canUpload = useCurrentRoleCapability('uploadDocuments');
   const canReview = useCurrentRoleCapability('reviewDocuments');
+  const canSell = useCurrentRoleCapability('manageSales');
+  const health = useMemo(() => recordsHealth(horses, documents, dayKey), [horses, documents, dayKey]);
   const ranchName = workspaceProfile.ranchName || workspaceProfile.businessName || 'Your ranch';
   const roster = useMemo(() => horses.filter((horse) => !horse.archive), [horses]);
   const isEmpty = !horses.length && !documents.length;
@@ -146,177 +153,208 @@ export default function Dashboard() {
     track(events.pageView, { surface: 'operations_console', empty: isEmpty, horses: horses.length });
   }, [isEmpty, horses.length]);
 
+  const actions =
+    canCreate || canUpload ? (
+      <div className="ranch-actions">
+        {canCreate && (
+          <button type="button" className="cat-btn cat-primary" onClick={() => open({ action: 'Add Horse' })}>
+            <Plus aria-hidden size={18} />
+            Add Horse
+          </button>
+        )}
+        {canUpload && (
+          <button
+            className={canCreate ? 'cat-btn' : 'cat-btn cat-primary'}
+            type="button"
+            onClick={() => navigate('/documents?upload=1')}
+          >
+            <Upload aria-hidden size={17} />
+            Upload Records
+          </button>
+        )}
+      </div>
+    ) : (
+      <p className="xb-note" role="status">
+        Ask a ranch admin for access to add horses or upload records.
+      </p>
+    );
+  const first = roster[0];
   return (
     <div className="cat-page ranch-home">
-      <header className="cat-header">
+      <header className="xb-hero">
         <div>
           <div className="cat-eyebrow ranch-date">
             {new Date(dayKey + 'T12:00:00').toLocaleDateString('en-US', {
               weekday: 'long',
               month: 'long',
               day: 'numeric',
-              year: 'numeric',
             })}
           </div>
           <h1 className="cat-title">{ranchName}</h1>
         </div>
-        <div className="ranch-actions">
-          {canCreate && (
-            <button type="button" className="cat-btn cat-primary" onClick={() => open({ action: 'Add Horse' })}>
-              <Plus aria-hidden size={18} />
-              Add Horse
-            </button>
-          )}
-          {canUpload && (
-            <button
-              className={canCreate ? 'cat-btn' : 'cat-btn cat-primary'}
-              type="button"
-              onClick={() => navigate('/documents?upload=1')}
-            >
-              <Upload aria-hidden size={17} />
-              Upload Records
-            </button>
-          )}
-        </div>
+        <Link
+          className="xb-score"
+          to="/documents"
+          aria-label={
+            'Records health, ' +
+            (health.total ? health.current + ' of ' + health.total + ' active documents current' : 'no records yet')
+          }
+        >
+          <span className="xb-ring">
+            <svg viewBox="0 0 72 72" aria-hidden>
+              <defs>
+                <linearGradient id="xb-meter" x1="0%" x2="80%" y1="25%" y2="100%">
+                  <stop stopColor="var(--xb-blue)" />
+                  <stop offset="1" stopColor="var(--xb-sky)" />
+                </linearGradient>
+              </defs>
+              <circle cx="36" cy="36" r="32" stroke="var(--xb-frost)" />
+              {health.percent !== null && health.percent > 0 && (
+                <circle
+                  cx="36"
+                  cy="36"
+                  r="32"
+                  stroke="url(#xb-meter)"
+                  pathLength="100"
+                  strokeDasharray="100"
+                  strokeDashoffset={100 - health.percent}
+                  strokeLinecap="round"
+                />
+              )}
+            </svg>
+            <strong>
+              {health.percent ?? '—'}
+              {health.percent !== null && <small>%</small>}
+            </strong>
+          </span>
+          Records health
+        </Link>
       </header>
-      {!canCreate && !canUpload && (
-        <p role="status">Your role can’t add horses or upload records. Ask a ranch admin for access.</p>
-      )}
       {isEmpty ? (
-        <section className="ranch-welcome">
-          <img src={import.meta.env.BASE_URL + 'brand/horse-study.webp'} alt="" width={900} height={600} />
-          <div>
+        <>
+          {actions}
+          <section className="ranch-welcome">
+            <div className="xb-facade">
+              <WorkspaceWave />
+              <img
+                src={import.meta.env.BASE_URL + 'brand/xbar-original-lockup-480.png'}
+                alt="XBAR"
+                width="480"
+                height="270"
+              />
+            </div>
             <h2>{canCreate ? 'Start your horse register' : 'Your horse register'}</h2>
             <p>No records uploaded yet.</p>
-            {canCreate && (
-              <p className="ranch-step">Add a horse by name{canUpload ? ' or upload its registration papers' : ''}.</p>
-            )}
-          </div>
-        </section>
+            {canCreate && <p>Add a horse by name{canUpload ? ' or upload its registration papers' : ''}.</p>}
+          </section>
+        </>
       ) : (
         <div className="ranch-desk">
-          <section className="ranch-inbox" aria-labelledby="review-title">
-            {priorities.length > 0 && (
-              <section className="ranch-focus" aria-label="Ranch priorities">
-                <h2 className="cat-eyebrow">For your attention</h2>
-                <PriorityLink item={priorities[0]} />
-                {priorities.length > 1 && (
-                  <details>
-                    <summary>Other priorities ({priorities.length - 1})</summary>
-                    {priorities.slice(1).map((item) => (
-                      <PriorityLink key={item.id} item={item} />
-                    ))}
-                  </details>
-                )}
-              </section>
-            )}
-            <div className="ranch-heading">
-              <h2 id="review-title">
-                Needs review <span>{queue.length}</span>
-              </h2>
-              {queue.length > 0 && (
-                <Link to="/documents?stage=Review">
-                  Review files <ChevronRight size={16} />
-                </Link>
+          {priorities.length > 0 && (
+            <section className="ranch-focus" aria-label="Ranch priorities">
+              <PriorityLink item={priorities[0]} />
+              {priorities.length > 1 && (
+                <details>
+                  <summary>Other priorities ({priorities.length - 1})</summary>
+                  {priorities.slice(1).map((item) => (
+                    <PriorityLink key={item.id} item={item} />
+                  ))}
+                </details>
               )}
-            </div>
-            {queue.length ? (
-              <>
-                {!canReview && <p>Ask a reviewer to approve these records.</p>}
-                {queue.slice(0, 3).map((doc) => {
-                  const horse = horses.find((h) => h.id === doc.horseId);
-                  return (
-                    <Link
-                      key={doc.id}
-                      to={'/documents?stage=Review&document=' + encodeURIComponent(doc.id)}
-                      className="ranch-entry"
-                    >
-                      {horse ? (
-                        <HorseMediaPreview
-                          {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
-                          name={horse.name}
-                          imageClassName="review-portrait"
-                          fallbackClassName="review-portrait"
-                          emptyLabel=""
-                        />
-                      ) : (
-                        <FileText size={21} aria-hidden />
-                      )}
-                      <span>
-                        <strong className="ranch-subject">{horse?.name || 'Choose a horse'}</strong>
-                        <small className="ranch-file">
-                          {doc.title || doc.fileName || doc.type}
-                          {doc.identityReviewRequired ? ' · Check identity' : ''}
-                        </small>
-                      </span>
-                      <ChevronRight aria-hidden size={19} />
-                    </Link>
-                  );
-                })}
-              </>
-            ) : (
-              <div className="ranch-clear">
-                <Check size={19} aria-hidden /> No records waiting for review.
+            </section>
+          )}
+          {queue.length > 0 && (
+            <section className="ranch-inbox" aria-labelledby="review-title">
+              <div className="ranch-heading">
+                <h2 id="review-title">
+                  Needs review <span>{queue.length}</span>
+                </h2>
+                <Link to="/documents?stage=Review">Review files</Link>
               </div>
-            )}
-          </section>
+
+              {!canReview && <p>Ask a reviewer to approve these records.</p>}
+              {queue.slice(0, 3).map((doc) => {
+                const horse = horses.find((h) => h.id === doc.horseId);
+                return (
+                  <Link
+                    key={doc.id}
+                    to={'/documents?stage=Review&document=' + encodeURIComponent(doc.id)}
+                    className="ranch-entry"
+                  >
+                    {horse ? (
+                      <HorseMediaPreview
+                        {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
+                        name={horse.name}
+                        imageClassName="review-portrait"
+                        fallbackClassName="review-portrait"
+                        emptyLabel=""
+                      />
+                    ) : (
+                      <FileText size={21} aria-hidden />
+                    )}
+                    <span>
+                      <strong className="ranch-subject">{horse?.name || 'Choose a horse'}</strong>
+                      <small className="ranch-file">
+                        {doc.title || doc.fileName || doc.type}
+                        {doc.identityReviewRequired ? ' · Check identity' : ''}
+                      </small>
+                    </span>
+                    <ChevronRight aria-hidden size={19} />
+                  </Link>
+                );
+              })}
+            </section>
+          )}
+          {canSell && first && <PacketActivity roster={roster} />}
+          {first && (
+            <Link className="xb-facade xb-packet" to={'/sale-packets?horse=' + encodeURIComponent(first.id)}>
+              <WorkspaceWave />
+              <span>
+                Buyer packet
+                <span className="xb-build">
+                  {canSell ? 'Build packet' : 'View packets'} <ArrowRight size={16} aria-hidden />
+                </span>
+              </span>
+              <span className="xb-sheets" aria-hidden>
+                <span>
+                  <img
+                    src={import.meta.env.BASE_URL + 'brand/xbar-original-lockup-480.png'}
+                    alt=""
+                    width="480"
+                    height="270"
+                  />
+                  <b>{first.name}</b>
+                  <i />
+                  <i />
+                </span>
+              </span>
+            </Link>
+          )}
           <section className="ranch-register" aria-labelledby="register-title">
             <div className="ranch-heading">
-              <h2 id="register-title">
-                Horses <span>{roster.length}</span>
-              </h2>
-              <Link to="/horses">
-                View roster <ArrowUpRight size={16} />
-              </Link>
+              <h2 id="register-title">Horses</h2>
+              <Link to="/horses">View roster</Link>
             </div>
-            {roster.length ? (
+            {first ? (
               <div className="ranch-plates">
-                {roster.slice(0, 3).map((horse) => {
-                  const media = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
-                  const nextUpload = canUpload && nextUploads.get(horse.id);
-                  return (
-                    <article key={horse.id} className="ranch-plate">
-                      <HorseMediaPreview
-                        {...media}
-                        name={horse.name}
-                        imageClassName="ranch-photo"
-                        fallbackClassName="ranch-photo"
-                        emptyLabel="No photo"
-                      />
-                      <Link
-                        className="ranch-caption"
-                        to={'/horses/' + encodeURIComponent(horse.id)}
-                        aria-label={'Open ' + horse.name}
-                      >
-                        <strong>{horse.name}</strong>
-                        <small>
-                          {[horse.sex, horse.age > 0 ? horseAgeLabel(horse) : horse.breed].filter(Boolean).join(' · ')}
-                        </small>
-                      </Link>
-                      {nextUpload && (
-                        <Link
-                          className="ranch-next"
-                          to={nextUpload.uploadPath}
-                          aria-label={nextUpload.action + ' for ' + horse.name}
-                        >
-                          <Plus size={16} aria-hidden />
-                          {nextUpload.action}
-                        </Link>
-                      )}
-                    </article>
-                  );
-                })}
+                {roster.slice(0, 3).map((horse) => (
+                  <Link key={horse.id} to={'/horses/' + encodeURIComponent(horse.id)} aria-label={'Open ' + horse.name}>
+                    <HorseMediaPreview
+                      {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
+                      name={horse.name}
+                      imageClassName="ranch-photo"
+                      fallbackClassName="ranch-photo"
+                      emptyLabel=""
+                    />
+                    <strong>{horse.name}</strong>
+                  </Link>
+                ))}
               </div>
             ) : (
-              <p className="ranch-clear">
-                {horses.length
-                  ? 'All horses are archived.'
-                  : canCreate
-                    ? 'Start with a horse’s name. You can add photos and papers later.'
-                    : 'No horses on the roster.'}
-              </p>
+              <p className="xb-note">{horses.length ? 'All horses are archived.' : 'No horses on the roster.'}</p>
             )}
           </section>
+          {actions}
           {roster.length > 0 && (
             <section className="ranch-tasks" aria-labelledby="task-title">
               <div className="ranch-heading">
@@ -333,6 +371,28 @@ export default function Dashboard() {
                   <ChevronRight aria-hidden size={17} />
                 </button>
               ))}
+            </section>
+          )}
+
+          {canUpload && nextUploads.size > 0 && (
+            <section className="ranch-uploads">
+              <div className="ranch-heading">
+                <h2>Next uploads</h2>
+                <Link to="/horses?documents=missing">View all</Link>
+              </div>
+              {roster
+                .filter((horse) => nextUploads.has(horse.id))
+                .slice(0, 3)
+                .map((horse) => {
+                  const item = nextUploads.get(horse.id)!;
+                  return (
+                    <Link key={horse.id} to={item.uploadPath}>
+                      <strong>{horse.name}</strong>
+                      <span>{item.action}</span>
+                      <ChevronRight size={16} aria-hidden />
+                    </Link>
+                  );
+                })}
             </section>
           )}
         </div>

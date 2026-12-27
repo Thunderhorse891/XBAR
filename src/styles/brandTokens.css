@@ -59,3 +59,34 @@
   --accent-ink-hover: #31465c;
   --accent-ink-press: #171b20;
 }
+
+/* App roles from the approved light and navy workspace design. */
+:root {
+  --xb-ink: #0c1b30;
+  --xb-muted: #526780;
+  --xb-line: #e2ebf5;
+  --xb-soft: #f1f6fc;
+  --xb-paper: var(--xbar-white);
+  --xb-brand: #005fcf;
+  --xb-blue: #0067e4;
+  --xb-sky: #45d0ff;
+  --xb-frost: #e5f2ff;
+  --xb-mist: linear-gradient(123deg, #eef8ff, #dcedff);
+  --xb-midnight: #0b1626;
+  --xb-navy: #102844;
+  --xb-cobalt: #063f97;
+  --xb-shadow: 0 4px 16px rgb(0 30 80 / 7%);
+  --xb-glow: 0 4px 14px rgb(3 102 226 / 17%);
+}
+.xb-night,
+body:has(.xs-shell.xb-night) .catalog:not(.xs-shell) {
+  --xb-paper: var(--xb-midnight);
+  --xb-ink: #f5f9ff;
+  --xb-muted: #afc3dd;
+  --xb-line: #2a405a;
+  --xb-soft: #16273c;
+  --xb-brand: #74d1ff;
+  --xb-frost: #153654;
+  --xb-mist: linear-gradient(123deg, #112f50, #153c62);
+  --xb-shadow: none;
+}

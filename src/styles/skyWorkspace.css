@@ -1,0 +1,268 @@
+@font-face {
+  font-family: 'Inter XBAR';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/brand/inter/400Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter XBAR';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/brand/inter/700Bold.woff2') format('woff2');
+}
+
+/* The catalog includes portalled dialogs. Keep the standard utility pages
+   on their existing light surfaces while the four workspace tabs switch. */
+.catalog {
+  --cat-sans: 'Inter XBAR', -apple-system, BlinkMacSystemFont, sans-serif;
+  --cat-serif: var(--cat-sans);
+  --cat-ink: var(--xb-ink);
+  --cat-muted: var(--xb-muted);
+  --cat-paper: var(--xb-paper);
+  --cat-surface: var(--xb-paper);
+  --cat-rule: var(--xb-line);
+  --cat-action: var(--xb-brand);
+  --cat-action-hover: color-mix(in srgb, var(--xb-brand) 80%, var(--xb-ink));
+  --cat-control: color-mix(in srgb, var(--xb-muted) 75%, var(--xb-paper));
+  --cat-radius: 14px;
+  --cat-elevation: var(--xb-shadow);
+}
+.catalog .cat-title {
+  font: 700 clamp(28px, 8.4vw, 42px)/1.12 var(--cat-sans);
+  letter-spacing: -0.05em;
+}
+.catalog .cat-btn.cat-primary,
+.catalog.xs-drawer .xs-btn--primary {
+  color: var(--xbar-white);
+  background: var(--xb-blue);
+  border-color: var(--xb-blue);
+}
+.catalog .cat-btn.cat-primary:hover,
+.catalog.xs-drawer .xs-btn--primary:hover {
+  background: var(--xb-cobalt);
+}
+.catalog.xb-night .cat-work,
+body:has(.xb-night) .catalog:is(.packet-modal, .xs-drawer) {
+  color-scheme: dark;
+}
+.catalog.xb-night .xs-main > .xs-page:not(.cat-work) {
+  background: var(--xbar-white);
+  color: var(--xbar-graphite);
+}
+.catalog .xs-topbar .xs-avatar {
+  background: linear-gradient(145deg, var(--xbar-steel), var(--xb-navy) 72%);
+  color: var(--xbar-white);
+  box-shadow: var(--xb-shadow);
+}
+.catalog .xs-menu__item:hover,
+.catalog .xs-menu__item:focus {
+  background: var(--xb-soft);
+}
+.catalog .xs-menu__pop {
+  max-width: calc(100vw - 28px);
+}
+.catalog .xs-sidebar .xs-ranchcard__name {
+  font-weight: 700;
+}
+.xb-facade {
+  background: linear-gradient(125deg, var(--xb-midnight), var(--xb-navy) 28%, var(--xb-cobalt) 75%, var(--xb-blue));
+  color: var(--xbar-white);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 20px;
+}
+.xb-wave {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  z-index: -1;
+  fill: none;
+  stroke: var(--xbar-ice);
+  stroke-width: 0.65;
+  opacity: 0.2;
+  pointer-events: none;
+}
+@media (max-width: 1023px) {
+  .xs-shell.catalog {
+    --cat-gutter: clamp(16px, 5.3vw, 34px);
+  }
+  .catalog .xs-main > .xs-topbar {
+    gap: 0;
+    padding: calc(env(safe-area-inset-top) + 4px) max(14px, env(safe-area-inset-right)) 4px
+      max(6px, env(safe-area-inset-left));
+    border: 0;
+    background: var(--xb-paper);
+    min-height: 64px;
+  }
+  .catalog .xs-topbar .xs-topbar__left {
+    flex: 1;
+    min-width: 0;
+  }
+  .catalog .xs-topbar .xs-topbar__right {
+    flex: none;
+    margin-left: 0;
+  }
+  .catalog .xs-topbar .xs-mobile-brand {
+    width: min(44vw, 188px);
+    min-width: 0;
+    flex-shrink: 1;
+    position: static;
+    transform: none;
+  }
+  .catalog .xs-mobile-brand img {
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+    mix-blend-mode: multiply;
+  }
+  .catalog.xb-night .xs-mobile-brand img {
+    mix-blend-mode: screen;
+    mask-image: radial-gradient(ellipse 69% 75% at 46% 50%, black 52%, transparent 85%);
+  }
+  .catalog .xs-main .xs-topbar :is(.xs-search, .xs-mobile-menu, .cat-create, .xs-search__icon) {
+    background: none;
+    border: none;
+    color: var(--xb-ink);
+  }
+  .catalog .xs-main .xs-topbar .cat-create {
+    color: var(--xb-brand);
+  }
+  .catalog .xs-main .xs-topbar .xs-search {
+    flex: none;
+    justify-content: center;
+  }
+  .catalog .xs-main .xs-topbar .xs-avatar {
+    color: var(--xbar-white);
+    border-color: var(--xb-line);
+  }
+  .catalog .xs-main > .xs-page.cat-work {
+    padding-top: 12px;
+    padding-bottom: 20px;
+    scrollbar-width: none;
+  }
+  .catalog .xs-main > .xs-mobilebar {
+    grid-template-columns: 1fr 1fr 1.1fr 1.17fr;
+    width: auto;
+    inset-inline: auto;
+    margin: 8px max(4vw, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+      max(4vw, env(safe-area-inset-left));
+    border: 1px solid var(--xb-line);
+    border-radius: 38px;
+    background: var(--xb-paper);
+    padding: 5px;
+    box-shadow: 0 4px 22px rgb(12 49 81 / 11%);
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .catalog .xs-main:has(> .cat-work) .xs-mobilebar {
+    bottom: 0;
+  }
+  .catalog .xs-main .xs-mobilebar__btn {
+    border-radius: 36px;
+    font-size: clamp(10px, 2.83vw, 13px);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    min-height: 52px;
+    padding: 4px 0;
+    gap: 3px;
+    box-shadow: none;
+  }
+  .catalog .xs-main .xs-mobilebar__btn--active {
+    color: var(--xb-brand);
+    background: var(--xb-frost);
+  }
+}
+.xb-intro {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  border: none;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: radial-gradient(ellipse at 50% 53%, var(--xb-navy), var(--xb-midnight) 68%, var(--xbar-black));
+  color: var(--xbar-white);
+}
+.xb-intro button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  height: 100%;
+  text-align: center;
+  overflow: hidden;
+}
+.xb-intro strong {
+  font-size: clamp(29px, 8vw, 44px);
+  line-height: 1.08;
+  letter-spacing: -0.055em;
+}
+.xb-intro strong span {
+  color: var(--xb-sky);
+}
+.xb-intro small {
+  color: var(--xbar-ice);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  font-weight: 700;
+  text-transform: uppercase;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+}
+.xb-skip-intro {
+  position: absolute;
+  right: 24px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  font-size: 14px;
+}
+.xb-metal {
+  position: relative;
+  flex: none;
+  width: min(114vw, 480px, 70dvh);
+  mask-image: radial-gradient(ellipse 54% 50%, black 69%, transparent 99%);
+}
+.xb-metal img {
+  width: 100%;
+  height: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xb-metal {
+    animation: xb-settle 2.3s var(--ease-cinematic);
+  }
+  .xb-metal::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url('/brand/xbar-original-lockup-480.png') center/contain no-repeat;
+    filter: brightness(2.25) saturate(1.5);
+    mask-image: linear-gradient(110deg, transparent 38%, black 50%, transparent 62%);
+    mask-size: 350% 100%;
+    animation: xb-shine 2.1s ease-in-out both;
+  }
+  .xb-intro strong,
+  .xb-intro small {
+    animation: xbar-brand-in var(--motion-cinematic) var(--ease-cinematic) 0.3s backwards;
+  }
+}
+@keyframes xb-settle {
+  from {
+    transform: scale(0.91);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes xb-shine {
+  from {
+    mask-position: 100% center;
+  }
+  to {
+    mask-position: 0 center;
+  }
+}

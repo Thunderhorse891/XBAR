@@ -1,3 +1,6 @@
+import { Archive, ArrowDownAZ, CalendarDays, Check, Grid2X2, List, Plus, Search, Upload, Users } from 'lucide-react';
+import { useDayKey } from '@/hooks/useDayKey';
+import { recordHealthRows, summarizeRecords } from '@/lib/recordsHealth';
 import { HORSE_SEGMENTS } from '@/lib/recordOptions';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -21,6 +24,7 @@ import { buildHorseDocumentActions, horseAgeLabel } from '@/lib/horseDocumentAct
 import { useHorseArchiveActions } from '@/hooks/useHorseArchiveActions';
 import './horsesCommand.css';
 import './horseActionFlows.css';
+import './emblemRoster.css';
 
 function createHorseFormDefaults(params: {
   defaultOwnerName: string;
@@ -55,6 +59,8 @@ const statusTone: Record<HorseStatus, 'blue' | 'slate' | 'amber' | 'rose' | 'eme
   Retired: 'slate',
 };
 
+const rosterDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const rosterGroups = ['All', 'Mare', 'Gelding', 'Attention'];
 const segments: SegmentFilter[] = ['All', ...HORSE_SEGMENTS];
 const horseSegments = HORSE_SEGMENTS;
 const horseStatuses: HorseStatus[] = [
@@ -143,6 +149,18 @@ export default function Horses() {
       ]),
     );
   }, [horses, documents, ownershipRecords]);
+  const dayKey = useDayKey();
+  const { health, issues } = useMemo(() => {
+    const rows = recordHealthRows(horses, documents, dayKey);
+    const issues = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const id = row.document.horseId;
+      if (id && !row.current && !issues.has(id)) issues.set(id, row);
+    }
+    return { health: summarizeRecords(rows), issues };
+  }, [horses, documents, dayKey]);
+  const group = rosterGroups.find((value) => value === searchParams.get('group')) ?? 'All';
+  const sort = searchParams.get('sort') ?? '';
   const visibleHorses = horses.filter((horse) => Boolean(horse.archive) === showingArchived);
   const matches = visibleHorses.filter((horse) => {
     const matchesSearch =
@@ -164,9 +182,23 @@ export default function Horses() {
     return matchesSearch && matchesSegment;
   });
 
-  const withGaps = matches.filter((horse) => documentActionsById.get(horse.id)?.length);
+  const needsAttention = (horse: (typeof matches)[number]) =>
+    issues.has(horse.id) || Boolean(documentActionsById.get(horse.id)?.length);
+  const attentionCount = matches.filter(needsAttention).length;
+  const grouped = matches.filter((horse) =>
+    group === 'Attention'
+      ? needsAttention(horse)
+      : group === 'Mare' || group === 'Gelding'
+        ? horse.sex === group
+        : true,
+  );
+  const withGaps = grouped.filter((horse) => documentActionsById.get(horse.id)?.length);
   const gapCount = withGaps.length;
-  const filtered = documentsOnly ? withGaps : matches;
+  const filtered = documentsOnly ? withGaps : grouped;
+  if (sort === 'asc' || sort === 'desc') {
+    const direction = sort === 'asc' ? 1 : -1;
+    filtered.sort((a, b) => direction * a.name.localeCompare(b.name));
+  }
 
   const handleSavedHorseToggle = async (horseId: string) => {
     setTogglingListingId(horseId);
@@ -236,7 +268,9 @@ export default function Horses() {
       ],
       actions: [
         { label: 'Open horse record', path: `/horses/${horse.id}` },
-        ...actions.map((action) => ({ label: action.action, path: action.path })),
+        ...actions
+          .filter((action) => action.intent !== 'upload' || canUpload)
+          .map((action) => ({ label: action.action, path: action.path })),
       ],
     });
   };
@@ -337,26 +371,44 @@ export default function Horses() {
   };
 
   return (
-    <div className="hc-workspace">
+    <div className="hc-workspace xb-roster">
       <section className="hc-roster-head">
         <div className="hc-roster-head__body">
           <div>
-            <span className="xs-eyebrow">Ranch register</span>
             <h1 className="xs-title">Horses</h1>
+            <p className="xb-roster-count" role="status">
+              {filtered.length === visibleHorses.length
+                ? visibleHorses.length
+                : `${filtered.length} of ${visibleHorses.length}`}{' '}
+              {showingArchived ? 'archived ' : ''}
+              {visibleHorses.length === 1 ? 'horse' : 'horses'}
+              {!showingArchived &&
+                health.total > 0 &&
+                ` · ${health.current} of ${health.total} record${health.total === 1 ? '' : 's'} current`}
+            </p>
           </div>
           <div className="inline-actions hc-roster-head__actions">
             {canUpload && (
-              <Link to="/documents?upload=1" className="button button--ghost button--compact">
-                Upload Records
+              <Link
+                to="/documents?upload=1"
+                className="xb-roster-upload"
+                aria-label="Upload Records"
+                title="Upload Records"
+              >
+                <Upload size={18} aria-hidden="true" />
+                <span>Upload Records</span>
               </Link>
             )}
             {canCreateHorse && (
               <button
-                className="button button--primary button--compact"
+                className="xb-roster-add"
                 type="button"
                 onClick={() => setNewHorseParam(true)}
+                aria-label="Add Horse"
+                title="Add Horse"
               >
-                Add Horse
+                <Plus size={19} aria-hidden="true" />
+                <span>Add Horse</span>
               </button>
             )}
           </div>
@@ -666,43 +718,29 @@ export default function Horses() {
 
       {horses.length > 0 ? (
         <>
-          <div className="inline-actions hc-visibility" role="group" aria-label="Horse roster visibility">
-            {[false, true].map((archived) => (
-              <button
-                key={String(archived)}
-                type="button"
-                className={`button button--${showingArchived === archived ? 'primary' : 'ghost'} button--compact`}
-                aria-pressed={showingArchived === archived}
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  if (archived) next.set('archived', '1');
-                  else next.delete('archived');
-                  setSearchParams(next);
-                }}
-              >
-                {archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`}
-              </button>
-            ))}
-          </div>
-          {showingArchived && (
-            <p className="panel__hint">
-              Archived horses keep their records and count toward your plan. Open a horse to restore it.
-            </p>
-          )}
-          <section className="portfolio-toolbar">
-            <div className="portfolio-toolbar__controls">
-              <div role="group" aria-label="Roster layout" className="hc-layout">
-                {(['Cards', 'Table'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={mode === viewMode}
-                    onClick={() => setFilter('view', mode === 'Cards' ? '' : mode)}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
+          <section className="xb-roster-tools" aria-label="Find horses">
+            <label className="xb-roster-search">
+              <Search size={19} aria-hidden="true" />
+              <input
+                value={search}
+                onChange={(event) => setFilter('search', event.target.value)}
+                placeholder="Search horses"
+                aria-label="Search horse records"
+              />
+            </label>
+            <div className="xb-roster-chips" role="group" aria-label="Horse filters">
+              {rosterGroups.map((value) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={group === value}
+                  onClick={() => setFilter('group', value === 'All' ? '' : value)}
+                >
+                  {value === 'All' ? value : value === 'Attention' ? `Attention (${attentionCount})` : `${value}s`}
+                </button>
+              ))}
+            </div>
+            <div className="portfolio-toolbar__controls xb-roster-views">
               <select
                 aria-label="Filter by program"
                 value={segmentFilter}
@@ -714,29 +752,66 @@ export default function Horses() {
                   </option>
                 ))}
               </select>
+              <div role="group" aria-label="Horse roster visibility">
+                {[false, true].map((archived) => {
+                  const label = archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-label={label}
+                      title={label}
+                      aria-pressed={showingArchived === archived}
+                      onClick={() => {
+                        const next = new URLSearchParams(searchParams);
+                        if (archived) next.set('archived', '1');
+                        else next.delete('archived');
+                        setSearchParams(next);
+                      }}
+                    >
+                      {archived ? <Archive size={17} aria-hidden="true" /> : <Users size={17} aria-hidden="true" />}
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="group" aria-label="Roster layout">
+                {(['Cards', 'Table'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={mode === viewMode}
+                    aria-label={mode}
+                    title={mode}
+                    onClick={() => setFilter('view', mode === 'Cards' ? '' : mode)}
+                  >
+                    {mode === 'Cards' ? (
+                      <Grid2X2 size={17} aria-hidden="true" />
+                    ) : (
+                      <List size={17} aria-hidden="true" />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <label className="xb-roster-sort" title="Sort horses" data-sorted={Boolean(sort)}>
+                <ArrowDownAZ size={18} aria-hidden="true" />
+                <select
+                  aria-label="Sort horses"
+                  value={sort}
+                  onChange={(event) => setFilter('sort', event.target.value)}
+                >
+                  <option value="">Roster order</option>
+                  <option value="asc">Name A–Z</option>
+                  <option value="desc">Name Z–A</option>
+                </select>
+              </label>
             </div>
-            <input
-              value={search}
-              onChange={(event) => setFilter('search', event.target.value)}
-              className="field-input field-input--wide"
-              placeholder="Name, owner, registration or barn"
-              aria-label="Search horse records"
-            />
           </section>
-
-          <div className="hc-filter-summary">
-            <span role="status">
-              {filtered.length} of {visibleHorses.length} horses
-            </span>
-            <button
-              type="button"
-              className="button button--ghost button--compact"
-              aria-pressed={documentsOnly}
-              onClick={() => setFilter('documents', documentsOnly ? '' : 'missing')}
-            >
-              Document gaps ({gapCount})
-            </button>
-          </div>
+          {showingArchived && (
+            <p className="panel__hint">
+              Archived horses keep their records and count toward your plan. Open a horse to restore it.
+            </p>
+          )}
           {documentsOnly ? (
             <section className="hc-document-gaps" aria-labelledby="document-gaps-title">
               <h2 id="document-gaps-title">Sale document gaps</h2>
@@ -754,13 +829,17 @@ export default function Horses() {
                           <strong>{action.label}</strong>
                           <small>{action.detail}</small>
                         </span>
-                        <Link
-                          className="button button--ghost button--compact"
-                          to={action.path}
-                          aria-label={`${action.action} for ${horse.name}`}
-                        >
-                          {action.action}
-                        </Link>
+                        {action.intent === 'upload' && !canUpload ? (
+                          <span>Upload permission needed</span>
+                        ) : (
+                          <Link
+                            className="button button--ghost button--compact"
+                            to={action.path}
+                            aria-label={`${action.action} for ${horse.name}`}
+                          >
+                            {action.action}
+                          </Link>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -783,6 +862,18 @@ export default function Horses() {
                   const openProofSlots = documentActionsById.get(horse.id)?.length ?? 0;
                   const nextAction = documentActionsById.get(horse.id)?.[0];
                   const primaryMedia = primaryHorseMedia(horse);
+                  const issue = issues.get(horse.id);
+                  const requirement = nextAction?.label === 'Registration papers' ? 'Registration' : nextAction?.label;
+                  let nextLabel = 'No document gaps';
+                  if (issue) {
+                    const expires = issue.expiresOn && rosterDate.format(new Date(issue.expiresOn + 'T12:00:00'));
+                    nextLabel =
+                      expires && issue.reason === 'Due soon'
+                        ? `${issue.document.type} due ${expires}`
+                        : `${issue.document.type} · ${issue.reason}`;
+                  } else if (nextAction) {
+                    nextLabel = `${requirement} ${nextAction.status === 'missing' ? 'missing' : 'to review'}`;
+                  }
                   return (
                     <div
                       key={horse.id}
@@ -808,6 +899,7 @@ export default function Horses() {
                           name={horse.name}
                           imageClassName="horse-card__image"
                           fallbackClassName="horse-card__image-fallback"
+                          emptyLabel={primaryMedia.src || primaryMedia.storagePath ? 'Photo unavailable' : 'No photo'}
                         />
                         <div className="horse-card__media-top">
                           <ActionMenuButton
@@ -834,6 +926,37 @@ export default function Horses() {
                           </div>
                           <div className="horse-card__subtitle">
                             {horse.sex} · {horseAgeLabel(horse)} · {horse.location.barn}
+                          </div>
+                          <span className="xb-roster-summary">
+                            {/^\d{4}-/.test(horse.foaledOn) ? horse.foaledOn.slice(0, 4) + ' · ' : ''}
+                            {horse.sex}
+                            {!horse.foaledOn &&
+                              (horse.age > 0
+                                ? ` · ${horseAgeLabel(horse)}`
+                                : horse.location.barn
+                                  ? ` · ${horse.location.barn}`
+                                  : '')}
+                          </span>
+                          <div className="xb-roster-status" data-clear={!needsAttention(horse)}>
+                            {needsAttention(horse) ? (
+                              <CalendarDays size={14} aria-hidden="true" />
+                            ) : (
+                              <Check size={14} aria-hidden="true" />
+                            )}
+                            {issue ? (
+                              <Link
+                                to={`/documents?document=${encodeURIComponent(issue.document.id)}`}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                {nextLabel}
+                              </Link>
+                            ) : nextAction && (nextAction.intent !== 'upload' || canUpload) ? (
+                              <Link to={nextAction.path} onClick={(event) => event.stopPropagation()}>
+                                {nextLabel}
+                              </Link>
+                            ) : (
+                              nextLabel
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1044,6 +1167,16 @@ export default function Horses() {
               }
             />
           )}
+          <div className="xb-roster-gaps">
+            <h2>Ranch records</h2>
+            <button
+              type="button"
+              aria-pressed={documentsOnly}
+              onClick={() => setFilter('documents', documentsOnly ? '' : 'missing')}
+            >
+              Document gaps ({gapCount})
+            </button>
+          </div>
         </>
       ) : null}
 

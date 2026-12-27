@@ -6,6 +6,10 @@ import { primaryHorseMedia } from '@/lib/horseMedia';
 import { hasRoleCapability } from '@/lib/permissions';
 import { documentsForReview, documentShareStatus } from '@/features/documents/review';
 import '@/styles/catalogPacket.css';
+import '@/styles/emblemPacket.css';
+import { PacketSelection, PacketHorseDetails } from '@/components/PacketSelection';
+import { useCloudStore } from '@/store/useCloudStore';
+import { vaultOwnerId } from '@/lib/vaultOwner';
 import { SalePacketWizard } from '@/components/SalePacketWizard';
 import { useXbarStore } from '@/store/useXbarStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -38,6 +42,8 @@ export default function SalePacketStudio() {
   const role = useXbarStore((state) => state.currentRole);
   const canBuild = hasRoleCapability(role, 'manageSales');
   const [selected, setSelected] = useState(requestedHorseId);
+  const draftScope = useCloudStore((s) => `${s.session?.user?.id ?? 'local'}:${vaultOwnerId()}`);
+  const [handoff, setHandoff] = useState<{ scope: string; horseId: string; ids: string[] } | null>(null);
   const [query, setQuery] = useState('');
   const [openingPacketId, setOpeningPacketId] = useState('');
   const pushToast = useUiStore((state) => state.pushToast);
@@ -103,7 +109,8 @@ export default function SalePacketStudio() {
     setSelected(id);
     if (requestedHorseId) setParams({}, { replace: true });
   };
-  const openWizard = (id: string) => {
+  const openWizard = (id: string, ids: string[]) => {
+    setHandoff({ scope: draftScope, horseId: id, ids });
     setSelected(id);
     setParams({ horse: id });
   };
@@ -112,8 +119,8 @@ export default function SalePacketStudio() {
     <div className="cat-page packet-studio">
       <header className="cat-header">
         <div>
-          <div className="cat-eyebrow">Private sales</div>
           <h1 className="cat-title">Buyer Packet</h1>
+          <p>Choose the records a buyer can see.</p>
         </div>
       </header>
       {!horses.length ? (
@@ -156,33 +163,19 @@ export default function SalePacketStudio() {
                 </button>
               </div>
             ) : (
-              <>
-                <select
-                  aria-label="Selected horse"
-                  className="packet-selector"
-                  value={horse?.id}
-                  onChange={(e) => choose(e.target.value)}
-                >
-                  {matching.map(({ horse }) => (
-                    <option key={horse.id} value={horse.id}>
-                      {horse.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="packet-rows">
-                  {matching.map((item) => (
-                    <button key={item.horse.id} aria-pressed={item === active} onClick={() => choose(item.horse.id)}>
-                      <span>
-                        <strong>{item.horse.name}</strong>
-                        <small>
-                          {item.readyDocs.length} {item.readyDocs.length === 1 ? 'record' : 'records'} ready to share
-                        </small>
-                      </span>
-                      <ChevronRight size={17} />
-                    </button>
-                  ))}
-                </div>
-              </>
+              <div className="packet-rows">
+                {matching.map((item) => (
+                  <button key={item.horse.id} aria-pressed={item === active} onClick={() => choose(item.horse.id)}>
+                    <span>
+                      <strong>{item.horse.name}</strong>
+                      <small>
+                        {item.readyDocs.length} {item.readyDocs.length === 1 ? 'record' : 'records'} ready to share
+                      </small>
+                    </span>
+                    <ChevronRight size={17} />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
           {horse && active && photo && (
@@ -196,57 +189,76 @@ export default function SalePacketStudio() {
                   emptyLabel=""
                 />
                 <div>
-                  <div className="cat-eyebrow">
-                    {horse.foaledOn ? 'Foaled ' + horse.foaledOn.slice(0, 4) : 'Selected horse'}
-                  </div>
                   <h2>{horse.name}</h2>
-                  <p>{[horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}</p>
+                  <PacketHorseDetails horse={horse} />
                 </div>
+                <label className="packet-change">
+                  Change
+                  <select
+                    aria-label="Selected horse"
+                    className="packet-selector"
+                    value={horse.id}
+                    onChange={(e) => {
+                      setQuery('');
+                      choose(e.target.value);
+                    }}
+                  >
+                    {horses.map((horse) => (
+                      <option key={horse.id} value={horse.id}>
+                        {horse.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </header>
               <div className="packet-manifest">
                 {canBuild ? (
-                  <button className="cat-btn cat-primary packet-start" onClick={() => openWizard(horse.id)}>
-                    Build packet <ArrowRight size={18} />
-                  </button>
+                  <PacketSelection
+                    key={JSON.stringify([draftScope, horse.id])}
+                    horse={horse}
+                    records={active.readyDocs}
+                    scope={draftScope}
+                    onBuild={(ids) => openWizard(horse.id, ids)}
+                  />
                 ) : (
-                  <p>Ask a sales lead or administrator to prepare the packet.</p>
+                  <>
+                    <div className="packet-label">
+                      <h3>Ready to share</h3>
+                      <span>{active.readyDocs.length}</span>
+                    </div>
+                    {active.readyDocs.map((doc) => (
+                      <div key={doc.id} className="packet-doc">
+                        <FileText size={18} />
+                        <span>
+                          {doc.title}
+                          {doc.type.toLowerCase() !== doc.title.toLowerCase() && <small>{doc.type}</small>}
+                        </span>
+                      </div>
+                    ))}
+                    <p>Ask a sales lead or administrator to prepare the packet.</p>
+                  </>
                 )}
-
-                <div className="packet-label">
-                  <h3>
-                    Ready to share <span>({active.readyDocs.length})</span>
-                  </h3>
-                  <button
-                    className="packet-link"
-                    onClick={() =>
-                      navigate(
-                        '/documents?horse=' +
-                          encodeURIComponent(horse.id) +
-                          '&stage=' +
-                          (needsReview ? 'Review' : 'Upload'),
-                      )
-                    }
-                  >
-                    Manage records <ArrowRight size={16} />
-                  </button>
-                </div>
                 {needsReview > 0 && (
                   <p className="packet-pending">
                     {needsReview} {needsReview === 1 ? 'record needs' : 'records need'} review before sharing.
                   </p>
                 )}
-                {active.readyDocs.map((doc) => (
-                  <div key={doc.id} className="packet-doc">
-                    <FileText size={18} />
-                    <span>
-                      {doc.title}
-                      {doc.type.toLowerCase() !== doc.title.toLowerCase() && <small>{doc.type}</small>}
-                    </span>
-                  </div>
-                ))}
                 {!active.readyDocs.length && !needsReview && (
                   <p className="packet-pending">Upload records to include them in this packet.</p>
                 )}
+                <button
+                  className="packet-link"
+                  onClick={() =>
+                    navigate(
+                      '/documents?horse=' +
+                        encodeURIComponent(horse.id) +
+                        '&stage=' +
+                        (needsReview ? 'Review' : 'Upload'),
+                    )
+                  }
+                >
+                  Manage records <ArrowRight size={16} />
+                </button>
                 {active.state === 'Blocked' && repairs.length > 0 && (
                   <details className="packet-repairs" key={horse.id}>
                     <summary>
@@ -314,7 +326,13 @@ export default function SalePacketStudio() {
           key={requestedHorseId}
           open
           initialHorseId={requestedHorseId}
+          initialDocumentIds={
+            handoff?.scope === draftScope && handoff.horseId === requestedHorseId && handoff.ids.length
+              ? handoff.ids
+              : undefined
+          }
           onClose={() => {
+            setHandoff(null);
             setSelected(requestedHorseId);
             setParams({}, { replace: true });
           }}

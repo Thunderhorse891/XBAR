@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  BriefcaseBusiness,
+  House,
   Boxes,
   Calculator,
   CalendarClock,
@@ -41,7 +43,10 @@ import { useOwnerAccess } from '@/hooks/useOwnerAccess';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
 import { documentsForReview } from '@/features/documents/review';
+import { readBrowserStorage, writeBrowserStorage } from '@/lib/browserStorage';
+import { WorkspaceIntro } from '@/components/WorkspaceIntro';
 import '@/styles/catalog.css';
+import '@/styles/skyWorkspace.css';
 import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 
 type NavItem = {
@@ -101,16 +106,38 @@ const navGroups: NavGroup[] = [
 ];
 
 const mobileItems: { label: string; path: string; icon: LucideIcon | typeof HorsesIcon }[] = [
-  { label: 'Home', path: '/', icon: LayoutDashboard },
+  { label: 'Home', path: '/', icon: House },
   { label: 'Horses', path: '/horses', icon: HorsesIcon },
   { label: 'Documents', path: '/documents', icon: FolderOpen },
-  { label: 'Buyer Packet', path: '/sale-packets', icon: FileText },
+  { label: 'Buyer Packet', path: '/sale-packets', icon: BriefcaseBusiness },
 ];
+
+let introPlayed = false;
 
 export default function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [navigationOpen, setNavigationOpen] = useState(false);
+
+  const [night, setNight] = useState(() => readBrowserStorage('xbar-workspace-scheme') === 'night');
+  const [intro, setIntro] = useState(
+    () =>
+      location.pathname === '/' && !introPlayed && window.matchMedia('(prefers-reduced-motion: no-preference)').matches,
+  );
+  useEffect(() => {
+    if (intro) introPlayed = true;
+  }, [intro]);
+  const closeIntro = useCallback(() => setIntro(false), []);
+  function toggleAppearance() {
+    setNight(!night);
+    if (!writeBrowserStorage('xbar-workspace-scheme', night ? 'day' : 'night')) {
+      pushToast({
+        title: 'Appearance changed for this visit',
+        message: 'Your browser could not save this preference.',
+        tone: 'info',
+      });
+    }
+  }
 
   const documents = useXbarStore((state) => state.documents);
   const horses = useXbarStore((state) => state.horses);
@@ -210,7 +237,8 @@ export default function MainLayout() {
   );
 
   return (
-    <div className="xs-shell catalog">
+    <div className={night ? 'xs-shell catalog xb-night' : 'xs-shell catalog'}>
+      {intro && <WorkspaceIntro ranchName={ranchName} onClose={closeIntro} />}
       <a
         className="cat-skip"
         href="#workspace"
@@ -260,7 +288,12 @@ export default function MainLayout() {
               </SheetContent>
             </Sheet>
             <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR dashboard">
-              <XbarMark width={108} height={61} title="XBAR" />
+              <img
+                src={import.meta.env.BASE_URL + (night ? 'brand/xbar-night.jpg' : 'brand/xbar-day.jpg')}
+                width={762}
+                height={232}
+                alt="XBAR"
+              />
             </NavLink>
           </div>
 
@@ -304,6 +337,8 @@ export default function MainLayout() {
                 ...(ownerAccess === 'allowed'
                   ? [{ label: 'Owner dashboard', onSelect: () => navigate('/owner') }]
                   : []),
+                { label: night ? 'Light mode' : 'Dark mode', onSelect: toggleAppearance },
+                { label: 'Replay XBAR logo', onSelect: () => setIntro(true) },
                 { label: 'Notifications', onSelect: () => navigate('/reminders') },
                 { label: 'Settings', onSelect: () => navigate('/settings') },
                 { label: 'Workspace basics', onSelect: () => navigate('/getting-started') },
