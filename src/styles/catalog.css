@@ -164,78 +164,91 @@
 }
 .catalog .xs-sidebar,
 .catalog.xs-navigation-sheet {
-  --cat-ring: 3px solid var(--xbar-ice);
+  --cat-ring: 2px solid var(--xbar-ice);
   color: var(--xbar-warm-white);
   padding: 16px 14px;
-  gap: 12px;
+  gap: 15px;
   overflow-y: auto;
   min-height: 0;
   height: 100dvh;
-  background: var(--xbar-graphite);
+  isolation: isolate;
+  background: radial-gradient(ellipse 96% 34% at 27% 0%, var(--xb-menu-glow), transparent), var(--xbar-graphite);
 }
 .catalog .xs-sidebar {
   border: 0;
 }
+.catalog.xs-navigation-sheet {
+  padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0 23px 23px 0;
+  overscroll-behavior: contain;
+}
 .catalog .xs-brand {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
-  justify-content: center;
-  color: var(--xbar-warm-white);
-  text-decoration: none;
   flex: none;
-  padding: 0 0 8px;
+  padding: 0;
 }
-.catalog .xs-sidebar .xs-brand .xs-brand__signature {
-  width: 154px;
+.catalog .xs-brand__signature {
+  display: block;
+  width: min(196px, 100% - 6px);
   height: auto;
-  border: 0;
-}
-.catalog .xs-mobile-brand .xbar-signature {
-  width: clamp(84px, 28vw, 110px);
-  height: auto;
-  border: 0;
+  margin-left: 6px;
+  mix-blend-mode: screen;
+  mask-image:
+    linear-gradient(to bottom, transparent, black 9%, black 90%, transparent),
+    radial-gradient(ellipse 69% 75% at 46% 50%, black 52%, transparent 85%);
+  mask-composite: intersect;
 }
 .catalog.xs-navigation-sheet .xs-brand__signature {
-  width: 148px;
-  height: auto;
+  max-width: calc(100% - 66px);
+}
+.catalog.xs-navigation-sheet .xs-nav {
+  margin-top: 15px;
 }
 .catalog .xs-nav {
   flex: 1 0 auto;
-  gap: 10px;
+  gap: 16px;
 }
 .catalog .xs-nav__section {
-  font-size: 11px;
-  letter-spacing: 0.15em;
-  color: var(--xbar-muted-sand);
+  font-size: 10.5px;
+  line-height: 16px;
+  letter-spacing: 0.16em;
+  color: var(--xbar-ice);
   padding: 8px 12px;
 }
 .catalog .xs-nav__item {
-  min-height: 44px;
-  font: 500 14px/1.25 var(--cat-sans);
+  min-height: 46px;
+  font: 400 15px/1.25 var(--cat-sans);
+  letter-spacing: -0.02em;
   padding: 9px 12px;
-  gap: 12px;
+  gap: 13px;
   border-radius: var(--cat-radius);
   color: var(--xbar-warm-white);
+  overflow-wrap: anywhere;
 }
-.catalog .xs-nav__item:hover,
-.catalog .xs-nav__item--active {
+.catalog .xs-nav__item:not(.xs-nav__item--active):hover {
   background: var(--xbar-gunmetal);
 }
 .catalog .xs-nav__item--active {
-  box-shadow: inset 3px 0 var(--xbar-warm-white);
-  font-weight: 650;
+  background: var(--xb-night-frost);
+  color: var(--xb-night-brand);
+  box-shadow: none;
+  font-weight: 700;
 }
 .catalog .xs-nav__icon {
-  color: var(--xbar-silver);
+  color: var(--xb-night-muted);
+}
+.catalog .xs-nav__item--active .xs-nav__icon {
+  color: inherit;
 }
 .catalog .xs-nav__badge {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--xbar-warm-white);
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 25px;
+  height: 22px;
+  color: var(--xb-menu-count);
   border: none;
-  background: none;
+  background: var(--xb-menu-count-bg);
 }
 .catalog .xs-setupbar,
 .catalog .cat-account {
@@ -266,6 +279,7 @@
 }
 .catalog .cat-account {
   display: flex;
+  flex: none;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
@@ -395,8 +409,23 @@
   border-radius: var(--cat-radius);
 }
 .catalog.xs-navigation-sheet > button {
-  min-height: 44px;
-  min-width: 44px;
+  top: calc(24px + env(safe-area-inset-top));
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--xbar-white) 4.7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--xbar-silver) 12%, transparent);
+  color: var(--xbar-silver);
+  opacity: 1;
+  box-shadow: none;
+}
+.catalog.xs-navigation-sheet > button svg {
+  width: 19px;
+  height: 19px;
 }
 @media (min-width: 1024px) {
   .catalog .xs-topbar__left {
@@ -553,16 +582,6 @@
   width: 100%;
   min-width: 0;
   margin-inline: 0;
-}
-.catalog .xs-sidebar .xs-nav {
-  margin: 0;
-  padding: 6px;
-}
-.catalog .xs-sidebar .xs-nav__section {
-  padding-top: 14px;
-}
-.catalog .xs-sidebar .xs-nav > div:first-of-type .xs-nav__section {
-  padding-top: 0;
 }
 .catalog .xs-sidebar .xs-nav > div {
   flex: none;

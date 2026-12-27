@@ -78,7 +78,7 @@ const Weather = lazy(() => import('./routes/Weather'));
 // navigation, page titles, and the command palette always agree on where a
 // feature lives (routeCanon.ts documents the canonical route per area).
 const ROUTE_LABELS: Record<string, string> = {
-  '/': 'Dashboard',
+  '/': 'Home',
   '/getting-started': 'Getting started',
   '/today': 'Care Tasks',
   '/herd-groups': 'Herd Groups',
@@ -90,7 +90,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/breeding-foaling': 'Breeding',
   '/billing': 'Billing',
   '/buyers': 'Buyer Follow-up',
-  '/sale-packets': 'Sale Packets',
+  '/sale-packets': 'Buyer Packet',
   '/reports': 'Reports',
   '/financials': 'Money',
   '/costs': 'Costs',

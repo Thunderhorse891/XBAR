@@ -16,7 +16,7 @@ export default function NotFound() {
       >
         <div className="inline-actions">
           <Link to="/" className="button button--primary">
-            Dashboard
+            Home
           </Link>
           <Link to="/horses" className="button button--ghost">
             Horses
