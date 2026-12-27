@@ -645,3 +645,98 @@
   text-transform: none;
   letter-spacing: normal;
 }
+.horse-detail .horse-title .xs-objhead__name {
+  font-weight: 515;
+  margin-top: 12px;
+  letter-spacing: -0.04em;
+  text-transform: none;
+}
+.horse-detail .horse-title .xs-objhead__meta {
+  font: 500 16px/1.4 var(--cat-sans);
+  letter-spacing: normal;
+}
+.horse-caption .horse-facts dt {
+  font: 650 11px/1.4 var(--cat-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.horse-caption .horse-facts dd {
+  font: 510 19px/1.15 var(--cat-serif);
+}
+.horse-detail .horse-section-picker {
+  border-block: 1px solid var(--cat-rule);
+  background: var(--cat-surface);
+  padding: 0 14px;
+}
+.horse-detail .horse-section-picker button[aria-pressed='true'] {
+  color: var(--cat-action);
+}
+.horse-cover {
+  padding-block: 4px;
+}
+.horse-detail .horse-portrait .horse-empty-photo {
+  background: var(--cat-paper);
+  border: 1px solid var(--cat-rule);
+  color: var(--cat-action);
+  padding: 12px 0;
+}
+.horse-detail .horse-portrait .horse-empty-photo .horse-study {
+  display: block;
+  width: 80%;
+  max-height: 80%;
+  mix-blend-mode: multiply;
+  object-fit: contain;
+}
+.horse-detail .horse-portrait .horse-image-action:has(.horse-empty-photo) {
+  background: none;
+}
+.horse-detail .horse-controls .cat-btn {
+  font-weight: 650;
+}
+.horse-detail .horse-doc-heading h2 {
+  font-weight: 540;
+}
+@container horse (width < 680px) {
+  .horse-detail .horse-section-picker {
+    padding-inline: 0;
+    background: transparent;
+  }
+  .horse-cover:has(.horse-portrait[data-portrait='true']) {
+    grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .horse-detail .horse-portrait[data-portrait='true'] ~ .horse-caption .horse-facts {
+    align-self: stretch;
+    align-content: space-evenly;
+    gap: 6px;
+  }
+  .horse-facts div + div {
+    border-top: 1px solid var(--cat-rule);
+    padding-top: 12px;
+  }
+  .horse-detail .horse-portrait ~ .horse-caption .horse-facts {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .horse-portrait[data-portrait='false'] ~ .horse-caption .horse-facts > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .horse-portrait[data-portrait='false'] ~ .horse-caption .horse-facts dd {
+    margin: 0;
+  }
+  .horse-portrait[data-portrait='false'] ~ .horse-caption .horse-facts div + div {
+    border: 0;
+    padding: 0;
+  }
+  .horse-detail .horse-portrait[data-portrait='true'] .horse-camera {
+    font-size: 13px;
+  }
+  .horse-detail .horse-title .xs-objhead__name {
+    font-size: clamp(36px, 11.9cqi, 52px);
+    margin-block: 9px 2px;
+  }
+}

@@ -1,6 +1,8 @@
+import { HorseMediaPreview } from '@/components/HorseMediaPreview';
+import { primaryHorseMedia } from '@/lib/horseMedia';
 import { buildHorseDocumentActions } from '@/lib/horseDocumentActions';
 import '../styles/catalogDocuments.css';
-import { ArrowUpRight, Check, ChevronRight, FileText, Upload } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, ChevronDown, FileText, Upload } from 'lucide-react';
 import { documentsForReview, documentShareStatus } from '@/features/documents/review';
 import { getWorkspacePersistReceipt } from '@/lib/workspaceStorage';
 import { isBuyerSafeDocumentType } from '../../api/_lib/packet-types.js';
@@ -182,6 +184,7 @@ export default function Documents() {
   const [activeStage, setActiveStage] = useState<PipelineStage>(
     uploadOpen ? 'Upload' : (requestedStage ?? (documents.length === 0 && canUploadDocuments ? 'Upload' : 'Review')),
   );
+  const [allViews, setAllViews] = useState(false);
   const intakeStageRevision = useRef(0);
   const selectStage = (stage: PipelineStage) => {
     // Increment synchronously so an intake resolving in the next microtask
@@ -706,6 +709,13 @@ export default function Documents() {
     count: ['Processing', 'Review', 'Library'].includes(stage.id) ? stageCounts[stage.id] : undefined,
   }));
 
+  const primaryViews: PipelineStage[] = ['Upload', 'Review', 'Library'];
+  const expanded = allViews || !primaryViews.includes(activeStage);
+  const orderedStages = [
+    ...stages.filter((stage) => primaryViews.includes(stage.id)),
+    ...stages.filter((stage) => !primaryViews.includes(stage.id)),
+  ];
+
   const renderReview = (document: DocumentRecord) => {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
     const selected = horses.find((item) => item.id === targetId);
@@ -815,18 +825,31 @@ export default function Documents() {
             </dl>
           </section>
         ) : null}
-        <label className="cd-field">
-          <span>Assign horse</span>
-          <select value={targetId} onChange={(event) => assign(event.target.value)} disabled={!canReviewDocuments}>
-            <option value="">Select horse</option>
-            {horses.map((horse) => (
-              <option key={horse.id} value={horse.id}>
-                {horse.name}
-                {horse.registrationNumber ? ` · ${horse.registrationNumber}` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="cd-assignment">
+          {selected && (
+            <div aria-hidden="true">
+              <HorseMediaPreview
+                {...primaryHorseMedia(selected)}
+                name={selected.name}
+                imageClassName="cd-portrait"
+                fallbackClassName="cd-portrait"
+                emptyLabel=""
+              />
+            </div>
+          )}
+          <label className="cd-field">
+            <span>Assign horse</span>
+            <select value={targetId} onChange={(event) => assign(event.target.value)} disabled={!canReviewDocuments}>
+              <option value="">Select horse</option>
+              {horses.map((horse) => (
+                <option key={horse.id} value={horse.id}>
+                  {horse.name}
+                  {horse.registrationNumber ? ` · ${horse.registrationNumber}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {blocker || suggested ? (
           <div className="cd-conflict" role="status">
             {blocker ? (
@@ -910,40 +933,59 @@ export default function Documents() {
           </button>
         ) : null}
       </header>
-      <div
-        className="cd-tabs"
-        role="tablist"
-        aria-label="Document views"
-        onKeyDown={(event) => {
-          const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
-          if (!keys.includes(event.key)) return;
-          event.preventDefault();
-          const current = stages.findIndex((stage) => stage.id === activeStage);
-          const index =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? stages.length - 1
-                : (current + (event.key === 'ArrowRight' ? 1 : -1) + stages.length) % stages.length;
-          selectStage(stages[index].id);
-          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index].focus();
-        }}
-      >
-        {stages.map((stage) => (
+      <div className="cd-nav" data-expanded={expanded}>
+        <div
+          className="cd-tabs"
+          id="record-views"
+          role="tablist"
+          aria-label="Document views"
+          onKeyDown={(event) => {
+            const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')).filter(
+              (tab) => tab.getClientRects().length > 0,
+            );
+            const current = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+            const index =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+            tabs[index]?.click();
+            tabs[index]?.focus();
+          }}
+        >
+          {orderedStages.map((stage) => (
+            <button
+              type="button"
+              key={stage.id}
+              role="tab"
+              data-secondary={!primaryViews.includes(stage.id)}
+              id={`cd-tab-${stage.id}`}
+              aria-selected={activeStage === stage.id}
+              aria-controls="cd-view"
+              tabIndex={activeStage === stage.id ? 0 : -1}
+              onClick={() => selectStage(stage.id)}
+            >
+              {stage.label}
+              {stage.count !== undefined ? ` (${stage.count})` : ''}
+            </button>
+          ))}
+        </div>
+        {primaryViews.includes(activeStage) && (
           <button
             type="button"
-            key={stage.id}
-            role="tab"
-            id={`cd-tab-${stage.id}`}
-            aria-selected={activeStage === stage.id}
-            aria-controls="cd-view"
-            tabIndex={activeStage === stage.id ? 0 : -1}
-            onClick={() => selectStage(stage.id)}
+            className="cd-more"
+            aria-label={expanded ? 'Hide additional document views' : 'More document views'}
+            aria-expanded={expanded}
+            aria-controls="record-views"
+            onClick={() => setAllViews((v) => !v)}
           >
-            {stage.label}
-            {stage.count !== undefined ? ` (${stage.count})` : ''}
+            <ChevronDown size={18} aria-hidden />
           </button>
-        ))}
+        )}
       </div>
       <div role="tabpanel" className="cd-view" id="cd-view" aria-labelledby={`cd-tab-${activeStage}`}>
         {requestedHorseId && !requestedHorse ? (
@@ -1326,7 +1368,7 @@ export default function Documents() {
                       <select value={pending.id} onChange={(event) => chooseDocument(event.target.value)}>
                         {reviewQueue.map((item, i) => (
                           <option key={item.id} value={item.id}>
-                            {i + 1}. {item.fileName || item.title}
+                            {i + 1} of {reviewQueue.length} · {item.fileName || item.title}
                           </option>
                         ))}
                       </select>

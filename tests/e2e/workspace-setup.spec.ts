@@ -225,6 +225,14 @@ test('OCR pipeline: an uploaded image is read on-device and matched to a horse b
   await expect(page.getByLabel('Assign horse').locator('option:checked')).toHaveText(/ocr test horse/i);
 });
 
+// Match the value next to the field label, never the filename or another
+// number in the pedigree. Color and registry now lead the horse profile.
+async function expectHorseFact(page: Page, label: 'Color' | 'Registry' | 'Sire' | 'Dam', value: string | RegExp) {
+  const field = page.getByRole('main').locator(`dt:text-is("${label}") + dd`);
+  await expect(field).toBeVisible();
+  await expect(field).toHaveText(value);
+}
+
 test('registration intake extracts sex, color, sire and dam into a new horse profile', async ({ page }) => {
   test.setTimeout(120_000);
   await bootstrapWorkspace(page);
@@ -261,13 +269,11 @@ test('registration intake extracts sex, color, sire and dam into a new horse pro
   await expect(page).toHaveURL(/\/horses\//, { timeout: 60_000 });
   await expect(page.locator('.xs-objhead__name')).toHaveText(/docs smart lena/i);
 
-  // The Overview identity card carries the extracted registration facts.
-  const identity = page.locator('.xs-kv');
-  await expect(identity).toContainText('Palomino');
-  await expect(identity).toContainText('Mare');
-  await expect(identity).toContainText('SMART CHIC OLENA (3120011)');
-  await expect(identity).toContainText('DOCS SUGAR BARS (3220022)');
-  await expect(identity).toContainText('5544332');
+  await expectHorseFact(page, 'Color', 'Palomino');
+  await expect(page.locator('.xs-objhead__meta')).toContainText(/\bMare\b/);
+  await expectHorseFact(page, 'Sire', 'SMART CHIC OLENA (3120011)');
+  await expectHorseFact(page, 'Dam', 'DOCS SUGAR BARS (3220022)');
+  await expectHorseFact(page, 'Registry', /\b5544332\b/);
   const reviewState = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
@@ -288,8 +294,8 @@ test('registration intake extracts sex, color, sire and dam into a new horse pro
   await colorField.fill('Buckskin');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(edit).toBeHidden();
-  await expect(page.locator('.xs-kv')).toContainText('Buckskin');
-  await expect(page.locator('.xs-kv')).not.toContainText('Palomino');
+  await expectHorseFact(page, 'Color', 'Buckskin');
+  await expect(page.getByRole('main').getByText('Palomino', { exact: true })).toHaveCount(0);
 
   // A synthetic local entitlement isolates export behavior from billing. The
   // horse above still comes from the real upload -> correction workflow.
@@ -431,10 +437,10 @@ test('a Needs-Review document can spawn a new horse from the review stage', asyn
   await page.getByRole('button', { name: 'New horse' }).click();
   await expect(page).toHaveURL(/\/horses\//, { timeout: 30_000 });
   await expect(page.locator('.xs-objhead__name')).toHaveText(/rustic royal lady/i);
-  const identity = page.locator('.xs-kv');
-  await expect(identity).toContainText('Buckskin');
-  await expect(identity).toContainText('ROYAL BLUE BOON (3310099)');
-  await expect(identity).toContainText('RUSTIC PEPPY (3410088)');
+  await expectHorseFact(page, 'Color', 'Buckskin');
+  await expectHorseFact(page, 'Registry', /\b6612345\b/);
+  await expectHorseFact(page, 'Sire', 'ROYAL BLUE BOON (3310099)');
+  await expectHorseFact(page, 'Dam', 'RUSTIC PEPPY (3410088)');
 });
 
 test('review-stage "New horse" attaches to an existing match instead of duplicating', async ({ page }) => {
@@ -604,8 +610,8 @@ test('OCR identity: pixels naming a new subject cannot attach its paper to an ex
   await expect(row).toContainText('BLUE MOON');
   await row.getByRole('button', { name: 'New horse' }).click();
   await expect(page.locator('.xs-objhead__name')).toHaveText('BLUE MOON');
-  await expect(page.locator('.xs-kv')).toContainText('1234567');
-  await expect(page.locator('.xs-kv')).toContainText('SHINING SPARK (3344556)');
+  await expectHorseFact(page, 'Registry', /\b1234567\b/);
+  await expectHorseFact(page, 'Sire', 'SHINING SPARK (3344556)');
 
   const readState = (target: Page) =>
     target.evaluate(async () => {
@@ -686,7 +692,7 @@ test('OCR identity: conflicting review action refuses and a retry uses the corre
     .click();
   await row.getByRole('button', { name: 'New horse' }).click();
   await expect(page).toHaveURL(/\/horses\//);
-  await expect(page.locator('.xs-kv')).toContainText('1234567');
+  await expectHorseFact(page, 'Registry', /\b1234567\b/);
   const result = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);

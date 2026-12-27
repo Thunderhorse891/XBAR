@@ -120,7 +120,17 @@ function Portrait({
       )}
       {!loaded ? (
         <span className="horse-empty-photo">
-          <HorsesIcon width={44} height={44} />
+          {!media.src && !media.storagePath ? (
+            <img
+              className="horse-study"
+              src={import.meta.env.BASE_URL + 'brand/horse-study.webp'}
+              alt=""
+              width={900}
+              height={600}
+            />
+          ) : (
+            <HorsesIcon width={44} height={44} />
+          )}
           {unavailable
             ? 'Photo unavailable'
             : photoUrl || media.storagePath

@@ -112,13 +112,19 @@ export default function SalePacketStudio() {
     <div className="cat-page packet-studio">
       <header className="cat-header">
         <div>
-          <div className="cat-eyebrow">Sales</div>
+          <div className="cat-eyebrow">Private sales</div>
           <h1 className="cat-title">Buyer Packet</h1>
         </div>
       </header>
       {!horses.length ? (
         <section className="cat-panel packet-empty">
-          <FileText size={24} />
+          <img
+            alt=""
+            className="packet-study"
+            src={import.meta.env.BASE_URL + 'brand/horse-study.webp'}
+            width={900}
+            height={600}
+          />
           <h2>No horses yet</h2>
           {hasRoleCapability(role, 'createHorse') ? (
             <button className="cat-btn cat-primary" onClick={() => navigate('/horses?new=1')}>
@@ -190,11 +196,11 @@ export default function SalePacketStudio() {
                   emptyLabel=""
                 />
                 <div>
-                  <div className="cat-eyebrow">Selected horse</div>
+                  <div className="cat-eyebrow">
+                    {horse.foaledOn ? 'Foaled ' + horse.foaledOn.slice(0, 4) : 'Selected horse'}
+                  </div>
                   <h2>{horse.name}</h2>
-                  <p>
-                    {[horse.foaledOn?.slice(0, 4), horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}
-                  </p>
+                  <p>{[horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}</p>
                 </div>
               </header>
               <div className="packet-manifest">

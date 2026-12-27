@@ -224,9 +224,6 @@ export default function MainLayout() {
       <div className="xs-sidebar" role="complementary" aria-label="Workspace sidebar">
         <NavLink to="/" className="xs-brand" aria-label="XBAR dashboard">
           <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
-          <span className="cat-product" aria-hidden="true">
-            XBAR
-          </span>
         </NavLink>
 
         {renderNavigation('Primary')}
@@ -252,7 +249,7 @@ export default function MainLayout() {
             <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}>
               <SheetTrigger asChild>
                 <button type="button" className="xs-iconbtn xs-mobile-menu" aria-label="Open navigation">
-                  <Menu size={20} />
+                  <Menu size={23} />
                 </button>
               </SheetTrigger>
               <SheetContent side="left" className="xs-navigation-sheet catalog">
@@ -263,10 +260,7 @@ export default function MainLayout() {
               </SheetContent>
             </Sheet>
             <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR dashboard">
-              <XbarMark width={80} height={45} />
-              <span className="cat-product" aria-hidden="true">
-                XBAR
-              </span>
+              <XbarMark width={108} height={61} title="XBAR" />
             </NavLink>
           </div>
 
@@ -370,7 +364,7 @@ export default function MainLayout() {
                 end={path === '/'}
                 className={`xs-mobilebar__btn${active ? ' xs-mobilebar__btn--active' : ''}`}
               >
-                <Icon width={18} height={18} />
+                <Icon width={21} height={21} />
                 {label}
               </NavLink>
             );

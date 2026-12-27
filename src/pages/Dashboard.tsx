@@ -150,12 +150,12 @@ export default function Dashboard() {
     <div className="cat-page ranch-home">
       <header className="cat-header">
         <div>
-          <div className="cat-eyebrow">
-            Dashboard <span aria-hidden="true"> / </span>{' '}
+          <div className="cat-eyebrow ranch-date">
             {new Date(dayKey + 'T12:00:00').toLocaleDateString('en-US', {
-              weekday: 'short',
-              month: 'short',
+              weekday: 'long',
+              month: 'long',
               day: 'numeric',
+              year: 'numeric',
             })}
           </div>
           <h1 className="cat-title">{ranchName}</h1>
@@ -182,139 +182,161 @@ export default function Dashboard() {
       {!canCreate && !canUpload && (
         <p role="status">Your role can’t add horses or upload records. Ask a ranch admin for access.</p>
       )}
-      <div className="ranch-desk">
-        <section className="ranch-inbox" aria-labelledby="review-title">
-          {priorities.length > 0 && (
-            <section className="ranch-focus" aria-label="Ranch priorities">
-              <h2 className="cat-eyebrow">For your attention</h2>
-              <PriorityLink item={priorities[0]} />
-              {priorities.length > 1 && (
-                <details>
-                  <summary>Other priorities ({priorities.length - 1})</summary>
-                  {priorities.slice(1).map((item) => (
-                    <PriorityLink key={item.id} item={item} />
-                  ))}
-                </details>
-              )}
-            </section>
-          )}
-          <div className="ranch-heading">
-            <h2 id="review-title">
-              Needs review <span>{queue.length}</span>
-            </h2>
-            {queue.length > 0 && (
-              <Link to="/documents?stage=Review">
-                Review files <ChevronRight size={16} />
-              </Link>
+      {isEmpty ? (
+        <section className="ranch-welcome">
+          <img src={import.meta.env.BASE_URL + 'brand/horse-study.webp'} alt="" width={900} height={600} />
+          <div>
+            <h2>{canCreate ? 'Start your horse register' : 'Your horse register'}</h2>
+            <p>No records uploaded yet.</p>
+            {canCreate && (
+              <p className="ranch-step">Add a horse by name{canUpload ? ' or upload its registration papers' : ''}.</p>
             )}
           </div>
-          {queue.length ? (
-            <>
-              {!canReview && <p>Ask a reviewer to approve these records.</p>}
-              {queue.slice(0, 3).map((doc) => {
-                const horse = horses.find((h) => h.id === doc.horseId);
-                return (
-                  <Link
-                    key={doc.id}
-                    to={'/documents?stage=Review&document=' + encodeURIComponent(doc.id)}
-                    className="ranch-entry"
-                  >
-                    <FileText size={21} aria-hidden />
-                    <span>
-                      <strong>{doc.title || doc.fileName || doc.type}</strong>
-                      <small>
-                        {horse?.name || 'Choose a horse'}
-                        {doc.identityReviewRequired ? ' · Check identity' : ''}
-                      </small>
-                    </span>
-                    <ChevronRight aria-hidden size={19} />
-                  </Link>
-                );
-              })}
-            </>
-          ) : (
-            <div className="ranch-clear">
-              {!isEmpty && <Check size={19} aria-hidden />}{' '}
-              {isEmpty ? 'No records uploaded yet.' : 'No records waiting for review.'}
-            </div>
-          )}
         </section>
-        <section className="ranch-register" aria-labelledby="register-title">
-          <div className="ranch-heading">
-            <h2 id="register-title">
-              Horses <span>{roster.length}</span>
-            </h2>
-            <Link to="/horses">
-              View roster <ArrowUpRight size={16} />
-            </Link>
-          </div>
-          {roster.length ? (
-            <div className="ranch-plates">
-              {roster.slice(0, 3).map((horse) => {
-                const media = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
-                const nextUpload = canUpload && nextUploads.get(horse.id);
-                return (
-                  <article key={horse.id} className="ranch-plate">
-                    <HorseMediaPreview
-                      {...media}
-                      name={horse.name}
-                      imageClassName="ranch-photo"
-                      fallbackClassName="ranch-photo"
-                      emptyLabel="No photo"
-                    />
-                    <Link
-                      className="ranch-caption"
-                      to={'/horses/' + encodeURIComponent(horse.id)}
-                      aria-label={'Open ' + horse.name}
-                    >
-                      <strong>{horse.name}</strong>
-                      <small>
-                        {[horse.sex, horse.age > 0 ? horseAgeLabel(horse) : horse.breed].filter(Boolean).join(' · ')}
-                      </small>
-                    </Link>
-                    {nextUpload && (
-                      <Link
-                        className="ranch-next"
-                        to={nextUpload.uploadPath}
-                        aria-label={nextUpload.action + ' for ' + horse.name}
-                      >
-                        <Plus size={16} aria-hidden />
-                        {nextUpload.action}
-                      </Link>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="ranch-clear">
-              {horses.length
-                ? 'All horses are archived.'
-                : canCreate
-                  ? 'Start with a horse’s name. You can add photos and papers later.'
-                  : 'No horses on the roster.'}
-            </p>
-          )}
-        </section>
-        {roster.length > 0 && (
-          <section className="ranch-tasks" aria-labelledby="task-title">
+      ) : (
+        <div className="ranch-desk">
+          <section className="ranch-inbox" aria-labelledby="review-title">
+            {priorities.length > 0 && (
+              <section className="ranch-focus" aria-label="Ranch priorities">
+                <h2 className="cat-eyebrow">For your attention</h2>
+                <PriorityLink item={priorities[0]} />
+                {priorities.length > 1 && (
+                  <details>
+                    <summary>Other priorities ({priorities.length - 1})</summary>
+                    {priorities.slice(1).map((item) => (
+                      <PriorityLink key={item.id} item={item} />
+                    ))}
+                  </details>
+                )}
+              </section>
+            )}
             <div className="ranch-heading">
-              <h2 id="task-title">Ranch tasks</h2>
+              <h2 id="review-title">
+                Needs review <span>{queue.length}</span>
+              </h2>
+              {queue.length > 0 && (
+                <Link to="/documents?stage=Review">
+                  Review files <ChevronRight size={16} />
+                </Link>
+              )}
             </div>
-            {[
-              { label: 'Missing documents', count: gaps, path: '/horses?documents=missing' },
-              { label: 'Care due', count: care, path: '/health-care' },
-              { label: 'Ownership gaps', count: transfers, path: '/ownership-chain' },
-            ].map(({ label, count, path }) => (
-              <button key={path} type="button" onClick={() => navigate(path)}>
-                {label}
-                <span>{count}</span>
-                <ChevronRight aria-hidden size={17} />
-              </button>
-            ))}
+            {queue.length ? (
+              <>
+                {!canReview && <p>Ask a reviewer to approve these records.</p>}
+                {queue.slice(0, 3).map((doc) => {
+                  const horse = horses.find((h) => h.id === doc.horseId);
+                  return (
+                    <Link
+                      key={doc.id}
+                      to={'/documents?stage=Review&document=' + encodeURIComponent(doc.id)}
+                      className="ranch-entry"
+                    >
+                      {horse ? (
+                        <HorseMediaPreview
+                          {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
+                          name={horse.name}
+                          imageClassName="review-portrait"
+                          fallbackClassName="review-portrait"
+                          emptyLabel=""
+                        />
+                      ) : (
+                        <FileText size={21} aria-hidden />
+                      )}
+                      <span>
+                        <strong className="ranch-subject">{horse?.name || 'Choose a horse'}</strong>
+                        <small className="ranch-file">
+                          {doc.title || doc.fileName || doc.type}
+                          {doc.identityReviewRequired ? ' · Check identity' : ''}
+                        </small>
+                      </span>
+                      <ChevronRight aria-hidden size={19} />
+                    </Link>
+                  );
+                })}
+              </>
+            ) : (
+              <div className="ranch-clear">
+                <Check size={19} aria-hidden /> No records waiting for review.
+              </div>
+            )}
           </section>
-        )}
-      </div>
+          <section className="ranch-register" aria-labelledby="register-title">
+            <div className="ranch-heading">
+              <h2 id="register-title">
+                Horses <span>{roster.length}</span>
+              </h2>
+              <Link to="/horses">
+                View roster <ArrowUpRight size={16} />
+              </Link>
+            </div>
+            {roster.length ? (
+              <div className="ranch-plates">
+                {roster.slice(0, 3).map((horse) => {
+                  const media = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
+                  const nextUpload = canUpload && nextUploads.get(horse.id);
+                  return (
+                    <article key={horse.id} className="ranch-plate">
+                      <HorseMediaPreview
+                        {...media}
+                        name={horse.name}
+                        imageClassName="ranch-photo"
+                        fallbackClassName="ranch-photo"
+                        emptyLabel="No photo"
+                      />
+                      <Link
+                        className="ranch-caption"
+                        to={'/horses/' + encodeURIComponent(horse.id)}
+                        aria-label={'Open ' + horse.name}
+                      >
+                        <strong>{horse.name}</strong>
+                        <small>
+                          {[horse.sex, horse.age > 0 ? horseAgeLabel(horse) : horse.breed].filter(Boolean).join(' · ')}
+                        </small>
+                      </Link>
+                      {nextUpload && (
+                        <Link
+                          className="ranch-next"
+                          to={nextUpload.uploadPath}
+                          aria-label={nextUpload.action + ' for ' + horse.name}
+                        >
+                          <Plus size={16} aria-hidden />
+                          {nextUpload.action}
+                        </Link>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="ranch-clear">
+                {horses.length
+                  ? 'All horses are archived.'
+                  : canCreate
+                    ? 'Start with a horse’s name. You can add photos and papers later.'
+                    : 'No horses on the roster.'}
+              </p>
+            )}
+          </section>
+          {roster.length > 0 && (
+            <section className="ranch-tasks" aria-labelledby="task-title">
+              <div className="ranch-heading">
+                <h2 id="task-title">Ranch tasks</h2>
+              </div>
+              {[
+                { label: 'Missing documents', count: gaps, path: '/horses?documents=missing' },
+                { label: 'Care due', count: care, path: '/health-care' },
+                { label: 'Ownership gaps', count: transfers, path: '/ownership-chain' },
+              ].map(({ label, count, path }) => (
+                <button key={path} type="button" onClick={() => navigate(path)}>
+                  {label}
+                  <span>{count}</span>
+                  <ChevronRight aria-hidden size={17} />
+                </button>
+              ))}
+            </section>
+          )}
+        </div>
+      )}
       {financials.totalInvested > 0 || financials.soldCount > 0 ? moneyBand : null}
     </div>
   );

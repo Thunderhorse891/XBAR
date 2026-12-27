@@ -54,6 +54,8 @@
     "@capacitor/filesystem": "8.1.3",
     "@capacitor/ios": "8.5.1",
     "@capacitor/share": "8.0.1",
+    "@fontsource-variable/dm-sans": "6.0.0",
+    "@fontsource-variable/newsreader": "6.0.0",
     "@hookform/resolvers": "^5.9.1",
     "@radix-ui/react-accordion": "^1.2.20",
     "@radix-ui/react-alert-dialog": "^1.1.23",

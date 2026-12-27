@@ -542,3 +542,102 @@
     margin-top: 5px;
   }
 }
+
+.catalog .packet-studio .packet-detail {
+  background: var(--cat-surface);
+  border: 0;
+  border-radius: 0;
+  border-top: 3px solid var(--cat-ink);
+  box-shadow: 0 1px var(--cat-rule);
+}
+.packet-studio .packet-detail > header {
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 40px);
+  align-items: center;
+}
+.packet-studio .packet-detail .packet-image {
+  max-height: 340px;
+  border-radius: 4px;
+  background: var(--cat-paper);
+}
+.packet-studio .packet-detail > header h2 {
+  font: 520 clamp(32px, 4vw, 55px)/1.01 var(--cat-serif);
+  letter-spacing: -0.035em;
+  margin-block: 10px;
+  text-wrap: balance;
+}
+.packet-studio .packet-detail > header p {
+  font: 450 15px/1.5 var(--cat-sans);
+  color: var(--cat-muted);
+}
+.packet-studio .packet-label h3 {
+  font: 540 23px/1.2 var(--cat-serif);
+  letter-spacing: -0.02em;
+}
+.packet-studio .packet-label > h3 span {
+  font: 500 14px var(--cat-sans);
+  color: var(--cat-muted);
+}
+.packet-studio .packet-start {
+  justify-content: space-between;
+  padding-inline: 20px;
+  margin-bottom: 16px;
+}
+.packet-studio .packet-list .packet-rows button strong {
+  font: 540 23px/1.12 var(--cat-serif);
+}
+.packet-studio .packet-list .packet-rows button {
+  padding-block: 18px;
+}
+.packet-studio .packet-list .packet-selector {
+  font: 550 16px/1.35 var(--cat-sans);
+  background: var(--cat-surface);
+  border-color: var(--cat-control);
+  min-height: 46px;
+}
+.packet-studio .packet-empty .packet-study {
+  width: min(100%, 360px);
+  height: auto;
+  mix-blend-mode: multiply;
+}
+.catalog .packet-studio .packet-empty {
+  background: none;
+  border: 0;
+  justify-items: center;
+  text-align: center;
+}
+.catalog.packet-modal .packet-footer summary {
+  list-style: none;
+}
+.catalog.packet-modal .packet-footer summary::-webkit-details-marker {
+  display: none;
+}
+.catalog.packet-modal .packet-footer summary::after {
+  content: ' +';
+  color: var(--cat-action);
+}
+.catalog.packet-modal .packet-footer details[open] summary::after {
+  content: ' −';
+}
+@media (max-width: 500px) {
+  .packet-studio .packet-detail > header {
+    padding: 18px;
+    gap: 16px;
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  }
+  .packet-studio .packet-detail > header h2 {
+    font-size: clamp(26px, 8.5vw, 38px);
+  }
+  .packet-studio .packet-detail > header p {
+    font-size: 14px;
+  }
+  .packet-studio .packet-manifest {
+    padding-inline: 18px;
+  }
+  .packet-studio .packet-label h3 {
+    font-size: 20px;
+  }
+  .packet-studio .packet-label .packet-link {
+    font-size: 13px;
+  }
+}
