@@ -13,6 +13,7 @@ blockWebfonts();
 
 for (const scenario of [
   'shared-save',
+  'returning-empty',
   'read-only',
   'owner-lookup-error',
   'member-lookup-error',
@@ -98,6 +99,16 @@ for (const scenario of [
                     : [];
       await fulfillRelationalFixture(route, { status: 200, json });
     });
+    if (scenario === 'returning-empty') {
+      // A reload can interrupt the first local save after the owner marker is set.
+      await page.goto('/');
+      await page.evaluate((id) => localStorage.setItem('xbar-records-owner', id), workspaceId);
+      await page.goto(sessionLink('signin').replace('/app/reset-password', '/app/settings'));
+      await expect(page.getByLabel('Ranch name', { exact: true })).toHaveValue('Shared ranch', { timeout: 10000 });
+      await expect(page).toHaveURL(/\/app\/settings#?$/);
+      expect(writes).toEqual([]);
+      return;
+    }
     await page.goto(sessionLink('signin'));
     await expect.poll(() => readStoredAccessToken(page), { timeout: 15_000 }).not.toBe('');
     await page.goto('/app/settings');

@@ -44,6 +44,7 @@ function harness({
   status = 'signed-in',
   userId = 'new-account',
   session = true,
+  confirmedAt = new Date().toISOString(),
   sent = true,
   entries = [],
   checkOwnerArrival = false,
@@ -69,10 +70,11 @@ function harness({
     callbackFailed,
     checkOwnerArrival,
     ownerAccess,
+    welcomeRequested: { current: '' },
     redirectTarget: '/setup?plan=Professional',
     cloud: {
       status,
-      session: session ? { user: { id: userId } } : null,
+      session: session ? { user: { id: userId, email_confirmed_at: confirmedAt } } : null,
       requestWelcomeEmail() {
         requests += 1;
         return Promise.resolve(sent);
@@ -173,6 +175,9 @@ for (const options of [
   { status: 'loading' },
   { session: false },
   { userId: '' },
+  { confirmedAt: null },
+  { confirmedAt: '2001-01-01T00:00:00Z' },
+  { confirmedAt: '2099-01-01T00:00:00Z' },
 ]) {
   test(`welcome storage does not change other arrival guards: ${JSON.stringify(options)}`, () => {
     const h = harness({ storageFailure: 'getter', ...options });
@@ -182,3 +187,10 @@ for (const options of [
     assert.equal(h.navigations.length, shouldNavigate ? 1 : 0);
   });
 }
+
+test('a pending welcome is requested only once across repeated renders', () => {
+  const h = harness({ sent: new Promise(() => {}) });
+  h.run();
+  h.run();
+  assert.equal(h.requests(), 1);
+});

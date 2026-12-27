@@ -67,13 +67,15 @@ test('every declared provider is parseable, so the list cannot drift', () => {
   assert.deepEqual(parseOAuthProviders(OAUTH_PROVIDERS.join(',')), [...OAUTH_PROVIDERS]);
 });
 
-test('the temporary pause hides OAuth even when providers are configured', () => {
+test('web offers only the requested Google provider and keeps other providers paused', () => {
   const configured: OAuthProvider[] = ['google', 'apple'];
   withWindow({}, () => {
-    assert.deepEqual(presentableOAuthProviders(configured), []);
+    assert.deepEqual(presentableOAuthProviders(configured), ['google']);
+    assert.deepEqual(presentableOAuthProviders(['facebook', 'apple']), []);
   });
   withWindow(undefined, () => {
-    assert.deepEqual(presentableOAuthProviders(configured), []);
+    assert.deepEqual(presentableOAuthProviders(configured), ['google']);
+    assert.deepEqual(presentableOAuthProviders(['facebook', 'apple']), []);
   });
 });
 

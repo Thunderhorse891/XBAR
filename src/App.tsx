@@ -127,9 +127,14 @@ function routeTitle(path: string) {
 // The SPA only serves the authenticated application (plus the noindex login
 // and buyer-share views); all indexable pages are prerendered static HTML on
 // the marketing site, so the app shell just keeps the tab title accurate.
-function applyRouteMeta(path: string) {
+function applyRouteMeta(path: string, search: string) {
   if (typeof document === 'undefined') return;
-  document.title = path === '/login' ? 'Sign in | XBAR' : routeTitle(path);
+  document.title =
+    path === '/login'
+      ? new URLSearchParams(search).get('mode') === 'signup'
+        ? 'Create account | XBAR'
+        : 'Sign in | XBAR'
+      : routeTitle(path);
 }
 
 // Operator comp access is no longer a bridge that writes to the store.
@@ -159,8 +164,8 @@ function RouteTelemetry() {
   }, [location.pathname, location.search, workspaceId]);
 
   useEffect(() => {
-    applyRouteMeta(location.pathname);
-  }, [location.pathname]);
+    applyRouteMeta(location.pathname, location.search);
+  }, [location.pathname, location.search]);
 
   return null;
 }

@@ -189,6 +189,23 @@ export function authRedirectUrl(path: string, origin?: string, basePath: string 
   return usesHashRouting() ? `${base}${basePath}/` : `${base}${appBasePath}${route}`;
 }
 
+// Hash routes share their fragment with the incoming session. Only carry
+// allowlisted UI intent into the query on the deployment's own callback URL.
+export function webLoginCallback(
+  intent: 'signin' | 'signup',
+  location: Pick<Location, 'origin' | 'search' | 'hash'>,
+  basePath: string = deploymentBase(),
+): string {
+  const url = new URL(authRedirectUrl(loginPath, location.origin, basePath));
+  const route =
+    usesHashRouting() && location.hash.startsWith('#/login?') ? location.hash.slice('#/login'.length) : location.search;
+  const params = new URLSearchParams(route);
+  if (intent === 'signup' || params.get('mode') === 'signup') url.searchParams.set('mode', 'signup');
+  const plan = params.get('plan');
+  if (plan === 'Professional' || plan === 'Ranch Ops') url.searchParams.set('plan', plan);
+  return url.href;
+}
+
 /**
  * A link that will be opened in a BROWSER against the public web deployment,
  * rather than inside whatever build produced it.

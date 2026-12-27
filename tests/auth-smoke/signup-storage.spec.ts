@@ -47,7 +47,7 @@ for (const arrival of ['immediate signup', 'confirmation return'] as const) {
       }
       await expect(page).toHaveURL(/\/app\/setup\?plan=Professional$/);
       await expect(page.getByRole('heading', { name: 'Configure Workspace', exact: true })).toBeVisible();
-      await expect.poll(() => welcomes).toBeGreaterThan(0);
+      await expect.poll(() => welcomes).toBe(1);
       await page.reload();
       await expect(page.getByRole('heading', { name: 'Configure Workspace', exact: true })).toBeVisible();
       expect(errors).toEqual([]);

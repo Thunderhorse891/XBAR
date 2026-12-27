@@ -240,7 +240,9 @@ export function CloudBootstrap() {
         remote.backup.workspace.auditEvents.length === 0 &&
         remote.backup.workspace.salePacketBuilds.length === 0 &&
         remote.backup.workspace.buyerRoomEvents.length === 0;
-      if (sameRanchRelationalHistory && remote.ok) {
+      // A reload may preserve the owner marker before the first local save.
+      // Do not mistake imported cloud memberships for edits on an empty device.
+      if (sameRanchRelationalHistory && remote.ok && hasMeaningfulWorkspace(local)) {
         // Ordinary saves never write access rows. Compare their authoritative
         // cloud view and the same proof normalization used by the cloud loader,
         // rather than locking on legacy placeholders/unattested proof flags.
