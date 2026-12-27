@@ -27,6 +27,8 @@ test('a mobile packet preview respects the selection, hides private files and st
       pasture: '',
     });
     if (!horse.ok) throw new Error(horse.message);
+    const exam = new Date();
+    exam.setDate(exam.getDate() - 355);
     const documents = ['Registration', 'Coggins', 'Breeding Contract', 'Insurance'].map((type, i) => ({
       id: 'packet-' + i,
       type,
@@ -38,7 +40,10 @@ test('a mobile packet preview respects the selection, hides private files and st
       uploadedBy: 'Test',
       confidence: 1,
       duplicateRisk: 'Low',
-      entities: { horseName: 'Buyer test horse' },
+      entities: {
+        horseName: 'Buyer test horse',
+        ...(type === 'Coggins' ? { examDate: exam.toISOString().slice(0, 10) } : {}),
+      },
       tags: [],
       localFileKey: 'test-' + i,
     }));
@@ -48,6 +53,8 @@ test('a mobile packet preview respects the selection, hides private files and st
   await tab.click();
   const packet = page.locator('.packet-detail');
   await expect(packet.getByRole('checkbox')).toHaveCount(2);
+  await expect(packet.locator('.packet-option time')).toHaveCount(1);
+  await expect(packet.locator('.packet-option').filter({ hasText: 'Coggins' }).locator('time')).toBeVisible();
   await expect(packet).not.toContainText('Breeding Contract');
   await expect(packet).not.toContainText('Insurance');
   await packet.getByRole('checkbox', { name: 'Include Coggins' }).uncheck();

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowRight, Eye, FileText, LockKeyhole } from 'lucide-react';
 import { ConfirmActionDialog } from '@/components/ConfirmActionDialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { useDayKey } from '@/hooks/useDayKey';
+import { buildExpiryRadar } from '@/lib/documentExpiry';
 import { readPacketDraft, savePacketDraft } from '@/lib/salePacketDraft';
 import { realWorkspaceName } from '@/lib/workspaceIdentity';
 import { useUiStore } from '@/store/useUiStore';
@@ -28,6 +30,15 @@ export function PacketSelection({ scope, horse, records, onBuild }: PacketSelect
   const profile = useXbarStore((s) => s.workspaceProfile);
   const pushToast = useUiStore((s) => s.pushToast);
   const ranch = realWorkspaceName(profile.ranchName) || realWorkspaceName(profile.businessName);
+  const dayKey = useDayKey();
+  const originals = useXbarStore((s) => s.documents);
+  const due = useMemo(() => {
+    // Match the expiry radar's saved exam dates, only for eligible files.
+    const eligible = new Set(records.map((r) => r.id));
+    const dated = originals.filter((r) => r.horseId === horse.id && eligible.has(r.id));
+    const radar = buildExpiryRadar(dated, [horse], new Date(dayKey + 'T12:00:00'));
+    return new Map([...radar.expired, ...radar.under30].map((item) => [item.documentId, item]));
+  }, [records, horse, dayKey, originals]);
   const selected = new Set(ids);
   const included = records.filter((r) => selected.has(r.id));
   const changed = included.length !== ids.length;
@@ -83,19 +94,32 @@ export function PacketSelection({ scope, horse, records, onBuild }: PacketSelect
       {records.length ? (
         <>
           <div className="packet-options">
-            {records.map((record) => (
-              <label key={record.id} className="packet-option">
-                <input
-                  type="checkbox"
-                  aria-label={'Include ' + record.title}
-                  checked={selected.has(record.id)}
-                  onChange={(event) =>
-                    setIds(event.target.checked ? [...ids, record.id] : ids.filter((id) => id !== record.id))
-                  }
-                />
-                <span>{record.title}</span>
-              </label>
-            ))}
+            {records.map((record) => {
+              const alert = due.get(record.id);
+              return (
+                <label key={record.id} className="packet-option">
+                  <input
+                    type="checkbox"
+                    aria-label={'Include ' + record.title}
+                    checked={selected.has(record.id)}
+                    onChange={(event) =>
+                      setIds(event.target.checked ? [...ids, record.id] : ids.filter((id) => id !== record.id))
+                    }
+                  />
+                  <span>{record.title}</span>
+                  {alert?.expiresOn && (
+                    <time dateTime={alert.expiresOn} title={alert.basis}>
+                      {alert.urgency === 'expired'
+                        ? 'Overdue'
+                        : new Date(alert.expiresOn + 'T12:00:00').toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                    </time>
+                  )}
+                </label>
+              );
+            })}
           </div>
           <p className="packet-privacy">
             <LockKeyhole size={14} aria-hidden />

@@ -128,17 +128,33 @@
   font-size: 15px;
   padding: 1px 14px 1px 3px;
 }
+.catalog .packet-studio .packet-option > span {
+  color: var(--xb-ink);
+  overflow-wrap: anywhere;
+}
+.packet-studio .packet-option time {
+  margin-left: auto;
+  padding: 4px 9px;
+  border-radius: 14px;
+  color: var(--xb-brand);
+  background: var(--xb-frost);
+  font: 700 12px/1.25 var(--cat-sans);
+  text-align: center;
+  flex: none;
+}
 .packet-studio .packet-option + .packet-option {
   border-top: 1px solid var(--xb-line);
 }
 .catalog .packet-studio .packet-option input[type='checkbox'] {
   appearance: none;
+  box-shadow: none !important;
+  border: none !important;
+  background: transparent !important;
+  outline-offset: -3px;
   display: grid;
   place-items: center;
   margin: 0;
-  border: 0;
   padding: 0;
-  background: none;
   flex: none;
 }
 .packet-studio .packet-option input::before,
