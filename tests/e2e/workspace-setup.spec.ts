@@ -162,7 +162,11 @@ test('a seeded horse opens a full profile object page with tabs', async ({ page 
 
 test('sales renders the buyer follow-up sales surface', async ({ page }) => {
   await bootstrapWorkspace(page);
-  await page.getByRole('link', { name: 'Sales', exact: true }).click();
+  await page.getByRole('button', { name: 'Search horses, documents, buyers, and modules' }).click();
+  const palette = page.getByRole('dialog');
+  await palette.getByPlaceholder('Search horses, documents, buyers, and modules').fill('Sales');
+  await palette.getByText('Sales', { exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/sales$/);
   await expect(page.getByRole('heading', { name: 'Sales & Transfers' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Buyer follow-up' })).toBeVisible();
 });
@@ -213,12 +217,12 @@ test('OCR pipeline: an uploaded image is read on-device and matched to a horse b
   await drawer.getByRole('button', { name: 'Upload for review' }).click();
   await expect(page).toHaveURL(/\/documents/, { timeout: 120_000 });
 
-  // The document appears in the review queue, and its row shows the horse the
-  // pipeline matched from the OCR text — proof the pixels were actually read
-  // (the filename carries no horse signal and no horse was selected).
-  const row = page.locator('tr', { hasText: 'scan-001' }).first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText('Ocr Test Horse').first()).toBeVisible();
+  // Check both the queue and the actual selection. The generic filename and
+  // empty upload assignment provide no hint about the matching horse.
+  const queue = page.getByRole('region', { name: 'Records awaiting review' });
+  await expect(queue.getByRole('button', { name: /scan-001.*ocr test horse/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'scan-001.png', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Assign horse').locator('option:checked')).toHaveText(/ocr test horse/i);
 });
 
 test('registration intake extracts sex, color, sire and dam into a new horse profile', async ({ page }) => {
