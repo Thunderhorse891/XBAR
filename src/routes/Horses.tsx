@@ -144,7 +144,7 @@ export default function Horses() {
     );
   }, [horses, documents, ownershipRecords]);
   const visibleHorses = horses.filter((horse) => Boolean(horse.archive) === showingArchived);
-  const filtered = visibleHorses.filter((horse) => {
+  const matches = visibleHorses.filter((horse) => {
     const matchesSearch =
       !search.trim() ||
       [
@@ -161,10 +161,12 @@ export default function Horses() {
         .toLowerCase()
         .includes(search.trim().toLowerCase());
     const matchesSegment = segmentFilter === 'All' || horse.segment === segmentFilter;
-    return matchesSearch && matchesSegment && (!documentsOnly || Boolean(documentActionsById.get(horse.id)?.length));
+    return matchesSearch && matchesSegment;
   });
 
-  const gapCount = visibleHorses.filter((horse) => documentActionsById.get(horse.id)?.length).length;
+  const withGaps = matches.filter((horse) => documentActionsById.get(horse.id)?.length);
+  const gapCount = withGaps.length;
+  const filtered = documentsOnly ? withGaps : matches;
 
   const handleSavedHorseToggle = async (horseId: string) => {
     setTogglingListingId(horseId);

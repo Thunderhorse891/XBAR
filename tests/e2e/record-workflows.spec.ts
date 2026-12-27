@@ -85,6 +85,21 @@ test('Open Group keeps Young Stock filter across reload and excludes other group
   await page.reload();
   await expect(program).toHaveValue('Young Stock');
   await expect(page.locator('.horse-card')).toHaveCount(1);
-  await expect(page.locator('.horse-card')).not.toContainText('Other Test Horse');
+  const card = page.locator('.horse-card');
+  await expect(card).toContainText(/Young Test Horse/i);
+  await expect(card).not.toContainText(/Other Test Horse/i);
+  await expect(page.getByRole('button', { name: 'Document gaps (1)', exact: true })).toBeVisible();
+  const placeholder = card.locator('.horse-media-fallback__label');
+  await expect(placeholder).toBeVisible();
+  const caption = card.locator('.horse-card__media-bottom');
+  await expect(caption).toBeVisible();
+  const bounds = await placeholder.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await caption.boundingBox())!.y);
+  await expect(card.locator('.horse-card__fact strong')).toHaveCount(3);
+  for (const label of await card.locator('.horse-card__fact strong').all()) {
+    expect(
+      await label.evaluate((el) => el.scrollHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))),
+    ).toBe(true);
+  }
   await page.screenshot({ path: testInfo.outputPath('ranch-young-stock-filter.png'), fullPage: true });
 });

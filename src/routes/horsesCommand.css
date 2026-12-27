@@ -289,18 +289,89 @@
   background: var(--xbar-surface);
 }
 
-.hc-workspace .horse-card__image-fallback {
-  justify-content: flex-start;
-  padding-top: 56px;
+/* Reserve space for the caption even on multi-line names and missing photos. */
+.catalog .hc-workspace .horse-card__media {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  isolation: isolate;
+  height: auto;
+  padding-top: 120px;
+  background: var(--cat-paper);
+}
+.catalog .hc-workspace .horse-card__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.catalog .hc-workspace .horse-card__media-bottom {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  flex: none;
+}
+.catalog .hc-workspace .horse-card__image-fallback {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--cat-paper);
+  color: var(--cat-muted);
+  padding: 0 54px;
   gap: 6px;
 }
-
-.hc-workspace .horse-card__image-fallback .horse-media-fallback__mark {
+.catalog .hc-workspace .horse-media-fallback__mark {
   width: 50px;
   height: 50px;
   flex: none;
 }
-
+.catalog .hc-workspace .horse-card__facts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.catalog .hc-workspace .horse-card__fact {
+  display: grid;
+  grid-template-columns: minmax(6rem, 0.8fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 0;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--cat-rule);
+  border-radius: 0;
+}
+.catalog .hc-workspace .horse-card__fact strong {
+  font: 500 0.875rem/1.4 var(--cat-sans);
+  color: var(--cat-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.catalog .hc-workspace .horse-card__fact:last-child {
+  border-bottom: 1px solid var(--cat-rule);
+}
+.catalog .hc-workspace :is(.button, .icon-button) {
+  box-shadow: none !important;
+  background-image: none !important;
+}
+.catalog .hc-workspace .button--primary:not(.hc-visibility *) {
+  color: var(--cat-surface) !important;
+  background-color: var(--cat-action) !important;
+  border-color: var(--cat-action) !important;
+}
+.catalog .hc-workspace .hc-visibility button.button {
+  background: transparent !important;
+  color: var(--cat-muted) !important;
+}
+.catalog .hc-workspace .hc-visibility button.button[aria-pressed='true'] {
+  color: var(--cat-action) !important;
+  border-bottom-color: var(--cat-action) !important;
+}
 .hc-workspace .horse-card__footer {
   flex-direction: column;
   align-items: stretch;
