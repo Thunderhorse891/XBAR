@@ -461,6 +461,34 @@
     grid-column: 2;
   }
 }
+/* Keep two activity rows, the alert disclosure and the roster together
+   at phone sizes. Controls retain their 44px targets and text can wrap. */
+@media (max-width: 760px) {
+  .ranch-home:has(.ranch-focus details) {
+    gap: 12px;
+  }
+  .ranch-desk:has(.ranch-focus details) {
+    row-gap: 8px;
+  }
+  .ranch-focus:has(details) > .ranch-priority {
+    padding-block: 11px;
+  }
+  .ranch-register + .ranch-actions {
+    margin-top: 18px;
+  }
+  .ranch-focus summary {
+    font-size: 13px;
+  }
+  .ranch-desk:has(.ranch-focus details) .xb-event {
+    padding-block: 6px;
+    min-height: 54px;
+  }
+  .ranch-desk:has(.ranch-focus details) .xb-packet {
+    min-height: 106px;
+    padding-block: 12px;
+    margin-top: 4px;
+  }
+}
 @media (min-width: 1024px) {
   .catalog:not(.xb-night) .ranch-home .cat-title {
     color: var(--xbar-graphite);

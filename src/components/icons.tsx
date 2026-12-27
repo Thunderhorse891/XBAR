@@ -33,8 +33,7 @@ export function DashboardIcon(props: IconProps) {
 export function HorsesIcon(props: IconProps) {
   return (
     <IconBase {...props}>
-      <path d="M8 6.2c1.4-1.6 3.6-2.5 5.6-2.2 1.9.3 3.7 1.6 4.5 3.4.8 1.9.4 4.2-1 5.7l-1.7 1.8c-.6.6-1 1.5-1 2.4V20l-2-1.2L10 20v-3.1c0-.9-.3-1.8-.9-2.4l-1.5-1.6c-1.4-1.5-1.8-3.8-1.1-5.7.2-.5.4-.8.5-1Z" />
-      <path d="M10.7 7.6c.8.2 1.5.8 2 1.5" />
+      <path d="M4 21c0-6 1.5-10.6 6.8-15.1L13 2l1.4 4 3 2.3L21.5 15l-2.6 3-6.5-3.1-2.3.3M12.4 15q-3.2 2.9-1.7 6M15.4 10h.4M5 6q2.2-1.5 5.7-1.1" />
     </IconBase>
   );
 }
