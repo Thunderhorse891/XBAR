@@ -1,3 +1,4 @@
+import './catalogEntry.css';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { XbarMark } from '@/components/BrandMark';
@@ -465,17 +466,17 @@ export default function Login() {
     </p>
   );
 
-  const label = authMode === 'signin' ? 'System access' : selectedPlan ? `${selectedPlan} interest` : 'New workspace';
+  const label = authMode === 'signin' ? 'Welcome back' : selectedPlan ? `${selectedPlan} interest` : 'New workspace';
   const title = authMode === 'signin' ? 'Sign In' : 'Create Account';
   const description =
     authMode === 'signin'
       ? 'Sign in to your workspace.'
       : selectedPlan
-        ? `Create an account and set up your workspace. Your interest in ${selectedPlan} does not start a subscription.`
-        : 'Create a sign-in for your XBAR workspace. Creating an account does not start a subscription.';
+        ? `Your interest in ${selectedPlan} does not start a subscription.`
+        : 'Creating an account does not start a subscription.';
 
   return (
-    <main className="clean-entry-shell clean-entry-shell--brand-auth">
+    <main className="clean-entry-shell clean-entry-shell--brand-auth catalog-entry">
       <section
         ref={entryPanel}
         className={`clean-login-layout${confirmationEmail ? ' clean-login-layout--confirmation' : ''}`}
@@ -483,27 +484,16 @@ export default function Login() {
       >
         <aside className="clean-login-visual motion-brand-in" aria-label="XBAR brand">
           <div className="clean-login-visual__art-frame">
-            <img
-              className="clean-login-visual__art"
-              src="/brand/xbar-report-horse.png"
-              width="1672"
-              height="941"
-              fetchPriority="high"
-              alt="XBAR horse emblem"
-            />
+            <XbarMark title="XBAR" className="clean-login-visual__art" width="1672" height="941" />
           </div>
           <div className="clean-login-visual__copy">
-            <h2>
-              Your ranch.
-              <br />
-              In clear view.
-            </h2>
-            <p>Bring your horses, records, and next decisions together.</p>
+            <h2>Ready for sale day.</h2>
+            <p>From the first scan to a private buyer link.</p>
           </div>
           <ul className="clean-login-capabilities" aria-label="Workspace tools">
             <li>Horse records</li>
-            <li>Documents</li>
-            <li>Sale reports</li>
+            <li>Sale checks</li>
+            <li>Buyer packets</li>
           </ul>
         </aside>
 
@@ -512,14 +502,10 @@ export default function Login() {
             <span className="clean-brand__mark" aria-hidden="true">
               <XbarMark tone="mono" />
             </span>
-            <span>
-              <strong>XBAR</strong>
-              <small>Horse records</small>
-            </span>
           </a>
 
           <div className="clean-auth-card__header">
-            <p>{label}</p>
+            {(selectedPlan || confirmationEmail) && <p>{label}</p>}
             <h1 ref={entryHeading} tabIndex={-1}>
               {confirmationEmail
                 ? confirmation?.source === 'signin'

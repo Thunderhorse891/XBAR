@@ -468,7 +468,7 @@ test('one valid profile plus contradictory source group exposes review work with
   assert.match(route, /if \(result\.duplicateCount \|\| result\.heldForReviewCount\) \{\s*goToStage\('Review'\)/);
   assert.match(
     drawer,
-    /const destination =\s*result\.duplicateCount \|\| result\.heldForReviewCount\s*\? '\/documents\?stage=Review'/,
+    /const destination =\s*result\.warning \|\| result\.duplicateCount \|\| result\.heldForReviewCount\s*\? '\/documents\?stage=Review'/,
   );
 });
 
@@ -802,3 +802,107 @@ for (const existingMatch of [false, true]) {
     assert.equal(useXbarStore.getState().horses.length, 1);
   });
 }
+
+test('mixed registration and chip across profiles cannot attach, approve or create a duplicate', async () => {
+  const first = horse('BLUE MOON', '1234567');
+  const second = { ...horse('BLUE MOON II', '1234568'), microchipId: '985000000000002' };
+  useXbarStore.setState({ horses: [first, second] });
+  const result = await intake([
+    sourceFile('mixed-chip.txt', [
+      'Registered Name: BLUE MOON',
+      'Registration Number: 1234567',
+      'Microchip: 985000000000002',
+    ]),
+  ]);
+  assert.deepEqual(result.createdHorseIds, []);
+  const state = useXbarStore.getState();
+  const [doc] = state.documents;
+  assert.equal(doc.horseId, undefined, 'another horse owns the printed chip');
+  assert.equal(state.reviewDocument(doc.id, first.id).ok, false);
+  assert.equal(state.reviewDocument(doc.id, second.id).ok, false);
+  assert.equal(state.createHorseFromDocument(doc.id).ok, false);
+  assert.equal(useXbarStore.getState().horses.length, 2);
+});
+
+test('reviewed dates stay distinct from source text and are bound to these original bytes', async () => {
+  const { documentWithFreshSource } = await import('../../src/lib/ownershipDocumentReview.ts');
+  const { documentDateSourceKey } = await import('../../src/lib/documentDateReview.ts');
+  const target = horse('BLUE MOON', '1234567');
+  useXbarStore.setState({ horses: [target] });
+  await intake([
+    sourceFile('coggins.txt', [
+      'Coggins',
+      'Horse Name: BLUE MOON',
+      'Registration Number: 1234567',
+      'Date blood drawn: unclear',
+      'Test Date: 12/17/2026',
+    ]),
+  ]);
+  const state = useXbarStore.getState();
+  const [doc] = state.documents;
+  const review = { sourceKey: documentDateSourceKey(doc), values: { collectionDate: '2026-12-15' } };
+  assert.equal(doc.entities.collectionDate, undefined);
+  assert.equal(state.reviewDocument(doc.id, target.id, false, { ...review, sourceKey: 'stale' }).ok, false);
+  assert.equal(
+    state.reviewDocument(doc.id, target.id, false, { ...review, values: { collectionDate: '2026-02-30' } }).ok,
+    false,
+  );
+  assert.equal(
+    state.reviewDocument(doc.id, target.id, false, { ...review, values: { registrationNumber: '9999999' } }).ok,
+    false,
+  );
+  assert.equal(state.reviewDocument(doc.id, target.id, false, review).ok, true);
+  const approved = JSON.parse(JSON.stringify(useXbarStore.getState().documents[0]));
+  assert.equal(approved.extractedTextPreview, doc.extractedTextPreview);
+  assert.equal(approved.entities.collectionDate, '2026-12-15');
+  assert.equal(approved.entities.testDate, '2026-12-17');
+  assert.equal(documentWithFreshSource(approved).entities.collectionDate, '2026-12-15');
+  assert.equal(
+    documentWithFreshSource({ ...approved, contentSha256: 'a'.repeat(64) }).entities.collectionDate,
+    undefined,
+  );
+  assert.equal(
+    documentWithFreshSource({ ...approved, extractedTextPreview: 'New source' }).entities.collectionDate,
+    undefined,
+  );
+});
+
+test('a name match cannot claim another profile’s registration, even on manual selection', async () => {
+  const target = horse('BLUE MOON', '');
+  const existing = horse('RED SUN', '1234567');
+  for (const horseId of [undefined, target.id]) {
+    useXbarStore.setState({ horses: [target, existing], documents: [] });
+    const result = await useXbarStore.getState().createDocumentIntake({
+      files: [paper('BLUE MOON', '1234567')],
+      horseId,
+      source: 'Bulk Intake',
+      uploadedBy: 'Synthetic',
+    });
+    assert.equal(result.ok, true);
+    const state = useXbarStore.getState();
+    const [doc] = state.documents;
+    assert.equal(doc.horseId, undefined);
+    assert.equal(state.reviewDocument(doc.id, target.id).ok, false);
+    assert.equal(state.reviewDocument(doc.id, existing.id).ok, false);
+  }
+});
+
+test('resolving an incorrect selection clears only the assignment warning', async () => {
+  const wrong = horse('RED SUN', '7654321');
+  const correct = horse('BLUE MOON', '1234567');
+  useXbarStore.setState({ horses: [wrong, correct] });
+  await useXbarStore.getState().createDocumentIntake({
+    files: [paper('BLUE MOON', '1234567')],
+    horseId: wrong.id,
+    source: 'Bulk Intake',
+    uploadedBy: 'Synthetic',
+  });
+  const state = useXbarStore.getState();
+  const [doc] = state.documents;
+  assert.equal(doc.horseId, undefined);
+  assert.equal(state.reviewDocument(doc.id, correct.id).ok, true);
+  const [reviewed] = useXbarStore.getState().documents;
+  assert.equal(reviewed.processingNote, '');
+  assert.equal(reviewed.batchReviewNote, undefined);
+  assert.equal(reviewed.horseId, correct.id);
+});

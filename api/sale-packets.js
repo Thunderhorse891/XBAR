@@ -3,6 +3,7 @@ import { readJsonBody, sendJson, getQuery } from './_lib/http.js';
 import { requireWorkspaceAccess } from './_lib/supabase-admin.js';
 import { requireRoleCapability } from './_lib/permissions.js';
 import {
+  SALE_PACKET_WINDOW_DAYS,
   checkSalePacketCapacity,
   checkStorageCapacity,
   getWorkspaceEntitlements,
@@ -12,6 +13,7 @@ import { loadHorseContext } from './_lib/horse-context.js';
 import { createSectionedPdf, assemblePacketPdf } from './_lib/pdf.js';
 import { sendEmail } from './_lib/email.js';
 import { recordAuditEvent } from './_lib/audit.js';
+import { PublicOperationError } from './_lib/public-operation-error.js';
 import { buildServerSaleCredential, ownershipReviewSummary } from './_lib/sale-credential.js';
 import { enforceRateLimit } from './_lib/rate-limit.js';
 import { applyCors } from './_lib/cors.js';
@@ -31,10 +33,7 @@ import {
 const DOCUMENT_BUCKET =
   process.env.SUPABASE_DOCUMENT_BUCKET || process.env.VITE_SUPABASE_DOCUMENT_BUCKET || 'horse-documents';
 const PACKET_BUCKET = process.env.SUPABASE_SALE_PACKET_BUCKET || 'sale-packets';
-// Buyer download links live 72 hours, not 1: a buyer forwards the packet to a
-// partner, opens it on the weekend, or sits on it before deciding. A 1-hour
-// link that dies before they look is a dead end; the email tells them exactly
-// how to get a fresh one.
+// Seller master signing only. Buyer links are revocable and expire in the database.
 const SIGNED_URL_TTL_SECONDS = 72 * 3600;
 const MAX_PACKET_ATTACHMENTS = 20;
 
@@ -50,6 +49,26 @@ const MAX_PACKET_ATTACHMENTS = 20;
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'Xbarje@gmail.com';
 
 const RATE_LIMIT = { bucket: 'sale-packets', limit: 20, windowSeconds: 60 };
+
+// Buyer links carry a bearer token. Use deployment configuration only, never
+// a request header. Old xbar.app settings point at a domain XBAR does not own.
+export function packetAppOrigin(env = process.env) {
+  for (const configured of [env.PUBLIC_APP_URL, env.VITE_PUBLIC_APP_URL]) {
+    if (!configured) continue;
+    try {
+      const url = new URL(configured);
+      if (url.protocol !== 'https:' || url.username || url.password) continue;
+      if (/(^|\.)xbar\.app$/.test(url.hostname.replace(/\.+$/, ''))) continue;
+      return url.origin;
+    } catch {
+      // Ignore invalid settings before creating a share.
+    }
+  }
+  if (env.VERCEL_ENV === 'preview' && /^[a-z0-9-]+\.vercel\.app$/i.test(env.VERCEL_URL || '')) {
+    return 'https://' + env.VERCEL_URL;
+  }
+  return 'https://xbar-horse-management-app.vercel.app';
+}
 
 export default async function handler(req, res) {
   if (!applyCors(req, res, { methods: 'GET, POST, OPTIONS' })) {
@@ -238,14 +257,7 @@ export default async function handler(req, res) {
       sellerIdentity: identity,
       packetBranding,
     });
-    const appOrigin =
-      process.env.PUBLIC_APP_URL ||
-      process.env.VITE_PUBLIC_APP_URL ||
-      (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-      // Never print a dead relative path on the packet: without a configured
-      // public URL the verify link falls back to the canonical domain.
-      'https://xbar.app';
-    // The SPA (and its public routes) is served under /app — the router basename.
+    const appOrigin = packetAppOrigin();
     /*
      * Built here, not earlier: the download loop above appends to `unavailable`
      * too, so a file that was selected and then failed to come out of storage
@@ -255,7 +267,6 @@ export default async function handler(req, res) {
 
     // Point verification straight at the canonical path so the link never depends
     // on a bare-path redirect resolving first.
-    const verifyUrl = `${appOrigin}/app/verify/${packetId}`;
 
     const coverBytes = await createSectionedPdf({
       title: `Sale Packet: ${context.horse.name}`,
@@ -307,9 +318,9 @@ export default async function handler(req, res) {
           lines: [
             `Seal code: ${seal.sealCode}`,
             `Packet code: ${packetId}`,
-            `Verify this packet: ${verifyUrl}`,
+            'Private seller master. Publish a reviewed buyer copy from Sale Packets.',
             'XBAR sealed these facts on its servers when this packet was made.',
-            'If the packet was altered afterward, the verification page will not match.',
+            `Manage private links at ${appOrigin}/app/sale-packets.`,
           ],
         },
       ],
@@ -344,31 +355,43 @@ export default async function handler(req, res) {
       return sendJson(res, 502, { ok: false, message: `Failed to store sale packet: ${uploadError.message}` });
     }
 
-    const { error: recordError } = await supabase.from('sale_packets').upsert({
-      workspace_id: workspaceId,
-      packet_id: packetId,
-      horse_id: horseId,
-      created_by_user_id: user.id,
-      packet_pdf_path: packetPath,
-      watermark_text: watermarkText,
-      shared_with_email: buyerEmail,
-      document_ids: includedDocs.map((doc) => doc.document_id),
-      status: 'ready',
-      size_bytes: packetSizeBytes,
-      payload: { buyerName, unavailable, attachmentCount: attachments.length, seal },
+    const { data: issued, error: recordError } = await supabase.rpc('xbar_issue_sale_packet', {
+      p_delivery: {
+        workspace_id: workspaceId,
+        packet_id: packetId,
+        horse_id: horseId,
+        created_by_user_id: user.id,
+        packet_pdf_path: packetPath,
+        watermark_text: watermarkText,
+        // NOT NULL on sale_packets. Issuing a seller master never sends it.
+        shared_with_email: '',
+        document_ids: includedDocs.map((doc) => doc.document_id),
+        size_bytes: packetSizeBytes,
+        payload: { buyerName, unavailable, attachmentCount: attachments.length },
+      },
+      p_seal: { ...seal, sellerOnly: true },
     });
-    if (recordError) {
-      // Row rejected after the object was written (e.g. the storage trigger on a
-      // concurrent request that passed the preflight). Delete the orphan and
-      // report the failure instead of signing a URL to an unrecorded packet.
-      await supabase.storage.from(PACKET_BUCKET).remove([packetPath]);
-      const overLimit = /storage limit/i.test(recordError.message);
+    if (recordError || issued !== true) {
+      // A definitive PostgreSQL or missing-RPC rejection cannot have committed.
+      // An ambiguous transport response might have committed; do not delete a
+      // possibly recorded PDF or send its signed link without confirmation.
+      const errorCode = recordError?.code || '';
+      const rejected = /^(?:22|23|42|P0)[0-9A-Z]{3}$/.test(errorCode) || errorCode === 'PGRST202';
+      if (rejected) await supabase.storage.from(PACKET_BUCKET).remove([packetPath]);
+      if (errorCode === 'P0001' && recordError?.details === 'xbar_sale_packet_allowance_reached') {
+        return sendJson(res, 403, {
+          ok: false,
+          code: 'sale_packet_limit_reached',
+          message: `This packet would exceed the plan's sale packet allowance per ${SALE_PACKET_WINDOW_DAYS} days. The allowance renews as earlier packets pass ${SALE_PACKET_WINDOW_DAYS} days, and reopening or resending a packet never uses it.`,
+        });
+      }
+      const overLimit = /storage limit/i.test(recordError?.message || '');
       return sendJson(res, overLimit ? 403 : 502, {
         ok: false,
         code: overLimit ? 'storage_limit_reached' : undefined,
         message: overLimit
           ? `This sale packet would exceed the plan's ${entitlements.limits.storageLimitGb} GB storage limit. Upgrade to continue.`
-          : `Failed to record sale packet: ${recordError.message}`,
+          : `Failed to record sale packet: ${recordError?.message || 'Issuance was not confirmed.'}`,
       });
     }
 
@@ -377,44 +400,8 @@ export default async function handler(req, res) {
       .createSignedUrl(packetPath, SIGNED_URL_TTL_SECONDS);
     const downloadUrl = signed?.signedUrl || '';
 
-    let emailResult = { ok: false, skipped: true };
-    if (buyerEmail && downloadUrl) {
-      // The buyer sees the email as coming from the ranch, not the platform:
-      // From carries the ranch's business name, replies go to the seller's ops
-      // email, and the signature names the ranch with the support contact. No
-      // phone or postal address is on file, so the signature carries neither —
-      // invented contact details on a legal-adjacent document are worse than none.
-      // Quick-start placeholders are filtered by sellerIdentity above: the
-      // email must not present an invented company/ranch/mailbox as the seller.
-      const sellerDisplayName = identity.business || identity.ranch;
-      const replyTo = identity.email || user?.email || '';
-      const senderName = identity.display || 'A horse seller';
-      const esc = (value) =>
-        String(value ?? '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      const signatureLines = ['—', sellerDisplayName, SUPPORT_EMAIL].filter(Boolean);
-      const emailText =
-        `${senderName} shared a sale packet for ${context.horse.name}.\n\n` +
-        `Download the packet here (link expires in 72 hours): ${downloadUrl}\n\n` +
-        `If the link has expired, reply to this email or contact the seller and they'll send you a fresh one.\n\n` +
-        signatureLines.join('\n');
-      emailResult = await sendEmail({
-        to: buyerEmail,
-        fromName: sellerDisplayName,
-        replyTo,
-        subject: `Sale packet for ${context.horse.name}`,
-        text: emailText,
-        html:
-          `<p>${esc(senderName)} shared a sale packet for <strong>${esc(context.horse.name)}</strong>.</p>` +
-          `<p><a href="${esc(downloadUrl)}">Download the packet</a> (link expires in 72 hours).</p>` +
-          `<p>If the link has expired, reply to this email or contact the seller and they&rsquo;ll send you a fresh one.</p>` +
-          `<p>${signatureLines.map(esc).join('<br>')}</p>`,
-      });
-    }
-
+    // Generating the private seller master cannot authorize delivery.
+    // The reviewed link handler is the only caller that can send buyer mail.
     await recordAuditEvent(supabase, {
       workspaceId,
       actorUserId: user.id,
@@ -425,7 +412,7 @@ export default async function handler(req, res) {
         horseId,
         documents: includedDocs.length,
         buyerEmail: buyerEmail ? 'set' : '',
-        emailed: Boolean(emailResult.ok),
+        emailed: false,
         sealCode: seal.sealCode,
       },
     });
@@ -440,9 +427,9 @@ export default async function handler(req, res) {
       watermarkText,
       includedDocumentIds: includedDocs.map((doc) => doc.document_id),
       unavailableDocuments: unavailable,
-      emailed: Boolean(emailResult.ok),
-      emailMessage: emailResult.message || '',
-      verifyUrl,
+      emailed: false,
+      emailMessage: buyerEmail ? 'Review the buyer copy before sending a link.' : '',
+      verifyUrl: undefined,
       seal: {
         version: seal.version,
         anchor: seal.anchor,
@@ -453,7 +440,14 @@ export default async function handler(req, res) {
       },
     });
   } catch (error) {
-    return sendJson(res, 500, { ok: false, message: `Sale packet assembly failed: ${error.message}` });
+    console.warn('xbar_sale_packet_unavailable', { reason: 'assembly_or_receipt_failed' });
+    return sendJson(res, 500, {
+      ok: false,
+      message:
+        error instanceof PublicOperationError
+          ? error.message
+          : 'The sale packet could not be prepared. Try again or contact support.',
+    });
   }
 }
 
@@ -513,4 +507,41 @@ async function listPackets(res, access, horseId) {
   }));
 
   return sendJson(res, 200, { ok: true, packets });
+}
+
+export async function sendApprovedPacketEmail({ identity, user, buyerEmail, horseName, downloadUrl }) {
+  // The buyer sees the email as coming from the ranch, not the platform:
+  // From carries the ranch's business name, replies go to the seller's ops
+  // email, and the signature names the ranch with the support contact. No
+  // phone or postal address is on file, so the signature carries neither —
+  // invented contact details on a legal-adjacent document are worse than none.
+  // Quick-start placeholders are filtered by sellerIdentity above: the
+  // email must not present an invented company/ranch/mailbox as the seller.
+  const sellerDisplayName = identity.business || identity.ranch;
+  const replyTo = identity.email || user?.email || '';
+  const senderName = identity.display || 'A horse seller';
+  const esc = (value) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  const signatureLines = ['—', sellerDisplayName, SUPPORT_EMAIL].filter(Boolean);
+  const emailText =
+    `${senderName} shared a sale packet for ${horseName}.\n\n` +
+    `Open the reviewed packet (link expires in 72 hours): ${downloadUrl}\n\n` +
+    `If the link has expired, reply to this email or contact the seller and they'll send you a fresh one.\n\n` +
+    signatureLines.join('\n');
+  return sendEmail({
+    to: buyerEmail,
+    fromName: sellerDisplayName,
+    replyTo,
+    subject: `Sale packet for ${horseName}`,
+    text: emailText,
+    html:
+      `<p>${esc(senderName)} shared a sale packet for <strong>${esc(horseName)}</strong>.</p>` +
+      `<p><a href="${esc(downloadUrl)}">Open the reviewed packet</a> (link expires in 72 hours).</p>` +
+      `<p>If the link has expired, reply to this email or contact the seller and they&rsquo;ll send you a fresh one.</p>` +
+      `<p>${signatureLines.map(esc).join('<br>')}</p>`,
+  });
 }

@@ -1,5 +1,6 @@
 import { ownershipReviewBlockers } from './ownershipDocumentReview.js';
 import { CURRENT_COGGINS_DAYS, hasCurrentReadyDocument } from './documentCurrency.js';
+import { assessSaleRequirements, meetsRule } from './saleRequirements.js';
 import type { DocumentRecord, HorseRecord, OwnershipRecord } from '../types/xbar.js';
 
 export type SaleHold = {
@@ -37,7 +38,21 @@ export function buildSaleHold(
   );
 
   if (horse.status === 'Medical Review') reasons.push('Medical Review blocks sale release.');
-  if (!hasCurrentCoggins(documents, horse.id, now)) reasons.push('Current Coggins is missing.');
+  if (horse.sale?.requirements === undefined) {
+    // Preserve the existing internal hold for legacy records. It cannot establish
+    // sale eligibility or authorize document sharing.
+    if (!hasCurrentCoggins(documents, horse.id, now)) reasons.push('Current Coggins is missing.');
+  } else {
+    const { sale, error } = assessSaleRequirements(horse, documents, now);
+    if (error) reasons.push(`Check sale rules. ${error}`);
+    // Pickup gaps remain visible in the seller's checklist. They are not due
+    // at sale and must never become pre-sale holds.
+    for (const check of sale) {
+      if (meetsRule(check)) continue;
+      const cutoff = check.cutoff ? ` Collection must be on or after ${check.cutoff}.` : '';
+      reasons.push(`${check.type} required before sale on ${check.deadline}. ${check.detail}${cutoff}`);
+    }
+  }
   if (!ownershipRecord) reasons.push('Ownership record is missing.');
   if (ownershipRecord && ownershipRecord.transferStatus !== 'Clear')
     reasons.push(`Transfer status is ${ownershipRecord.transferStatus}.`);

@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
-import { extractRegistrationFields, detectMultipleHorses } from '../../api/_lib/document-extraction.js';
+import {
+  detectMultipleHorses,
+  extractDocument,
+  extractRegistrationFields,
+  groupExtractionsIntoCandidates,
+} from '../../api/_lib/document-extraction.js';
 
 test('a parent color cannot supply the subject color', () => {
   assert.equal(extractRegistrationFields('Horse Name: SPIRIT\nDam: PRETTY HORSE\nColor: Bay').color, undefined);
@@ -988,4 +993,29 @@ test('the server parent-field boundary matrix stays in step with the browser', (
   assert.equal(PARENT_BOUNDARY_CORPUS.length, PARENT_BOUNDARY_FIELDS.length * 2 * 2 * (3 * 3 + 2));
   assert.equal(PARENT_ASSERTION_CORPUS.length, 5 * 2 * 4 * 3 * 2);
   assert.equal(matrix(serverSource), matrix(clientSource));
+});
+
+test('a health certificate with a conflicting horse registration cannot join by name', () => {
+  const records = [
+    ['registration', 'Certificate of Registration\nHorse Name: STAR\nRegistration Number: AQHA 111111'],
+    ['certificate', 'Certificate of Veterinary Inspection\nHorse Name: STAR\nRegistration Number: AQHA 222222'],
+  ].map(([ref, text]) => ({ ref, ...extractDocument({ text, ocrConfidence: 0.99 }) }));
+  const candidates = groupExtractionsIntoCandidates(records);
+  assert.equal(records[1].documentType, 'health_cert');
+  assert.equal(records[1].extractedData.registrationNumber, 'AQHA222222');
+  assert.deepEqual(
+    candidates.map((candidate) => candidate.documentRefs),
+    [['registration'], ['certificate']],
+  );
+  assert.ok(candidates.every((candidate) => candidate.ambiguous));
+});
+
+test('a labeled blood draw date is retained on a negative Coggins', () => {
+  const record = extractDocument({
+    text: 'Equine Infectious Anemia Test Chart\nHorse Name: STAR\nDate blood drawn: 04/01/2026\nTest Result: Negative',
+    ocrConfidence: 0.99,
+  });
+  assert.equal(record.documentType, 'coggins');
+  assert.equal(record.extractedData.result, 'negative');
+  assert.equal(record.extractedData.testDate, '2026-04-01');
 });

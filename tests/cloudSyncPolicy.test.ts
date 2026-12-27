@@ -89,7 +89,7 @@ test('resolving a conflict by hand unlocks autosave on both paths', async () => 
     ['Pull cloud', pull],
   ] as const) {
     assert.match(
-      handler,
+      handler.replace(/^\s*\/\/.*$/gm, ''),
       /if \(result\.ok\) \{\s*unlockAutosaveAfterManualSync\([^;]+\);/,
       `${name} is one of the two choices the conflict-lock message offers, so it must clear the lock`,
     );
@@ -97,7 +97,7 @@ test('resolving a conflict by hand unlocks autosave on both paths', async () => 
   assert.match(push, /unlockAutosaveAfterManualSync\(result\.recoveryContext\)/);
   assert.match(
     pull,
-    /unlockAutosaveAfterManualSync\('recoveryContext' in remote \? remote\.recoveryContext : undefined\)/,
+    /unlockAutosaveAfterManualSync\(\s*'recoveryContext' in remote \? remote\.recoveryContext : undefined,\s*exportWorkspaceBackup\(\),?\s*\)/,
   );
 });
 
@@ -112,7 +112,7 @@ test('the unlock cannot promote a workspace that is still hydrating', async () =
    * workspace, which is the failure `vaultOwner` exists to prevent.
    */
   const unlock = store.slice(
-    store.indexOf('unlockAutosaveAfterManualSync: (context)'),
+    store.indexOf('unlockAutosaveAfterManualSync: (context, installedBackup)'),
     store.indexOf('  sendMagicLink: async'),
   );
   assert.match(

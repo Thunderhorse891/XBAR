@@ -63,7 +63,7 @@ export function buildBuyerPacketReleaseGate(params: {
     });
 
   if (packet.score < 84) {
-    const reason = `Buyer packet score is ${packet.score}; release requires 84 or higher.`;
+    const reason = remediations[0]?.reason ?? 'Review the missing or incomplete items in the buyer packet.';
     blockers.push(reason);
     remediations.push({
       ...(remediations[0] ?? packetRequirementAction('record', params.horse, params.documents)),

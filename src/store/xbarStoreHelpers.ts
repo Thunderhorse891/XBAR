@@ -31,6 +31,7 @@ import { createOwnershipRecord, normalizeOwnershipRecord } from '@/store/xbarSto
 import { getCapabilityDeniedMessage, hasRoleCapability } from '@/lib/permissions';
 import type {
   AuditEvent,
+  BreedingRecordDetails,
   BuyerRoomEvent,
   DocumentFact,
   DocumentRecord,
@@ -46,6 +47,7 @@ import type {
   SharedAccessSnapshot,
   SharedListingRecord,
   SubscriptionProfile,
+  TimelineEvent,
   WorkspaceAccessRole,
   WorkspaceInvitationRecord,
   WorkspaceMemberRecord,
@@ -1207,6 +1209,11 @@ export function canRestorePersistedState(raw: unknown): boolean {
         'entities.dam',
         'entities.damRegistration',
         'entities.ownerName',
+        'entities.microchipId',
+        'entities.collectionDate',
+        'entities.testDate',
+        'entities.issueDate',
+        'entities.expirationDate',
         'entities.examDate',
         'entities.veterinarian',
         'entities.transferStatus',
@@ -2246,8 +2253,10 @@ export function promoteDocument(
 ): HorseRecord {
   const nextDocumentIds = horse.documents.includes(document.id) ? horse.documents : [...horse.documents, document.id];
   const nextFacts = [...horse.documentFacts];
+  // A chip identifies the source. Keep it out of ordinary derived facts;
+  // putting it on the profile is a separate explicit seller action.
   Object.entries(document.entities)
-    .filter(([, value]) => Boolean(value))
+    .filter(([label, value]) => label !== 'microchipId' && Boolean(value))
     .forEach(([label, value]) => {
       const factId = `${document.id}-${label}`;
       if (!nextFacts.some((fact) => fact.id === factId)) {
@@ -2310,6 +2319,8 @@ export function createTimelineEvent(params: {
   category: 'Medical' | 'Breeding' | 'Ownership' | 'Sales' | 'Operations';
   status?: string;
   severity?: 'low' | 'medium' | 'high';
+  details?: BreedingRecordDetails;
+  completionState?: TimelineEvent['completionState'];
 }) {
   return {
     id: createId('event'),
@@ -2320,6 +2331,8 @@ export function createTimelineEvent(params: {
     category: params.category,
     status: params.status,
     severity: params.severity,
+    ...(params.details ? { details: params.details } : {}),
+    ...(params.completionState ? { completionState: params.completionState } : {}),
   } as const;
 }
 

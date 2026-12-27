@@ -17,6 +17,7 @@ import './styles/brandTokens.css';
 import './index.css';
 import './styles/motion.css';
 import './mobilePolish.css';
+import './styles/sellerShell.css';
 
 // Older web/mobile clients issued public profile links in the fragment.
 // BrowserRouter cannot read them. Migrate before it mounts, without touching

@@ -11,6 +11,7 @@ import { useUiStore, type QuickCreateRequest } from '@/store/useUiStore';
 import { useCloudStore } from '@/store/useCloudStore';
 import { getWorkspacePersistReceipt, type WorkspacePersistReceipt } from '@/lib/workspaceStorage';
 import { readRecordsOwner } from '@/lib/recordsOwner';
+import { workspaceWriteBlockReason } from '@/lib/workspaceWriteGate';
 import { useXbarStore } from '@/store/useXbarStore';
 import { PRICED_BY_UNIT_CATEGORIES, parseReceiptQuantity } from '@/store/xbarStoreLogic';
 import { events, track } from '@/lib/telemetry';
@@ -223,6 +224,10 @@ export function GlobalCreateDrawer() {
   useLayoutEffect(() => {
     latestLocationKey.current = location.key;
   }, [location.key]);
+  // Browser history changes before a lazy route finishes rendering. A
+  // transition already in progress at submit must not look like a later Back.
+  const submittedEntry = useRef('');
+  const activeEntry = () => globalThis.history?.state?.key ?? latestLocationKey.current;
   const request = useUiStore((s) => s.quickCreate);
   const closeQuickCreate = useUiStore((s) => s.closeQuickCreate);
   const openQuickCreate = useUiStore((s) => s.openQuickCreate);
@@ -325,6 +330,12 @@ export function GlobalCreateDrawer() {
       setFormError('The ranch or account changed. Close this form and reopen it before continuing.');
       return;
     }
+    const blocked = workspaceWriteBlockReason(useCloudStore.getState(), readRecordsOwner());
+    if (blocked) {
+      reportError(blocked);
+      return;
+    }
+    submittedEntry.current = activeEntry();
     submitting.current = true;
     setBusy(true);
     setFormError('');
@@ -343,7 +354,7 @@ export function GlobalCreateDrawer() {
       }
     }
   };
-  const finish = async (result: { ok: boolean; message: string }, go?: string) => {
+  const finish = async (result: { ok: boolean; message: string; warning?: boolean }, go?: string) => {
     if (!current()) return;
     track(events.createSubmitted, { action, ok: result.ok });
     if (!result.ok) {
@@ -368,17 +379,17 @@ export function GlobalCreateDrawer() {
     const message = result.message.trim().replace(/\.$/, '');
     pushToast({
       id: 'quick-create-feedback',
-      title: persisted ? action : 'Device save not confirmed',
+      title: persisted ? (result.warning ? 'Original files need attention' : action) : 'Device save not confirmed',
       message: persisted
         ? `${message}. ${action === 'Upload Document' ? 'Queue state saved' : 'Saved'} on this device.${context.user ? ' Cloud sync runs separately; check Cloud status.' : ''}`
         : `${message}. This change may exist only in this session. Keep XBAR open and free up device storage before reloading.`,
-      tone: persisted ? (action === 'Upload Document' ? 'info' : 'success') : 'warning',
+      tone: persisted && !result.warning ? (action === 'Upload Document' ? 'info' : 'success') : 'warning',
       ...(persisted ? {} : { duration: Infinity }),
     });
     // The mutation already happened, even when durable storage failed. Do not
     // leave a create button that would duplicate the record on a retry.
     close();
-    if (go && latestLocationKey.current === location.key) navigate(go);
+    if (go && submittedEntry.current === activeEntry()) navigate(go);
   };
 
   const submitAnimal = () => {
@@ -477,7 +488,7 @@ export function GlobalCreateDrawer() {
     // extracted registration facts are immediately visible.
     const createdHorseIds = result.createdHorseIds ?? [];
     const destination =
-      result.duplicateCount || result.heldForReviewCount
+      result.warning || result.duplicateCount || result.heldForReviewCount
         ? '/documents?stage=Review'
         : createdHorseIds.length === 1
           ? `/horses/${createdHorseIds[0]}`
@@ -510,6 +521,7 @@ export function GlobalCreateDrawer() {
     return finish(result.ok ? { ok: true, message: 'Health record added to the horse timeline' } : result, '/medical');
   };
 
+  const breedingDate = f.date ?? todayIso();
   const submitBreedingRecord = () => {
     const title = (f.title ?? '').trim();
     const notes = (f.notes ?? '').trim();
@@ -517,11 +529,15 @@ export function GlobalCreateDrawer() {
       reportError('Pick a horse, then enter a title and a short note.');
       return;
     }
+    if (!breedingDate.trim()) {
+      reportError('Enter a breeding record date.');
+      return;
+    }
     const result = addBreedingEvent(selectedHorseId, {
       title,
       body: notes,
       author: actor,
-      date: (f.date ?? '').trim() || todayIso(),
+      date: breedingDate.trim(),
     });
     return finish(
       result.ok ? { ok: true, message: 'Breeding record added to the horse timeline' } : result,
@@ -654,6 +670,12 @@ export function GlobalCreateDrawer() {
             hidden
             onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
           />
+          {busy &&
+            intakeProgress?.files?.map((file) => (
+              <span role="status" key={file.id} style={{ overflowWrap: 'anywhere' }}>
+                {file.name} · {file.status}
+              </span>
+            ))}
           {horses.length > 0 ? (
             <Pick
               label="Link to horse (optional)"
@@ -724,7 +746,7 @@ export function GlobalCreateDrawer() {
         <div className="xs-form">
           {horsePicker}
           <Text label="Title" placeholder="e.g. Preg check — 45 days" value={f.title ?? ''} onChange={set('title')} />
-          <Text label="Date" type="date" value={f.date ?? todayIso()} onChange={set('date')} />
+          <Text label="Date" type="date" value={breedingDate} onChange={set('date')} />
           <Area
             label="Notes"
             placeholder="Stallion, result, vet, next step…"

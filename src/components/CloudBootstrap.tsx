@@ -1,3 +1,4 @@
+import { pendingDocuments } from '@/store/documentUploadRecovery';
 import { readRecordsOwner } from '@/lib/recordsOwner';
 import { useEffect, useRef } from 'react';
 import { isRelationalCloudEnabled } from '@/lib/platformConfig';
@@ -27,6 +28,7 @@ export function CloudBootstrap() {
   const workspaceRole = useCloudStore((state) => state.workspaceRole);
   const autosaveReady = useCloudStore((state) => state.autosaveReady);
   const autosaveUnlocked = useCloudStore((state) => state.autosaveUnlocked);
+  const manualCloudCopy = useCloudStore((state) => state.manualCloudCopy);
   const setLastSyncAt = useCloudStore((state) => state.setLastSyncAt);
   const setSyncState = useCloudStore((state) => state.setSyncState);
   const setWorkspaceAccessProfile = useCloudStore((state) => state.setWorkspaceAccessProfile);
@@ -37,6 +39,49 @@ export function CloudBootstrap() {
   const importWorkspaceBackup = useXbarStore((state) => state.importWorkspaceBackup);
   const exportWorkspaceBackup = useXbarStore((state) => state.exportWorkspaceBackup);
   const workspaceHydrated = useWorkspaceHydrated();
+  const uploadUser = session?.user.id;
+  // Resume only after reconciliation. A failed attempt stays in Documents
+  // for manual retry; normal renders and autosaves never create a retry loop.
+  useEffect(() => {
+    if (!workspaceHydrated || !uploadUser || !workspaceId || !autosaveReady || !autosaveUnlocked) return;
+    let active = true;
+    let running = false;
+    const resume = async () => {
+      if (running || !navigator.onLine) return;
+      running = true;
+      try {
+        for (const entry of await pendingDocuments(uploadUser, workspaceId)) {
+          const state = useXbarStore.getState();
+          if (!active) return;
+          if (state.documents.some((d) => d.id === entry.pendingUpload?.documentId && d.state === 'Archived')) continue;
+          const result = await state.retryDocumentUpload(entry.key);
+          if (active && !result.cloudSaved)
+            pushToast({
+              id: 'document-retry',
+              title: 'Upload needs attention',
+              message: result.message,
+              tone: 'warning',
+            });
+        }
+      } catch {
+        if (active)
+          pushToast({
+            id: 'document-retry',
+            title: 'Pending uploads unavailable',
+            message: 'Check this browser’s storage and reopen Documents.',
+            tone: 'warning',
+          });
+      } finally {
+        running = false;
+      }
+    };
+    void resume();
+    window.addEventListener('online', resume);
+    return () => {
+      active = false;
+      window.removeEventListener('online', resume);
+    };
+  }, [workspaceHydrated, uploadUser, workspaceId, autosaveReady, autosaveUnlocked, pushToast]);
   const hydrationKeyRef = useRef('');
   /*
    * Which hydration run is allowed to write.
@@ -73,6 +118,21 @@ export function CloudBootstrap() {
    * to match the cloud's; a save then writes every record, as before.
    */
   const lastPersistedBackupRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    const current = useCloudStore.getState();
+    if (
+      !manualCloudCopy ||
+      manualCloudCopy.userId !== current.session?.user.id ||
+      manualCloudCopy.workspaceId !== current.workspaceId
+    )
+      return;
+    // Unlocking alone left the old device copy as the autosave baseline.
+    // The freshly pulled records were then treated as local edits and saved
+    // back against unrelated history, producing false concurrency conflicts.
+    lastPersistedBackupRef.current = manualCloudCopy.backup;
+    lastPersistedSignatureRef.current = serializeWorkspaceBackup(manualCloudCopy.backup);
+  }, [manualCloudCopy]);
 
   useEffect(() => {
     let dispose: (() => void) | void;
@@ -198,11 +258,17 @@ export function CloudBootstrap() {
      * mark it as already in the cloud, and neither the diff nor the autosave
      * signature would ever send it.
      */
-    const finish = (unlocked: boolean, state: 'idle' | 'error', message: string, matched: unknown = null) => {
+    const finish = (
+      unlocked: boolean,
+      state: 'idle' | 'error',
+      message: string,
+      matched: unknown = null,
+      conflict = false,
+    ) => {
       if (!owns()) return;
       lastPersistedSignatureRef.current = serializeWorkspaceBackup(matched ?? exportWorkspaceBackup());
       lastPersistedBackupRef.current = matched;
-      setSyncState(state, message);
+      setSyncState(state, message, conflict);
       // `unlocked` is false for `conflict-lock` and for a failed remote load.
       // Ready means hydration stopped; unlocked means it settled on a copy.
       setAutosaveReady(true, unlocked);
@@ -240,8 +306,9 @@ export function CloudBootstrap() {
         remote.backup.workspace.auditEvents.length === 0 &&
         remote.backup.workspace.salePacketBuilds.length === 0 &&
         remote.backup.workspace.buyerRoomEvents.length === 0;
-      // A reload may preserve the owner marker before the first local save.
-      // Do not mistake imported cloud memberships for edits on an empty device.
+      // The records owner may already be saved when a reload interrupts the
+      // first import. Copying the server's members into an empty device here
+      // would make it look as if the device had its own competing records.
       if (sameRanchRelationalHistory && remote.ok && hasMeaningfulWorkspace(local)) {
         // Ordinary saves never write access rows. Compare their authoritative
         // cloud view and the same proof normalization used by the cloud loader,
@@ -399,6 +466,8 @@ export function CloudBootstrap() {
           : remote.ok
             ? 'Cloud workspace needs review.'
             : remote.message,
+        null,
+        decision === 'conflict-lock',
       );
     };
 
@@ -479,6 +548,7 @@ export function CloudBootstrap() {
         cloud.status === 'signed-in' &&
         cloud.session?.user.id === session?.user.id &&
         cloud.workspaceId === workspaceId &&
+        cloud.manualCloudCopy === manualCloudCopy &&
         cloud.autosaveReady &&
         cloud.autosaveUnlocked
       );
@@ -558,6 +628,7 @@ export function CloudBootstrap() {
     cloudStatus,
     autosaveReady,
     autosaveUnlocked,
+    manualCloudCopy,
     session?.user.id,
     workspaceId,
     exportWorkspaceBackup,
@@ -580,6 +651,7 @@ export function CloudBootstrap() {
         current.status === 'signed-in' &&
         current.session?.user.id === userId &&
         current.workspaceId === workspaceId &&
+        current.manualCloudCopy === manualCloudCopy &&
         current.autosaveReady &&
         current.autosaveUnlocked
       );
@@ -713,6 +785,7 @@ export function CloudBootstrap() {
     autosaveReady,
     autosaveUnlocked,
     cloudStatus,
+    manualCloudCopy,
     exportWorkspaceBackup,
     pushToast,
     setLastSyncAt,

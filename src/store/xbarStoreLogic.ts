@@ -374,6 +374,7 @@ export function composeParentField(name?: string, registration?: string): string
 
 // The subset of HorsePatch that document extraction can supply.
 export type HorseEnrichmentPatch = {
+  microchipId?: string;
   registrationNumber?: string;
   registry?: string;
   owner?: string;
@@ -398,6 +399,10 @@ export function buildHorseEnrichmentFromEntities(
   const applied: string[] = [];
   const isEmpty = (value: string | undefined) => !value || !value.trim();
 
+  if (entities.microchipId && isEmpty(horse.microchipId)) {
+    patch.microchipId = entities.microchipId;
+    applied.push('microchip');
+  }
   const registration = entities.registrationNumber?.trim();
   if (registration && isEmpty(horse.registrationNumber)) {
     patch.registrationNumber = registration;

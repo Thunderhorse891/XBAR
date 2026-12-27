@@ -334,3 +334,39 @@ test('local mode cannot change records left behind by a signed-out cloud workspa
   assert.equal(before.archiveHorse(before.horses[0].id).ok, false);
   assert.deepEqual(useXbarStore.getState(), before);
 });
+
+test('sale rules persist for the intended active horse only and stale changes cannot overwrite them', () => {
+  const first = useXbarStore.getState().horses[0];
+  const other = makeHorse();
+  useXbarStore.setState({ horses: [first, other] });
+  const { setSaleRequirements } = useXbarStore.getState();
+  const rules = { saleDate: '2027-06-15', required: { Coggins: 'sale' }, cogginsMonths: 6 };
+  assert.equal(setSaleRequirements(first.id, rules, undefined).ok, true);
+  const restored = restorePersistedState(persisted.state);
+  assert.deepEqual(restored.horses[0].sale, { ...first.sale, requirements: rules });
+  assert.deepEqual(restored.horses[1].sale, other.sale);
+  const changed = { ...rules, cogginsMonths: 12 };
+  assert.equal(setSaleRequirements(first.id, changed, undefined).ok, false);
+  assert.equal(setSaleRequirements(first.id, { ...rules, saleDate: '' }, rules).ok, false);
+  assert.equal(setSaleRequirements('no-horse', rules, undefined).ok, false);
+  assert.equal(useXbarStore.getState().archiveHorse(first.id).ok, true);
+  assert.equal(setSaleRequirements(first.id, changed, rules).ok, false);
+  assert.deepEqual(useXbarStore.getState().horses[0].sale.requirements, rules);
+});
+
+test('sale-rules edits reject stale roles, unresolved workspaces and ambiguous horse IDs', () => {
+  const horse = useXbarStore.getState().horses[0];
+  const { setSaleRequirements } = useXbarStore.getState();
+  const rules = { saleDate: '2027-06-15', required: { Registration: 'sale' } };
+  useXbarStore.setState({ currentRole: 'Medical Lead' });
+  assert.equal(setSaleRequirements(horse.id, rules, undefined).ok, false);
+  useXbarStore.setState({ currentRole: 'Admin' });
+  setSettledCloudWorkspace({ workspaceRole: 'Medical Lead' });
+  assert.equal(setSaleRequirements(horse.id, rules, undefined).ok, false);
+  setSettledCloudWorkspace({ autosaveReady: false });
+  assert.equal(setSaleRequirements(horse.id, rules, undefined).ok, false);
+  setSettledCloudWorkspace();
+  useXbarStore.setState({ horses: [horse, { ...horse }] });
+  assert.equal(setSaleRequirements(horse.id, rules, undefined).ok, false);
+  assert.ok(useXbarStore.getState().horses.every((item) => !item.sale.requirements));
+});

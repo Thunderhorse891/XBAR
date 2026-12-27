@@ -20,6 +20,8 @@ type StoredRecord = { key: string; [field: string]: unknown };
 type StoredEntry = StoredRecord | string;
 
 export interface FakeOptions {
+  /** Reproduce a WebKit store that accepts raw bytes but rejects Blob/File values. */
+  rejectBlobs?: boolean;
   /** Abort the transaction outright, before the request itself succeeds. */
   abortWrites?: boolean;
   /**
@@ -144,8 +146,24 @@ export function installFakeIndexedDb(options: FakeOptions = {}) {
               return childRequest;
             };
 
+            const rejectBlob = (value: StoredEntry) => {
+              if (!options.rejectBlobs || typeof value === 'string' || !(value.blob instanceof Blob)) return;
+              const error = new DOMException(
+                'Error preparing Blob/File data to be stored in object store',
+                'UnknownError',
+              );
+              const request: Record<string, unknown> = { error };
+              later(() => {
+                settled = true;
+                (request.onerror as (() => void) | undefined)?.();
+                (transaction.onabort as (() => void) | undefined)?.();
+              });
+              return request;
+            };
             transaction.objectStore = () => ({
               add: (value: StoredEntry, key?: string) => {
+                const refused = rejectBlob(value);
+                if (refused) return refused;
                 const id = key ?? (value as StoredRecord).key;
                 if (data.has(id)) {
                   const request: Record<string, unknown> = { error: new Error('ConstraintError') };
@@ -163,6 +181,7 @@ export function installFakeIndexedDb(options: FakeOptions = {}) {
               // The second argument is IndexedDB's out-of-line key. Ignoring it
               // is what made workspace writes vanish under `undefined`.
               put: (value: StoredEntry, key?: string) =>
+                rejectBlob(value) ??
                 issue(
                   () => undefined,
                   () => data.set(key ?? (value as StoredRecord).key, value),

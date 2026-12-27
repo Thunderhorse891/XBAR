@@ -548,7 +548,7 @@ test('document identity: manually selected conflicting horse stays in review wit
     horses: [horse],
     existingDocuments: [],
   });
-  assert.equal(record.horseId, horse.id, 'honor the explicit assignment without claiming the identities agree');
+  assert.equal(record.horseId, undefined, 'an upload selection cannot attach contradictory evidence before review');
   assert.equal(record.state, 'Needs Review');
   assert.equal(record.entities.horseName, 'BLUE MOON');
   assert.equal(record.entities.registrationNumber, '1234567');

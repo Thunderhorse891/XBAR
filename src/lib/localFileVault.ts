@@ -19,6 +19,7 @@
  * finds out it did not on the day they need it.
  */
 
+import type { DocumentSource } from '../types/xbar.js';
 import { assertSavedPacketCompatible } from './savedPacketCompatibility.js';
 
 const DATABASE_NAME = 'xbar-file-vault';
@@ -26,7 +27,17 @@ const DATABASE_VERSION = 1;
 const STORE_NAME = 'files';
 
 /** What the vault holds for one file. The blob is the point; the rest is for accounting. */
+export type PendingDocumentUpload = {
+  userId: string;
+  documentId: string;
+  horseId?: string;
+  source: DocumentSource;
+  uploadedBy: string;
+};
+
 export interface LocalFileEntry {
+  /** Stored atomically with the original. Never included in a workspace snapshot. */
+  pendingUpload?: PendingDocumentUpload;
   key: string;
   name: string;
   type: string;
@@ -64,6 +75,10 @@ export interface LocalFileEntry {
 
 /** An entry's metadata, without pulling its bytes into memory. */
 export type LocalFileSummary = Omit<LocalFileEntry, 'blob'>;
+
+// Some WebKit stores support binary values but cannot stage a Blob on disk.
+// Keep both forms inside the same field so summaries never copy file bytes.
+type StoredFileEntry = LocalFileSummary & { blob: Blob | { bytes: ArrayBuffer; type: string } };
 
 export class LocalFileVaultError extends Error {
   /** The DOMException IndexedDB failed with, when there was one. */
@@ -162,6 +177,28 @@ async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectS
   }
 }
 
+async function writeVaultEntry(entry: LocalFileEntry, insertOnly = false) {
+  const write = (value: StoredFileEntry) =>
+    withStore('readwrite', (store) => (insertOnly ? store.add(value) : store.put(value)));
+  try {
+    await write(entry);
+  } catch (error) {
+    const cause = error instanceof LocalFileVaultError ? error.cause : error;
+    // Retry only the specific Blob serialization failure. Quota, key conflicts
+    // and aborted commits must still reach the caller as failures.
+    if (
+      !(cause instanceof DOMException) ||
+      cause.name !== 'UnknownError' ||
+      !/preparing Blob\/File data/i.test(cause.message)
+    )
+      throw error;
+    const bytes = await entry.blob.arrayBuffer();
+    if (bytes.byteLength !== entry.size)
+      throw new LocalFileVaultError('Could not read the entire file on this device.');
+    await write({ ...entry, blob: { bytes, type: entry.blob.type } });
+  }
+}
+
 /**
  * Opaque, unguessable, and prefixed so a key is recognizable in a persisted
  * record. Not derived from the file name: two receipts called `scan.pdf` are
@@ -194,7 +231,7 @@ export async function storeLocalFile(
   name: string,
   type: string | undefined,
   workspaceId: string,
-  options?: { generated?: boolean },
+  options?: { generated?: boolean; pendingUpload?: PendingDocumentUpload },
 ): Promise<string> {
   const entry: LocalFileEntry = {
     key: createVaultKey(),
@@ -204,16 +241,36 @@ export async function storeLocalFile(
     storedAt: new Date().toISOString(),
     workspaceId,
     generated: options?.generated ?? false,
+    ...(options?.pendingUpload ? { pendingUpload: options.pendingUpload } : {}),
     blob: file,
   };
 
-  await withStore('readwrite', (store) => store.put(entry));
+  await writeVaultEntry(entry);
   return entry.key;
 }
 
 export async function readLocalFile(key: string): Promise<LocalFileEntry | null> {
-  const entry = await withStore<LocalFileEntry | undefined>('readonly', (store) => store.get(key));
-  return entry ?? null;
+  const entry = await withStore<StoredFileEntry | undefined>('readonly', (store) => store.get(key));
+  if (!entry) return null;
+  const { blob } = entry;
+  if (blob instanceof Blob) return { ...entry, blob };
+  if (!(blob?.bytes instanceof ArrayBuffer) || blob.bytes.byteLength !== entry.size)
+    throw new LocalFileVaultError('This device has an incomplete file. Select the original again.');
+  return { ...entry, blob: new Blob([blob.bytes], { type: blob.type }) };
+}
+
+/** Only a temporary upload copy can be retired, and only by its original uploader. */
+export async function finishPendingDocument(key: string, workspaceId: string, userId: string, documentId: string) {
+  const entry = await readLocalFile(key);
+  if (
+    !entry ||
+    entry.workspaceId !== workspaceId ||
+    !entry.pendingUpload ||
+    entry.pendingUpload.userId !== userId ||
+    entry.pendingUpload.documentId !== documentId
+  )
+    return;
+  await deleteLocalFile(key);
 }
 
 export async function deleteLocalFile(key: string): Promise<void> {
@@ -221,7 +278,7 @@ export async function deleteLocalFile(key: string): Promise<void> {
 }
 
 export async function listLocalFiles(): Promise<LocalFileSummary[]> {
-  const entries = await withStore<LocalFileEntry[]>('readonly', (store) => store.getAll());
+  const entries = await withStore<StoredFileEntry[]>('readonly', (store) => store.getAll());
   return entries.map(({ blob: _blob, ...summary }) => summary);
 }
 
@@ -615,7 +672,7 @@ export async function importLocalFiles(
       };
       // A staged restore must never overwrite a file still referenced by the
       // original records, even if the caller loses its scope before commit.
-      await withStore('readwrite', (store) => (context.freshKeys ? store.add(entry) : store.put(entry)));
+      await writeVaultEntry(entry, context.freshKeys);
       // Only committed bytes may become a restored record's new target.
       if (key !== file.key) remapped[file.key] = key;
       // Marked only after the write landed, so a failed entry does not make a
@@ -738,7 +795,7 @@ export async function adoptVaultEntries(
         failed.push(entry.key);
         continue;
       }
-      await withStore('readwrite', (store) => store.put({ ...full, workspaceId: toOwner }));
+      await writeVaultEntry({ ...full, workspaceId: toOwner });
       adopted += 1;
     } catch (error) {
       console.warn('Moving one of this device\u2019s files to the new workspace failed.', error);
@@ -1030,7 +1087,7 @@ async function sweepOwnedVaultEntries(referencedKeys: Iterable<string>, workspac
     for (const entry of stored) {
       if (entry.workspaceId !== undefined || !referenced.has(entry.key)) continue;
       const full = await readLocalFile(entry.key);
-      if (full) await withStore('readwrite', (store) => store.put({ ...full, workspaceId }));
+      if (full) await writeVaultEntry({ ...full, workspaceId });
     }
 
     return 0;

@@ -35,6 +35,7 @@
 
 .hc-document-gaps,
 .hc-upload-context,
+.hc-file-status,
 .hc-upload-outcome {
   padding: 20px;
   border: 1px solid var(--border);
@@ -69,6 +70,7 @@
 
 .hc-document-gaps li > span,
 .hc-upload-context,
+.hc-file-status,
 .hc-upload-outcome {
   display: grid;
   gap: 6px;

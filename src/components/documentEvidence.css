@@ -1,0 +1,121 @@
+.document-evidence {
+  min-width: min(15rem, 100%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.document-evidence summary {
+  padding-block: 0.75rem;
+  color: var(--blue);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.document-evidence :is(section, label) {
+  display: block;
+  margin-block: 0.75rem;
+}
+
+.document-evidence dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.document-evidence dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.document-evidence blockquote {
+  margin: 0;
+  padding: 0.65rem;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow: auto;
+  border-inline-start: 2px solid var(--accent-edge);
+  background: var(--surface);
+}
+
+/* Keep evidence and the assignment control together on a phone. */
+@media (max-width: 900px) {
+  #documents-review :is(.data-table, tbody, tr, td) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+  }
+
+  #documents-review thead {
+    display: none;
+  }
+
+  #documents-review tr {
+    padding: 0.5rem 0;
+    border-block-end: 2px solid var(--border);
+  }
+
+  #documents-review td {
+    padding: 0.4rem 0.8rem;
+    border: 0;
+  }
+
+  #documents-review :is(select, input, button) {
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+.document-evidence > summary {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  min-height: 44px;
+  gap: 7px;
+  list-style: none;
+  font-size: 0.91rem;
+  color: var(--accent-ink);
+  padding-inline: 10px;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-sizing: border-box;
+}
+.document-evidence summary::-webkit-details-marker {
+  display: none;
+}
+.document-evidence summary svg {
+  flex: none;
+}
+.document-evidence summary svg:first-child {
+  color: var(--accent-edge);
+}
+.document-evidence summary svg:last-child {
+  margin-left: auto;
+}
+.document-evidence[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.document-evidence section,
+.document-evidence label {
+  color: var(--accent-ink);
+  padding: 8px 0;
+}
+.document-evidence dl {
+  display: grid;
+  gap: 6px;
+}
+.document-evidence blockquote {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.document-evidence input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}

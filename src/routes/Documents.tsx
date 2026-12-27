@@ -1,8 +1,31 @@
 import { buildHorseDocumentActions } from '@/lib/horseDocumentActions';
 import './horseActionFlows.css';
+import './documents.css';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  FileText,
+  LockKeyhole,
+  Plus,
+  X,
+  FileCheck2,
+  FileUp,
+  FolderOpen,
+  ListChecks,
+  ScanText,
+  Share2,
+  ToggleLeft,
+  ToggleRight,
+  UploadCloud,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { DocumentEvidence } from '@/components/DocumentEvidence';
+import { identifierOnAnotherHorse } from '@/lib/xbarRuntime';
+import type { ReviewedDates } from '@/types/xbar';
+import { DocumentUploadStatus } from '@/components/DocumentUploadStatus';
+import type { ActionResult } from '@/store/xbarStoreTypes';
 import { DocumentLibrary } from '@/components/DocumentLibrary';
 import {
   documentWithFreshSource,
@@ -11,7 +34,6 @@ import {
 } from '@/lib/ownershipDocumentReview';
 import { ConfirmActionDialog } from '@/components/ConfirmActionDialog';
 import { documentDuplicateNeedsReview } from '@/lib/documentDuplicates';
-import { CommandBrief } from '@/components/CommandBrief';
 import { ContextMenu } from '@/components/ContextMenu';
 import { Panel, Pill } from '@/components/app-ui';
 import { EmptyState } from '@/components/EmptyState';
@@ -35,7 +57,6 @@ import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
 import {
   PIPELINE_STAGES,
   buildProofLinks,
-  computeHeroRisks,
   computeHeroStatus,
   computeStageBuckets,
   computeStageCounts,
@@ -44,6 +65,14 @@ import {
 } from '@/features/documents/pipeline';
 
 const SHARED_ACCESS_PATH = '/shared-access';
+const stageIcons = {
+  Upload: FileUp,
+  Processing: ScanText,
+  Review: ListChecks,
+  Proof: FileCheck2,
+  Share: Share2,
+  Library: FolderOpen,
+};
 
 type SurfaceId = 'review' | 'buyer' | 'intake' | 'batches' | 'duplicates' | 'processing' | 'proof';
 
@@ -141,7 +170,10 @@ export default function Documents() {
       screen.active = false;
     };
   }, [searchParams]);
-  const [intakeOutcome, setIntakeOutcome] = useState<{ ok: boolean; message: string } | null>(null);
+  const [intakeOutcome, setIntakeOutcome] = useState<ActionResult | null>(null);
+  useEffect(() => {
+    if (intakeProgress?.retryKey) setIntakeOutcome(null);
+  }, [intakeProgress?.retryKey]);
   const requestedDocumentAction = requestedHorse
     ? buildHorseDocumentActions(
         requestedHorse,
@@ -150,6 +182,7 @@ export default function Documents() {
       ).find((action) => action.key === searchParams.get('requirement'))
     : undefined;
   const [formErrors, setFormErrors] = useState<{ uploadedBy?: string; files?: string }>({});
+  const [dateEdits, setDateEdits] = useState<Record<string, ReviewedDates>>({});
   const [reviewAssignments, setReviewAssignments] = useState<Record<string, string>>({});
   const [proofSelections, setProofSelections] = useState<Record<string, string>>({});
   const [menuState, setMenuState] = useState<
@@ -167,6 +200,17 @@ export default function Documents() {
   const [activeStage, setActiveStage] = useState<PipelineStage>(
     uploadOpen ? 'Upload' : (requestedStage ?? (documents.length === 0 && canUploadDocuments ? 'Upload' : 'Review')),
   );
+  // A library search and the next-review button must land on the chosen
+  // record, even when several records for that horse are waiting.
+  const [focusRecord, setFocusRecord] = useState<string>();
+  const focusTarget = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!focusRecord) return;
+    const row = focusTarget.current;
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'center' });
+    setFocusRecord(undefined);
+  }, [focusRecord]);
   const intakeStageRevision = useRef(0);
   const selectStage = (stage: PipelineStage) => {
     // Increment synchronously so an intake resolving in the next microtask
@@ -190,6 +234,20 @@ export default function Documents() {
         : documents,
     [documents, requestedHorse],
   );
+  // Wait for the scoped document to load before focusing a dashboard link.
+  // Never widen a horse filter or move focus again on unrelated store changes.
+  const recordParam = searchParams.get('record');
+  const linkedRecord =
+    recordParam && !uploadOpen && (!requestedHorseId || requestedHorse)
+      ? scopedDocuments.find((record) => record.id === recordParam)
+      : undefined;
+  const linkedRecordId = linkedRecord?.id;
+  useEffect(() => {
+    if (requestedStage && linkedRecordId) {
+      setActiveStage(requestedStage);
+      setFocusRecord(linkedRecordId);
+    }
+  }, [requestedStage, linkedRecordId]);
   // Stage counts and visible rows share the same horse scope.
   const stageBuckets = useMemo(
     () => computeStageBuckets(scopedDocuments, horses, intakeBatches),
@@ -215,7 +273,34 @@ export default function Documents() {
     ? computeHeroStatus(stageBuckets)
     : { label: 'No documents yet', tone: 'blue' as const };
 
-  const heroRisks = computeHeroRisks(stageBuckets);
+  // Point to a real in-scope record. Never confirm or assign a match here.
+  const nextReview =
+    reviewQueue.find((doc) => doc.identityReviewRequired || doc.batchReviewNote) ??
+    reviewQueue.find(documentDuplicateNeedsReview) ??
+    reviewQueue.find((doc) => !doc.horseId) ??
+    reviewQueue[0];
+  const nextReason =
+    nextReview?.identityReviewRequired || nextReview?.batchReviewNote
+      ? 'Check identity'
+      : nextReview && documentDuplicateNeedsReview(nextReview)
+        ? 'Compare copies'
+        : nextReview?.horseId
+          ? 'Check original'
+          : 'Match horse';
+  const openRecord = (document: DocumentRecord) => {
+    const stage =
+      document.state === 'Ready' && document.horseId ? 'Proof' : document.state === 'Queued' ? 'Processing' : 'Review';
+    const reviewHorseId = document.horseId || requestedHorse?.id;
+    selectStage(stage);
+    // A pending batch belongs to the selection the seller made. Looking up
+    // another original cannot silently retarget those files to another horse.
+    setFocusRecord(document.id);
+    if (files.length || isSubmitting) return;
+    navigate(
+      `/documents?stage=${stage}&record=${encodeURIComponent(document.id)}${reviewHorseId ? `&horse=${encodeURIComponent(reviewHorseId)}` : ''}${fromHorseProfile ? '&from=profile' : ''}`,
+      { preventScrollReset: true },
+    );
+  };
 
   const applyExtractedFacts = (document: DocumentRecord) => {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
@@ -234,6 +319,15 @@ export default function Documents() {
     }
     // Re-read facts from the original. Legacy cached entities may contain fields
     // copied from a selected profile that never appeared in this source.
+    const sharedIdentifier = identifierOnAnotherHorse(horses, identityReview.sourceEntities, horse.id);
+    if (sharedIdentifier) {
+      pushToast({
+        title: `Check the ${sharedIdentifier}`,
+        message: `Another horse has this ${sharedIdentifier}. Compare both profiles before applying facts.`,
+        tone: 'warning',
+      });
+      return;
+    }
     const { patch, applied } = buildHorseEnrichmentFromEntities(identityReview.sourceEntities, horse);
     if (!applied.length) {
       pushToast({
@@ -329,7 +423,7 @@ export default function Documents() {
       setDuplicateReview({ documentId: document.id, horseId: targetHorseId });
       return;
     }
-    const result = reviewDocument(document.id, targetHorseId, keepDuplicate);
+    const result = reviewDocument(document.id, targetHorseId, keepDuplicate, dateEdits[document.id]);
     pushToast({
       title: result.ok ? 'Document approved' : 'Approval blocked',
       message: result.message,
@@ -404,7 +498,7 @@ export default function Documents() {
                   : []),
                 {
                   id: 'go-upload-from-review',
-                  label: 'Go to Upload stage',
+                  label: 'Upload documents',
                   onSelect: () => goToStage('Upload'),
                 },
               ]
@@ -463,7 +557,7 @@ export default function Documents() {
                 },
                 {
                   id: 'go-review-from-batches',
-                  label: 'Go to Review stage',
+                  label: 'Review documents',
                   onSelect: () => goToStage('Review'),
                 },
               ]
@@ -472,7 +566,7 @@ export default function Documents() {
             ? [
                 {
                   id: 'go-review-from-duplicates',
-                  label: 'Go to Review stage',
+                  label: 'Review documents',
                   onSelect: () => goToStage('Review'),
                 },
               ]
@@ -481,12 +575,12 @@ export default function Documents() {
             ? [
                 {
                   id: 'go-upload-from-processing',
-                  label: 'Go to Upload stage',
+                  label: 'Upload documents',
                   onSelect: () => goToStage('Upload'),
                 },
                 {
                   id: 'go-review-from-processing',
-                  label: 'Go to Review stage',
+                  label: 'Review documents',
                   onSelect: () => goToStage('Review'),
                 },
               ]
@@ -537,11 +631,18 @@ export default function Documents() {
         label: batchLabel,
         createHorseFromBatch,
       });
-      pushToast({
-        title: result.ok ? 'Document intake updated' : 'Document upload blocked',
-        message: result.message,
-        tone: result.ok ? 'success' : 'error',
-      });
+      // Persistent completion and per-file states already live on this
+      // screen. Send a toast only on navigation, warnings, or errors.
+      if (!result.ok || result.warning || !submissionScreen.active || result.createdHorseIds?.length)
+        pushToast({
+          title: result.ok
+            ? result.warning
+              ? 'Original files need attention'
+              : 'Document intake updated'
+            : 'Document upload blocked',
+          message: result.message,
+          tone: result.ok ? (result.warning ? 'warning' : 'success') : 'error',
+        });
       // A completed intake must not navigate over a newer screen or horse selection.
       if (!submissionScreen.active || intakeScreenRef.current !== submissionScreen) {
         if (intakeScreenRef.current.active) {
@@ -550,7 +651,7 @@ export default function Documents() {
         }
         return;
       }
-      setIntakeOutcome({ ok: result.ok, message: result.message });
+      setIntakeOutcome(result);
       if (result.ok) {
         const createdHorseIds = result.createdHorseIds ?? [];
         setFiles([]);
@@ -560,6 +661,7 @@ export default function Documents() {
         // Report completion and clear only successfully accepted files, but
         // let the user's newer stage selection win over automatic routing.
         if (intakeStageRevision.current !== submissionStageRevision) return;
+        if (result.warning) return;
         if (!requestedHorse) setSearchParams({});
         if (result.duplicateCount || result.heldForReviewCount) {
           goToStage('Review');
@@ -630,10 +732,50 @@ export default function Documents() {
     .map((horse) => ({ horse, documents: readyDocuments.filter((document) => document.horseId === horse.id) }))
     .filter((group) => group.documents.length > 0);
   const unassignedReadyDocuments = readyDocuments.filter((document) => !document.horseId);
-  const activeStageMeta = PIPELINE_STAGES.find((stage) => stage.id === activeStage) ?? PIPELINE_STAGES[0];
 
   return (
-    <>
+    <div className="documents-workspace">
+      <div className="documents-heading">
+        <h1>Your Documents</h1>
+        <Pill tone={heroStatus.tone}>{heroStatus.label}</Pill>
+      </div>
+      <div className="documents-stages" role="tablist" aria-label="Document pipeline stages">
+        {PIPELINE_STAGES.map((stage, index) => {
+          const Icon = stageIcons[stage.id];
+          const count = stageCounts[stage.id];
+          return (
+            <button
+              key={stage.id}
+              type="button"
+              role="tab"
+              aria-label={`${stage.id === 'Library' ? '' : `${index + 1}. `}${stage.label} (${count})`}
+              aria-selected={activeStage === stage.id}
+              tabIndex={activeStage === stage.id ? 0 : -1}
+              onKeyDown={(event) => {
+                const length = PIPELINE_STAGES.length;
+                const targets: Record<string, number> = {
+                  ArrowLeft: (index + length - 1) % length,
+                  ArrowRight: (index + 1) % length,
+                  Home: 0,
+                  End: length - 1,
+                };
+                const next = targets[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+                selectStage(PIPELINE_STAGES[next].id);
+              }}
+              onClick={() => selectStage(stage.id)}
+            >
+              <span>
+                <Icon size={19} aria-hidden="true" />
+                {count && stage.id !== 'Upload' ? count : null}
+              </span>
+              {stage.label}
+            </button>
+          );
+        })}
+      </div>
       {requestedHorse ? (
         <div className="inline-actions">
           <span>Documents for {requestedHorse.name} and unassigned uploads</span>
@@ -657,10 +799,7 @@ export default function Documents() {
             {uploadOpen ? `Upload ${requestedDocumentAction.label}` : requestedDocumentAction.action} for{' '}
             {requestedHorse?.name}
           </strong>
-          <span>
-            {requestedDocumentAction.detail} This is sale-packet guidance; each original still goes through identity
-            review.
-          </span>
+          <span>{requestedDocumentAction.detail} Check the identity on each original.</span>
           {!uploadOpen && requestedDocumentAction.intent === 'view' ? (
             <button
               type="button"
@@ -672,192 +811,195 @@ export default function Documents() {
           ) : null}
         </div>
       ) : null}
+      <DocumentUploadStatus files={intakeOutcome?.files} horseId={requestedHorse?.id} />
       {intakeOutcome ? (
         <div
-          className={`hc-upload-outcome${intakeOutcome.ok ? '' : ' hc-upload-outcome--error'}`}
-          role={intakeOutcome.ok ? 'status' : 'alert'}
+          className={`hc-upload-outcome${intakeOutcome.ok && !intakeOutcome.warning ? '' : ' hc-upload-outcome--error'}`}
+          role={intakeOutcome.ok && !intakeOutcome.warning ? 'status' : 'alert'}
         >
-          <strong>{intakeOutcome.ok ? 'Intake finished' : 'Upload needs attention'}</strong>
+          <strong>
+            {intakeOutcome.ok && !intakeOutcome.warning
+              ? intakeOutcome.cloudSaved
+                ? 'Files saved to cloud'
+                : 'Intake finished'
+              : 'Upload needs attention'}
+          </strong>
           <span>{intakeOutcome.message}</span>
+          {intakeOutcome.ok && !intakeOutcome.warning ? (
+            <button
+              type="button"
+              className="documents-dismiss"
+              aria-label="Dismiss completed upload summary"
+              onClick={() => setIntakeOutcome(null)}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          ) : null}
           {!intakeOutcome.ok ? (
-            <span>
-              Your file selection is still here. Check the message, then retry. If some files were added, review them
-              before retrying.
-            </span>
+            <span>Your file selection is still here. Review any saved files before retrying.</span>
           ) : null}
         </div>
       ) : null}
-      <CommandBrief
-        eyebrow="Documents"
-        entity="Your Documents"
-        status={heroStatus}
-        summary="Every file moves through one path: upload, text extraction, human review, ownership support, then watermarked sharing."
-        evidence={[
-          { label: 'Uploaded total', value: String(scopedDocuments.length) },
-          { label: 'Processing', value: String(queuedDocuments.length) },
-          { label: 'Needs review', value: String(reviewQueue.length) },
-          { label: 'Ownership-linked', value: String(proofLinkedCount) },
-          { label: 'Share-ready', value: String(buyerSafeDocuments.length) },
-        ]}
-        risks={heroRisks}
-        nextAction={
-          reviewQueue.length
-            ? { label: `Open review queue (${reviewQueue.length})`, onClick: () => goToStage('Review') }
-            : { label: 'Upload documents', onClick: () => goToStage('Upload') }
-        }
-        secondaryActions={[{ label: 'Open Shared Access workspace', to: SHARED_ACCESS_PATH }]}
-        variant="wide"
-      />
-
-      <section className="surface-panel">
-        <div
-          className="surface-tabs"
-          role="tablist"
-          aria-orientation="horizontal"
-          aria-label="Document pipeline stages"
-        >
-          {PIPELINE_STAGES.map((stage, index) => (
-            <button
-              key={stage.id}
-              type="button"
-              role="tab"
-              aria-selected={activeStage === stage.id}
-              className={`surface-tab${activeStage === stage.id ? ' surface-tab--active' : ''}`}
-              onClick={() => selectStage(stage.id)}
-            >
-              {stage.id === 'Library' ? '' : `${index + 1}. `}
-              {stage.label} ({stageCounts[stage.id]})
-            </button>
-          ))}
+      {stageBuckets.unmatchedDocuments.length || stageBuckets.staleReviewCount ? (
+        <div className="documents-alerts">
+          {stageBuckets.unmatchedDocuments.length ? (
+            <span>{stageBuckets.unmatchedDocuments.length} without a horse</span>
+          ) : null}
+          {stageBuckets.staleReviewCount ? <span>{stageBuckets.staleReviewCount} waiting over 3 days</span> : null}
         </div>
-        <p className="panel__description" style={{ marginTop: 10, marginBottom: 0 }}>
-          {activeStageMeta.hint}
-        </p>
-      </section>
+      ) : null}
 
+      {nextReview && activeStage !== 'Review' && activeStage !== 'Library' && !files.length && !isSubmitting ? (
+        <button
+          type="button"
+          className="documents-next"
+          onClick={() => {
+            selectStage('Review');
+            setFocusRecord(nextReview.id);
+          }}
+        >
+          <ListChecks size={20} aria-hidden="true" />
+          <span>
+            <strong>{nextReason}</strong> <span>{nextReview.title}</span>
+          </span>
+          <ArrowUpRight size={20} aria-hidden="true" />
+        </button>
+      ) : null}
       {activeStage === 'Library' ? (
         <DocumentLibrary
+          key={linkedRecordId}
+          initiallyArchived={linkedRecord?.state === 'Archived'}
+          focusRecord={focusRecord}
+          onFocusTarget={(row) => {
+            focusTarget.current = row;
+          }}
           documents={scopedDocuments}
           horses={horses}
           openingDocumentId={openingDocumentId}
           onOpen={(document) => void openDocument(document)}
-          onReview={(document) => {
-            const reviewHorseId = document.horseId || requestedHorse?.id;
-            navigate(
-              `/documents?stage=${document.state === 'Ready' ? 'Proof' : document.state === 'Queued' ? 'Processing' : 'Review'}${reviewHorseId ? `&horse=${encodeURIComponent(reviewHorseId)}` : ''}${fromHorseProfile ? '&from=profile' : ''}`,
-            );
-          }}
+          onReview={openRecord}
         />
       ) : null}
 
       {activeStage === 'Upload' ? (
         <>
           <Panel
-            title="Stage 1 · Upload"
+            title="Upload documents"
             action={
-              <Pill tone={uploadOpen ? 'blue' : 'slate'}>
-                {uploadOpen
-                  ? 'Top-bar launch'
-                  : `${subscription.usage.storageUsedGb}/${subscription.usage.storageLimitGb} GB used`}
-              </Pill>
+              <span className="documents-storage">
+                {subscription.usage.storageUsedGb}/{subscription.usage.storageLimitGb} GB used
+              </span>
             }
-            className="cursor-context-menu"
+            className="cursor-context-menu documents-upload"
             onContextMenu={(event) => openSurfaceMenu('intake', event)}
           >
-            <p className="stack-item__copy">{documentIntakeDisclosure}</p>
-            <fieldset id="documents-intake" className="form-grid hc-upload-fields" disabled={isSubmitting}>
-              <label className="field-stack">
-                <span className="field-label">Batch label</span>
-                <input
-                  className="field-input"
-                  value={batchLabel}
-                  onChange={(event) => setBatchLabel(event.target.value)}
-                  disabled={!canUploadDocuments}
-                />
-              </label>
-              <label className="field-stack">
-                <span className="field-label">Source</span>
-                <select
-                  className="field-input"
-                  value={source}
-                  onChange={(event) => setSource(event.target.value as DocumentSource)}
-                  disabled={!canUploadDocuments}
-                >
-                  {documentSources.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field-stack">
-                <span className="field-label">Uploaded by</span>
-                <input
-                  className="field-input"
-                  value={uploadedBy}
-                  onChange={(event) => {
-                    setUploadedBy(event.target.value);
-                    setFormErrors((current) => ({ ...current, uploadedBy: undefined }));
-                  }}
-                  disabled={!canUploadDocuments}
-                />
-                {formErrors.uploadedBy ? <span className="field-error">{formErrors.uploadedBy}</span> : null}
-              </label>
-              <label className="field-stack">
-                <span className="field-label">Attach to horse</span>
-                <select
-                  className="field-input"
-                  value={horseId}
-                  onChange={(event) => selectUploadHorse(event.target.value)}
-                  disabled={!canUploadDocuments}
-                >
-                  <option value="">Try local file-name match</option>
-                  {horses.map((horse) => (
-                    <option key={horse.id} value={horse.id}>
-                      {horse.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="field-stack">
-                <span className="field-label">Horse</span>
-                <button
-                  type="button"
-                  className={`button button--ghost button--compact justify-start ${createHorseFromBatch ? 'border-[var(--emerald)] bg-[var(--emerald-soft)] text-[var(--emerald)]' : ''}`}
-                  onClick={() => setCreateHorseFromBatch((current) => !current)}
-                  disabled={!canUploadDocuments || !canCreateHorses || Boolean(horseId)}
-                >
-                  {createHorseFromBatch ? 'Create horse profiles' : 'Review only'}
-                </button>
-              </div>
-              <label className="field-stack field-stack--wide">
-                <span className="field-label">Files</span>
+            <fieldset id="documents-intake" className="hc-upload-fields" disabled={isSubmitting}>
+              <label className="documents-picker">
+                <span className="documents-upload-icon">
+                  {files.length ? <Plus size={22} aria-hidden="true" /> : <UploadCloud size={24} aria-hidden="true" />}
+                </span>
+                <span>
+                  <strong>{files.length ? 'Add more files' : 'Choose files'}</strong>
+                  <small aria-live="polite">
+                    {files.length
+                      ? `${files.length} file${files.length === 1 ? '' : 's'} selected`
+                      : 'Photos, PDFs, text or CSV'}
+                  </small>
+                </span>
                 <input
                   ref={fileInputRef}
-                  className="field-input field-input--file"
+                  aria-label="Files"
                   type="file"
                   multiple
                   accept=".pdf,.txt,.csv,image/*"
                   onChange={(event) => {
-                    setFiles(Array.from(event.target.files ?? []));
+                    const picked = Array.from(event.target.files ?? []);
+                    if (!picked.length) return;
+                    // Separate camera captures must not displace earlier picks.
+                    // Keep same-name scans for the intake duplicate check.
+                    setFiles((current) => [...current, ...picked]);
                     setIntakeOutcome(null);
                     setFormErrors((current) => ({ ...current, files: undefined }));
                   }}
                   disabled={!canUploadDocuments}
                 />
-                {formErrors.files ? <span className="field-error">{formErrors.files}</span> : null}
               </label>
-            </fieldset>
-            <div className="hc-upload-progress" role="status" aria-live="polite">
-              {isSubmitting
-                ? intakeProgress
-                  ? `Reading ${intakeProgress.processed} of ${intakeProgress.total} files. Keep this screen open while XBAR reads and saves your intake.`
-                  : 'Adding files and saving your intake. Keep this screen open.'
-                : files.length
-                  ? `${files.length} file${files.length === 1 ? '' : 's'} selected. Ready to add.`
-                  : 'Choose files to begin.'}
-            </div>
-            <div className="inline-actions">
+              {formErrors.files ? <span className="field-error">{formErrors.files}</span> : null}
+              {files.length ? (
+                <ul className="documents-selection" aria-label="Selected files">
+                  {files.map((file, index) => (
+                    <li key={index}>
+                      <FileText size={17} aria-hidden="true" />
+                      <span>{file.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${file.name}`}
+                        disabled={!canUploadDocuments}
+                        onClick={() => {
+                          setFiles((current) => current.filter((_, item) => item !== index));
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                      >
+                        <X size={18} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="documents-target">
+                <label className="field-stack">
+                  <span className="field-label">Attach to horse</span>
+                  <select
+                    className="field-input"
+                    value={horseId}
+                    onChange={(event) => selectUploadHorse(event.target.value)}
+                    disabled={!canUploadDocuments}
+                  >
+                    <option value="">Suggest from filename</option>
+                    {horses.map((horse) => (
+                      <option key={horse.id} value={horse.id}>
+                        {horse.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!horseId && canCreateHorses ? (
+                  <div className="documents-mode">
+                    <span className="field-label" id="documents-horse-mode">
+                      New horses
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--ghost"
+                      aria-pressed={createHorseFromBatch}
+                      aria-describedby="documents-horse-mode"
+                      onClick={() => setCreateHorseFromBatch((current) => !current)}
+                      disabled={!canUploadDocuments || !canCreateHorses || Boolean(horseId)}
+                    >
+                      {createHorseFromBatch ? (
+                        <ToggleRight size={22} aria-hidden="true" />
+                      ) : (
+                        <ToggleLeft size={22} aria-hidden="true" />
+                      )}
+                      {createHorseFromBatch ? 'Create horse profiles' : 'Review only'}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="documents-privacy">
+                <LockKeyhole size={15} aria-hidden="true" />
+                <p className="stack-item__copy">{documentIntakeDisclosure}</p>
+              </div>
+              {!canUploadDocuments ? <p className="field-error">Your role can’t upload documents.</p> : null}
+              <div role="status" aria-live="polite" className="documents-progress">
+                {isSubmitting
+                  ? intakeProgress
+                    ? intakeProgress.phase === 'Confirming cloud records'
+                      ? 'Checking files and cloud records. Keep this screen open.'
+                      : `Reading ${intakeProgress.processed} of ${intakeProgress.total} files. Keep this screen open.`
+                    : 'Saving files. Keep this screen open.'
+                  : null}
+              </div>
               <button
                 className="button button--primary"
                 type="button"
@@ -866,17 +1008,61 @@ export default function Documents() {
               >
                 {isSubmitting ? 'Adding files…' : intakeOutcome && !intakeOutcome.ok ? 'Retry upload' : 'Add docs'}
               </button>
-              <Pill tone={files.length ? 'blue' : 'slate'}>{files.length ? `${files.length} queued` : 'No files'}</Pill>
-            </div>
+              <details className="documents-details">
+                <summary>
+                  Batch details
+                  <ChevronDown size={18} aria-hidden="true" />
+                </summary>
+                <div className="form-grid">
+                  <label className="field-stack">
+                    <span className="field-label">Batch label</span>
+                    <input
+                      className="field-input"
+                      value={batchLabel}
+                      onChange={(event) => setBatchLabel(event.target.value)}
+                      disabled={!canUploadDocuments}
+                    />
+                  </label>
+                  <label className="field-stack">
+                    <span className="field-label">Source</span>
+                    <select
+                      className="field-input"
+                      value={source}
+                      onChange={(event) => setSource(event.target.value as DocumentSource)}
+                      disabled={!canUploadDocuments}
+                    >
+                      {documentSources.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field-stack">
+                    <span className="field-label">Uploaded by</span>
+                    <input
+                      className="field-input"
+                      value={uploadedBy}
+                      onChange={(event) => {
+                        setUploadedBy(event.target.value);
+                        setFormErrors((current) => ({ ...current, uploadedBy: undefined }));
+                      }}
+                      disabled={!canUploadDocuments}
+                    />
+                    {formErrors.uploadedBy ? <span className="field-error">{formErrors.uploadedBy}</span> : null}
+                  </label>
+                </div>
+              </details>
+              {!uploadedBy.trim() ? <span className="field-error">Add your name in Batch details.</span> : null}
+            </fieldset>
           </Panel>
 
-          <Panel
-            title="Recent intake batches"
-            description="Each upload lands as a batch and feeds the OCR stage."
-            className="cursor-context-menu"
-            onContextMenu={(event) => openSurfaceMenu('batches', event)}
-          >
-            {intakeBatches.length ? (
+          {intakeBatches.length ? (
+            <Panel
+              title="Recent uploads"
+              className="cursor-context-menu"
+              onContextMenu={(event) => openSurfaceMenu('batches', event)}
+            >
               <div id="documents-batches" className="stack-list">
                 {intakeBatches.map((batch) => (
                   <div
@@ -903,21 +1089,15 @@ export default function Documents() {
                   </div>
                 ))}
               </div>
-            ) : (
-              <EmptyState
-                compact
-                title="No document uploads yet"
-                description="Add files above to start the pipeline — OCR picks them up automatically."
-              />
-            )}
-          </Panel>
+            </Panel>
+          ) : null}
         </>
       ) : null}
 
       {activeStage === 'Processing' ? (
         <Panel
-          title="Stage 2 · Text extraction"
-          description="Review extracted text against the original."
+          title="Text extraction"
+          description="Check the text against the original."
           className="cursor-context-menu"
           onContextMenu={(event) => openSurfaceMenu('processing', event)}
         >
@@ -947,7 +1127,18 @@ export default function Documents() {
                   { label: 'Veterinarian', value: document.entities.veterinarian },
                 ].filter((row) => Boolean(row.value));
                 return (
-                  <div key={document.id} className="stack-item">
+                  <div
+                    key={document.id}
+                    className="stack-item"
+                    tabIndex={-1}
+                    ref={
+                      document.id === focusRecord
+                        ? (node) => {
+                            focusTarget.current = node;
+                          }
+                        : undefined
+                    }
+                  >
                     <div className="stack-item__top">
                       <div>
                         <div className="stack-item__title">{document.title}</div>
@@ -978,14 +1169,14 @@ export default function Documents() {
             <EmptyState
               compact
               title="Nothing is processing"
-              description="OCR is idle. Upload documents in stage 1 to feed the queue."
+              description="Upload a file to read its text."
               action={
                 <button
                   className="button button--ghost button--compact"
                   type="button"
                   onClick={() => goToStage('Upload')}
                 >
-                  Go to Upload stage
+                  Upload documents
                 </button>
               }
             />
@@ -996,9 +1187,13 @@ export default function Documents() {
       {activeStage === 'Review' ? (
         <>
           <Panel
-            title="Stage 3 · Review"
-            description="Confirm OCR matches, assign the horse, then approve or archive."
-            className="cursor-context-menu"
+            title="Review documents"
+            description={
+              reviewQueue.length
+                ? 'Approval records your review. XBAR does not independently verify these records.'
+                : undefined
+            }
+            className="cursor-context-menu documents-review"
             onContextMenu={(event) => openSurfaceMenu('review', event)}
           >
             {reviewQueue.length ? (
@@ -1019,10 +1214,19 @@ export default function Documents() {
                       const selectedHorse = horses.find(
                         (horse) => horse.id === (reviewAssignments[document.id] ?? document.horseId),
                       );
+                      const conflict =
+                        selectedHorse && inspectDocumentHorseIdentity(document, selectedHorse).conflictReason;
                       return (
                         <tr
                           key={document.id}
                           className="table-row--contextual"
+                          ref={
+                            document.id === focusRecord
+                              ? (node) => {
+                                  focusTarget.current = node;
+                                }
+                              : undefined
+                          }
                           role="group"
                           tabIndex={0}
                           aria-label={`${document.title} review actions`}
@@ -1051,24 +1255,24 @@ export default function Documents() {
                         >
                           <td>
                             <div className="table-cell__stack">
-                              <strong>{document.title}</strong>
-                              {/*
-                                A confidence figure is a claim about a match
-                                made from facts. When the reader came away with
-                                nothing there are no facts, and the number shown
-                                is a floor -- 0.54 with no candidate, never
-                                below 0.42 -- not a measurement. Printing
-                                "54% match confidence" beside "This file could
-                                not be read." states a precision nobody
-                                computed, so the row says what happened instead.
-                              */}
+                              <strong className="documents-file">
+                                <FileText size={18} aria-hidden="true" />
+                                {document.title}
+                              </strong>
                               {extractionProducedNothing(document.processingNote) ? (
                                 <span>{document.type} · nothing could be read from this file</span>
                               ) : (
-                                <span>
-                                  {document.type} · {Math.round(document.confidence * 100)}% match confidence
-                                </span>
+                                document.title.toLowerCase() !== document.type.toLowerCase() && (
+                                  <span>{document.type}</span>
+                                )
                               )}
+                              <DocumentEvidence
+                                document={document}
+                                horse={selectedHorse}
+                                disabled={!canReviewDocuments}
+                                edits={dateEdits[document.id]}
+                                onEdit={(draft) => setDateEdits((current) => ({ ...current, [document.id]: draft }))}
+                              />
                               {document.batchReviewNote ? (
                                 <span role="note" className="field-error">
                                   {document.batchReviewNote}
@@ -1094,7 +1298,10 @@ export default function Documents() {
                           </td>
                           <td>
                             <div className="table-cell__stack">
-                              <span>{selectedHorse?.name ?? document.entities.horseName ?? 'Unassigned'}</span>
+                              <span>{selectedHorse?.name ?? 'Unassigned'}</span>
+                              {!selectedHorse && document.entities.horseName ? (
+                                <span>Source lists {document.entities.horseName}</span>
+                              ) : null}
                               <span>{document.source}</span>
                             </div>
                           </td>
@@ -1115,13 +1322,16 @@ export default function Documents() {
                                 {document.duplicateReason ||
                                   (document.duplicateRisk === 'Possible Duplicate'
                                     ? 'Duplicate check'
-                                    : 'Manual match')}
+                                    : selectedHorse
+                                      ? 'Check against original'
+                                      : 'Choose a horse')}
                               </span>
                             </div>
                           </td>
                           <td>
                             <select
                               className="field-input field-input--compact"
+                              aria-label={`Assign horse for ${document.title}`}
                               value={reviewAssignments[document.id] ?? document.horseId ?? ''}
                               onChange={(event) =>
                                 setReviewAssignments((current) => ({
@@ -1135,9 +1345,15 @@ export default function Documents() {
                               {horses.map((horse) => (
                                 <option key={horse.id} value={horse.id}>
                                   {horse.name}
+                                  {horse.registrationNumber ? ` · ${horse.registrationNumber}` : ''}
                                 </option>
                               ))}
                             </select>
+                            {conflict ? (
+                              <p className="field-error documents-conflict" role="status">
+                                Identity mismatch. Check the source before approving.
+                              </p>
+                            ) : null}
                           </td>
                           <td>
                             <div className="inline-actions inline-actions--card">
@@ -1181,13 +1397,14 @@ export default function Documents() {
                                 Apply facts
                               </button>
                               <button
-                                className="button button--ghost button--compact"
+                                className="button button--primary button--compact"
                                 type="button"
                                 onClick={() => {
                                   approveDocument(document, reviewAssignments[document.id] ?? document.horseId);
                                 }}
                                 disabled={!canReviewDocuments}
                               >
+                                <FileCheck2 size={17} aria-hidden="true" />{' '}
                                 {documentDuplicateNeedsReview(document) ? 'Review duplicate' : 'Approve'}
                               </button>
                               <button
@@ -1216,26 +1433,26 @@ export default function Documents() {
             ) : (
               <EmptyState
                 title="Review queue is clear"
-                description="Approved documents continue to the Ownership stage; upload more files to keep the pipeline moving."
+                description="No documents need review."
                 action={
                   <button
                     className="button button--ghost button--compact"
                     type="button"
                     onClick={() => goToStage('Upload')}
                   >
-                    Go to Upload stage
+                    Upload documents
                   </button>
                 }
               />
             )}
           </Panel>
 
-          <Panel
-            title="Duplicate flags"
-            className="cursor-context-menu"
-            onContextMenu={(event) => openSurfaceMenu('duplicates', event)}
-          >
-            {duplicates.length ? (
+          {duplicates.length ? (
+            <Panel
+              title="Possible duplicates"
+              className="cursor-context-menu"
+              onContextMenu={(event) => openSurfaceMenu('duplicates', event)}
+            >
               <div id="documents-duplicates" className="stack-list">
                 {duplicates.map((document) => {
                   const trust = buildDocumentTrustProfile(document, horses);
@@ -1254,20 +1471,15 @@ export default function Documents() {
                   );
                 })}
               </div>
-            ) : (
-              <EmptyState
-                compact
-                title="No duplicate flags"
-                description="Possible duplicates surface here during review."
-              />
-            )}
-          </Panel>
+            </Panel>
+          ) : null}
         </>
       ) : null}
 
       {activeStage === 'Proof' ? (
         <Panel
-          title="Stage 4 · Ownership"
+          title="Ownership"
+          meta={proofLinkedCount ? <Pill tone="blue">{proofLinkedCount} linked</Pill> : null}
           description="Attach approved documents to the horse ownership record."
           className="cursor-context-menu"
           onContextMenu={(event) => openSurfaceMenu('proof', event)}
@@ -1281,7 +1493,18 @@ export default function Documents() {
                 const requirements = normalized?.proofRequirements ?? [];
                 const linkedLabels = proofLinksByDocumentId.get(document.id) ?? [];
                 return (
-                  <div key={document.id} className="stack-item">
+                  <div
+                    key={document.id}
+                    className="stack-item"
+                    tabIndex={-1}
+                    ref={
+                      document.id === focusRecord
+                        ? (node) => {
+                            focusTarget.current = node;
+                          }
+                        : undefined
+                    }
+                  >
                     <div className="stack-item__top">
                       <div>
                         <div className="stack-item__title">{document.title}</div>
@@ -1304,7 +1527,7 @@ export default function Documents() {
                     </div>
                     {record && normalized ? (
                       <div className="inline-actions">
-                        <label className="field-stack" style={{ minWidth: 260 }}>
+                        <label className="field-stack" style={{ minWidth: 'min(260px, 100%)', maxWidth: '100%' }}>
                           <span className="field-label">Use for ownership record</span>
                           <select
                             className="field-input field-input--compact"
@@ -1351,14 +1574,14 @@ export default function Documents() {
           ) : (
             <EmptyState
               title="No approved documents ready for ownership"
-              description="Approve documents in the Review stage with a horse assigned, and they appear here for ownership linking."
+              description="Assign a horse and approve its documents first."
               action={
                 <button
                   className="button button--ghost button--compact"
                   type="button"
                   onClick={() => goToStage('Review')}
                 >
-                  Go to Review stage
+                  Review documents
                 </button>
               }
             />
@@ -1369,7 +1592,10 @@ export default function Documents() {
       {activeStage === 'Share' ? (
         <>
           <Panel
-            title="Stage 5 · Share"
+            title="Share documents"
+            meta={
+              buyerSafeDocuments.length ? <Pill tone="blue">{buyerSafeDocuments.length} ready for profile</Pill> : null
+            }
             description="Bundle each horse's approved documents into a watermarked sale packet."
             action={
               <button
@@ -1424,14 +1650,14 @@ export default function Documents() {
             ) : (
               <EmptyState
                 title="No documents are share-ready"
-                description="Approve documents and assign them to a horse, then bundle them here as a watermarked sale packet."
+                description="Assign a horse and approve its documents first."
                 action={
                   <button
                     className="button button--ghost button--compact"
                     type="button"
                     onClick={() => goToStage('Review')}
                   >
-                    Go to Review stage
+                    Review documents
                   </button>
                 }
               />
@@ -1445,7 +1671,7 @@ export default function Documents() {
             ) : null}
           </Panel>
 
-          <Panel title="Generated sale packets" description="Watermarked builds already created from this pipeline.">
+          <Panel title="Generated sale packets">
             {salePacketBuilds.length ? (
               <div className="stack-list">
                 {salePacketBuilds.map((packet) => {
@@ -1613,6 +1839,6 @@ export default function Documents() {
         items={menuItems}
         onClose={() => setMenuState(null)}
       />
-    </>
+    </div>
   );
 }

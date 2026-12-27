@@ -19,7 +19,7 @@ insert into public.shared_listings(workspace_id,listing_id,horse_id,share_path,s
 );
 
 do $$
-declare result jsonb; broken_first text; fixed boolean := current_setting('xbar.fixture_fixed')='1';
+declare result jsonb; broken_first text; fixed boolean := current_setting('xbar.fixture_fixed') in ('1','private');
 begin
  set local role anon;
  result := public.xbar_resolve_public_listing('synthetic-projection','synthetic-token');
@@ -35,7 +35,10 @@ begin
  if public.xbar_resolve_public_listing('synthetic-projection',null) is not null or public.xbar_resolve_public_listing('synthetic-projection','wrong') is not null then raise exception 'Private token gate bypass'; end if;
  if fixed then
   if result::text like '%PRIVATE_SENTINEL%' or result->'horse' ?| array['costBasis','insuredValue','owner','location','medicalTimeline','newPrivateField'] then raise exception 'Private data crossed raw RPC boundary'; end if;
-  if result #>> '{horse,sale,askPrice}' is distinct from '15000' or result #>> '{horse,bloodline,sire}' is distinct from 'Public sire' or result #>> '{documents,0,entities,registrationNumber}' is distinct from '12345' then raise exception 'Buyer fields regressed'; end if;
+  if result #>> '{horse,sale,askPrice}' is distinct from '15000' or result #>> '{horse,bloodline,sire}' is distinct from 'Public sire' then raise exception 'Buyer fields regressed'; end if;
+  if current_setting('xbar.fixture_fixed')='private' then
+   if result->'documents' is distinct from '[]'::jsonb then raise exception 'Profile release exposed unapproved documents'; end if;
+  elsif result #>> '{documents,0,entities,registrationNumber}' is distinct from '12345' then raise exception 'Buyer fields regressed'; end if;
   if jsonb_array_length(result #> '{horse,gallery}') is distinct from 1 or coalesce(result #>> '{horse,gallery,0,storagePath}', '') not like '%/media-public.jpg' then raise exception 'Approved media contract regressed'; end if;
   if result #>> '{horse,profileImage}' is distinct from 'https://example.invalid/public.jpg' then raise exception 'Primary photo projection regressed'; end if;
   raise notice 'FIXED: raw anonymous resolver excludes private data and retains buyer fields';
@@ -46,6 +49,7 @@ begin
  reset role;
  update public.shared_listings set access_mode='Public Link' where listing_id='listing-projection';
  if public.xbar_resolve_public_listing('synthetic-projection',null) is null then raise exception 'Public link requires token'; end if;
+ if current_setting('xbar.fixture_fixed')='private' and public.xbar_resolve_public_listing('synthetic-projection',null)->'documents' is distinct from '[]'::jsonb then raise exception 'Public link exposed unapproved documents'; end if;
  update public.shared_listings set state='Draft', payload=payload-'releaseConfirmedAt' where listing_id='listing-projection';
  if public.xbar_resolve_public_listing('synthetic-projection',null) is not null then raise exception 'Missing release accepted'; end if;
  update public.shared_listings set payload=payload||'{"releaseConfirmedAt":"2026-10-05"}', state='Archived' where listing_id='listing-projection';

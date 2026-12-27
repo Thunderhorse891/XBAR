@@ -64,14 +64,78 @@ test('documents pipeline renders five workflow stages and the read-only library'
   expect(errors, `runtime errors on /documents:\n${errors.join('\n')}`).toEqual([]);
 });
 
-test('billing page renders every advertised subscription tier', async ({ page }) => {
+test('mobile documents lets a seller choose several files before opening batch details', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await completeLocalOnboarding(page);
+  await goToRoute(page, '/app/documents');
+  const picker = page.getByLabel('Files', { exact: true });
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  const tabs = page.getByRole('tablist', { name: 'Document pipeline stages' }).getByRole('tab');
+  await expect(tabs).toHaveCount(6);
+  for (const tab of await tabs.all()) {
+    expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  }
+  const submit = page.getByRole('button', { name: 'Add docs', exact: true });
+  await expect(submit).toBeDisabled();
+  await expect(page.getByLabel('Batch label')).toBeHidden();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.click()]);
+  await chooser.setFiles(
+    ['Registration.txt', 'Coggins.txt'].map((name) => ({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(`${name}\nHorse name: BLUE DOLLY`),
+    })),
+  );
+  await expect(page.getByText('Registration.txt', { exact: true })).toBeVisible();
+  await expect(page.getByText('Coggins.txt', { exact: true })).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await page.getByText('Batch details', { exact: true }).click();
+  await expect(page.getByLabel('Batch label')).toBeVisible();
+  await page.getByLabel('Uploaded by').fill('');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Uploaded by').fill('Seller');
+  await expect(submit).toBeEnabled();
+  await tabs.filter({ hasText: 'Review' }).click();
+  await expect(page.getByText('Review queue is clear')).toBeVisible();
+  await tabs.filter({ hasText: 'Review' }).press('Home');
+  await expect(tabs.filter({ hasText: 'Upload' })).toBeFocused();
+  await expect(page.getByText('Coggins.txt', { exact: true })).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Intake finished' })).toBeVisible();
+  await tabs.filter({ hasText: 'Review' }).click();
+  await expect(page.getByText(/XBAR does not independently verify these records/)).toBeVisible();
+  await expect(page.getByRole('group', { name: /review actions/ }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('billing keeps local setup and offers only the two approved monthly paid plans', async ({ page }) => {
   const errors = collectPageErrors(page);
   await completeLocalOnboarding(page);
   await goToRoute(page, '/app/billing');
+  await expect(page.getByRole('heading', { name: 'Review Billing', exact: true })).toBeVisible();
 
-  for (const tier of ['Starter', 'Professional', 'Ranch Ops', 'Enterprise']) {
-    await expect(page.getByText(tier).first()).toBeVisible({ timeout: 15_000 });
+  const cards = page.locator('.checkout-plan-list .checkout-plan');
+  await expect(cards).toHaveCount(2);
+  for (const [tier, price] of [
+    ['Professional', '$19.99'],
+    ['Ranch Ops', '$49.99'],
+  ]) {
+    const card = cards.filter({ has: page.getByRole('heading', { name: tier, exact: true }) });
+    await expect(card).toBeVisible();
+    await expect(card.locator('.checkout-plan__price strong')).toHaveText(price);
+    await expect(card.locator('.checkout-plan__price small')).toHaveText('/ month');
   }
+  for (const tier of ['Starter', 'Enterprise']) {
+    await expect(cards.getByRole('heading', { name: tier, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Choose ${tier}`, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole('group', { name: 'Billing period' })).toHaveCount(0);
+  const setup = page.locator('.checkout-trial');
+  await expect(setup.getByText('Setup active', { exact: true })).toBeVisible();
+  await expect(setup.getByText(/No card required/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Billing not configured yet', exact: true })).toBeDisabled();
   expect(errors, `runtime errors on /billing:\n${errors.join('\n')}`).toEqual([]);
 });
 

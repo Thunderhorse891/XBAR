@@ -33,13 +33,6 @@ const source = readFileSync(path.join(process.cwd(), 'src/routes/Subscriptions.t
 // what makes each of them safe.
 const GATED_NAVIGATIONS = [
   {
-    // Hosted Stripe payment link.
-    fn: 'followPaymentLink',
-    // Reached only from beginCheckout, which returns before any navigation
-    // whenever readiness is not ready — and nativeApp forces exactly that.
-    guardedBy: 'beginCheckout',
-  },
-  {
     // Stripe-managed Checkout Session.
     fn: 'beginCheckout',
     guardedBy: 'getCheckoutReadiness',
@@ -327,8 +320,8 @@ test('the server still appends its own /app to the configured origin', () => {
   const source = readFileSync(path.join(process.cwd(), 'api/sale-packets.js'), 'utf8');
   assert.match(
     source,
-    /\$\{appOrigin\}\/app\/verify\//,
-    'sale-packets no longer builds the verify URL by appending /app; the origin-only rule may no longer hold',
+    /\$\{appOrigin\}\/app\/sale-packets/,
+    'sale-packets no longer builds the seller URL by appending /app; the origin-only rule may no longer hold',
   );
 });
 
@@ -358,4 +351,39 @@ test('the runbook keeps the magic link alive while adding the code', () => {
     /\{\{ \.ConfirmationURL \}\}/,
     "the runbook must keep the confirmation URL: Settings' magic link has no code input and would break",
   );
+});
+
+test('every direct and legacy native billing path mounts a status route instead of the checkout screen', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /path="billing"\s+element=\{isNativeApp\(\) \? <NativeBillingStatus \/> : <Subscriptions \/>\}/);
+  for (const alias of ['subscribe', 'plans', 'subscriptions']) {
+    assert.match(app, new RegExp(`path="/?${alias}" element=\\{<Navigate to=\\{billingPath\\} replace />\\}`));
+  }
+  const native = readFileSync('src/routes/NativeBillingStatus.tsx', 'utf8');
+  assert.match(native, /useXbarStore\(\(state\) => state\.subscription\)/);
+  assert.doesNotMatch(
+    native,
+    /billingApi|checkoutReturn|stripeConfig|loadSellablePrices|window\.location|href=|<button\b/,
+  );
+});
+
+test('users can open the canonical privacy policy from sign-in, workspace setup, and Settings', () => {
+  for (const file of ['Login', 'SetupWorkspace', 'Settings']) {
+    const route = readFileSync(`src/routes/${file}.tsx`, 'utf8');
+    assert.match(
+      route,
+      /<a\b[^>]*\bhref=\{publicSiteHref\('\/privacy'\)\}[^>]*>\s*Privacy Policy\s*<\/a>/,
+      `${file} does not visibly link to the public privacy policy`,
+    );
+  }
+});
+
+test('the same confirmed account deletion option is reachable before and after workspace setup', () => {
+  for (const file of ['SetupWorkspace', 'Settings']) {
+    const source = readFileSync(`src/routes/${file}.tsx`, 'utf8');
+    assert.match(source, /<AccountDeletionPanel\b/);
+  }
+  const panel = readFileSync('src/components/AccountDeletionPanel.tsx', 'utf8');
+  assert.match(panel, /Type your email to confirm/);
+  assert.match(panel, /Permanently delete my account/);
 });

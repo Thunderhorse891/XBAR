@@ -22,7 +22,7 @@ process.env.STRIPE_PRICE_ID_PROFESSIONAL = 'price_pro';
 process.env.STRIPE_PRICE_ID_PROFESSIONAL_ANNUAL = 'price_pro_annual';
 process.env.STRIPE_PRICE_ID_RANCH_OPS = 'price_ranch';
 process.env.STRIPE_PRICE_ID_ENTERPRISE = 'price_enterprise';
-const prices = { price_pro: 2900, price_pro_annual: 29000, price_ranch: 7900, price_enterprise: 19900 };
+const prices = { price_pro: 1999, price_pro_annual: 29000, price_ranch: 4999, price_enterprise: 19900 };
 const priceObject = (id) => ({
   id,
   active: true,
@@ -81,6 +81,7 @@ function scenario() {
     discountClaim: null,
     env: {
       STRIPE_SECRET_KEY: 'sk_test_injected',
+      STRIPE_WEBHOOK_SECRET: 'whsec_offer_fixture',
       MANAGED_BILLING_ENABLED: 'true',
       UPGRADE_OFFERS_ENABLED: 'true',
       STRIPE_UPGRADE_ACCOUNT_ID: 'acct_xbar',
@@ -368,15 +369,12 @@ test('every shared feature uses the authoritative required tier', async () => {
     assert.equal(result.body.offer.targetTier, value.tier);
   }
 });
-test('monthly and annual quote actual verified base price and exactly one 10% period', async () => {
-  for (const [billingPeriod, normal] of [
-    ['monthly', 2900],
-    ['annual', 29000],
-  ]) {
+test('monthly quote uses actual verified base price and exactly one 10% period', async () => {
+  for (const [billingPeriod, normal] of [['monthly', 1999]]) {
     const s = scenario();
     const result = await s.discountAttempt({ billingPeriod });
     assert.equal(result.body.offer.regularAmountCents, normal);
-    assert.equal(result.body.offer.firstPeriodAmountCents, normal * 0.9);
+    assert.equal(result.body.offer.firstPeriodAmountCents, Math.round(normal * 0.9));
   }
 });
 test('forged price/tier/coupon is rejected before auth or persistence', async () => {
@@ -421,6 +419,55 @@ test('missing migration fails closed, without fabricated discount or Stripe writ
   assert.equal((await s.request()).status, 503);
   assert.equal(s.calls.filter(([action]) => action === 'price').length, 0);
 });
+for (const deployment of ['production', 'preview']) {
+  test(`${deployment} upgrades refuse missing signing configuration even after a valid quote`, async () => {
+    const s = scenario();
+    s.env.VERCEL_ENV = deployment;
+    if (deployment === 'production') {
+      s.env.STRIPE_SECRET_KEY = 'sk_live_injected';
+      s.env.STRIPE_UPGRADE_LIVEMODE = 'true';
+      s.priceOverride.livemode = true;
+    }
+    const attemptId = randomUUID();
+    const quoted = await s.request({ attemptId });
+    assert.equal(quoted.body.offer.checkoutAvailable, true);
+    delete s.env.STRIPE_WEBHOOK_SECRET;
+    const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 0 });
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, 'billing_unavailable');
+    assert.equal(result.body.url, undefined);
+    assert.equal(s.created('customer').length, 0);
+    assert.equal(s.created('checkout').length, 0);
+    assert.equal(s.created('portal').length, 0);
+    s.env.STRIPE_WEBHOOK_SECRET = 'not_a_signing_secret';
+    const next = await s.request();
+    assert.equal(next.body.offer.checkoutAvailable, false);
+    assert.equal(next.body.offer.regularAmountCents, null);
+    assert.doesNotMatch(JSON.stringify(next.body), /not_a_signing_secret|STRIPE_WEBHOOK_SECRET/);
+    s.effectiveTier = 'Professional';
+    assert.deepEqual((await s.request()).body, { ok: true, allowed: true, offer: null });
+  });
+}
+
+test('upgrade session creation rechecks hosted signing configuration before reserving a checkout', async () => {
+  const s = scenario();
+  for (const existing of [undefined, subscription()]) {
+    await assert.rejects(
+      createUpgradeCheckout({
+        stripe: s.stripe,
+        supabase: s.db,
+        input: {},
+        user: {},
+        quote: { subscription: existing },
+        claimToken: 'unused',
+        env: { ...s.env, VERCEL_ENV: 'preview', STRIPE_WEBHOOK_SECRET: '   ' },
+      }),
+      (error) => error.status === 503 && error.code === 'billing_unavailable',
+    );
+  }
+  assert.equal(s.calls.length, 0);
+});
+
 test('unverified price/account/mode or paused billing returns no invented numerical quote', async () => {
   for (const change of [
     (s) => {
@@ -765,4 +812,20 @@ test('checkout helper independently refuses paid flow when release gate is absen
     (error) => error.code === 'paid_confirmation_unverified',
   );
   assert.equal(s.calls.length, 0);
+});
+
+test('annual upgrade offers remain unavailable even with a configured annual price', async () => {
+  const s = scenario();
+  const result = await s.discountAttempt({ billingPeriod: 'annual' });
+  assert.equal(result.body.offer.checkoutAvailable, false);
+  assert.equal(result.body.offer.regularAmountCents, null);
+  assert.equal(result.body.offer.firstPeriodAmountCents, null);
+});
+
+test('Ranch Ops quote retains exact $49.99 cents and rounds its one-period discount to cents', async () => {
+  const s = scenario();
+  const result = await s.discountAttempt({ feature: 'breedingRevenue' });
+  assert.equal(result.body.offer.targetTier, 'Ranch Ops');
+  assert.equal(result.body.offer.regularAmountCents, 4999);
+  assert.equal(result.body.offer.firstPeriodAmountCents, 4499);
 });

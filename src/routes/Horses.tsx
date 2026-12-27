@@ -1,27 +1,50 @@
 import { HORSE_SEGMENTS } from '@/lib/recordOptions';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  CalendarCheck2,
+  ChevronDown,
+  ChevronRight,
+  FileCheck2,
+  LayoutGrid,
+  List,
+  ListFilter,
+  Plus,
+  Search,
+  Table2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ContextMenu } from '@/components/ContextMenu';
 import { ActionMenuButton } from '@/components/InteractionSystem';
 import { EmptyState } from '@/components/EmptyState';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
+import { isHorsePhotoAsset } from '@/lib/animalPassport';
 import { primaryHorseMedia } from '@/lib/horseMedia';
-import { Pill, ProgressBar, SurfaceTabs } from '@/components/app-ui';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Pill, SurfaceTabs } from '@/components/app-ui';
 import { DotsIcon } from '@/components/icons';
 import { buildPublicShareUrl } from '@/lib/facebookSharing';
-import { formatCompactCurrency, formatPercent } from '@/lib/format';
+import { formatDateLabel } from '@/lib/format';
 import { useUiStore } from '@/store/useUiStore';
-import { buildHorsePacketCompleteness, scoreTone } from '@/lib/xbarPhaseTwo';
+import { useCloudStore } from '@/store/useCloudStore';
+import {
+  deviceWorkspaceSaveUnconfirmed,
+  didCommitWorkspaceWriteAfter,
+  getWorkspacePersistReceipt,
+} from '@/lib/workspaceStorage';
+import { buildHorsePacketCompleteness } from '@/lib/xbarPhaseTwo';
 import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 import type { HorseSegment, HorseSex, HorseStatus } from '@/types/xbar';
 import { canSubmitHorseCreate, horseCreateFieldErrors } from '@/lib/horseCreateGate';
 import { proposeHorseNameRepairs } from '@/lib/horseNameRepair';
-import { buildSaleReadinessScore } from '@/lib/saleReadinessScore';
-import { buildBuyerPacketReleaseGate } from '@/lib/buyerPacketReleaseGate';
+import { assessSaleRequirements, checkStatuses, meetsRule } from '@/lib/saleRequirements';
 import { buildHorseDocumentActions, horseAgeLabel } from '@/lib/horseDocumentActions';
 import { useHorseArchiveActions } from '@/hooks/useHorseArchiveActions';
 import './horsesCommand.css';
 import './horseActionFlows.css';
+import './horseRoster.css';
 
 function createHorseFormDefaults(params: {
   defaultOwnerName: string;
@@ -44,7 +67,19 @@ function createHorseFormDefaults(params: {
   };
 }
 
-type ViewMode = 'Cards' | 'Table';
+const views = ['List', 'Cards', 'Table'] as const;
+const viewIcons = { List, Cards: LayoutGrid, Table: Table2 };
+const compactRoster = '(max-width: 1023px), (max-width: 1366px) and (pointer: coarse)';
+
+// Compare Latin names accent-insensitively without changing records or removing
+// vowel marks from other scripts. Registration and identity rules stay separate.
+function rosterSearchKey(value: string) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1');
+}
+
 type SegmentFilter = 'All' | HorseSegment;
 
 const statusTone: Record<HorseStatus, 'blue' | 'slate' | 'amber' | 'rose' | 'emerald'> = {
@@ -73,7 +108,6 @@ export default function Horses() {
   const horses = useXbarStore((state) => state.horses);
   const documents = useXbarStore((state) => state.documents);
   const ownershipRecords = useXbarStore((state) => state.ownershipRecords);
-  const expenseReceipts = useXbarStore((state) => state.expenseReceipts);
   const sharedListings = useXbarStore((state) => state.sharedListings);
   const toggleSharedListing = useXbarStore((state) => state.toggleSharedListing);
   const recordSharedChannel = useXbarStore((state) => state.recordSharedChannel);
@@ -85,18 +119,59 @@ export default function Horses() {
   const canCreateHorse = useCurrentRoleCapability('createHorse');
   const canManageSharedAccess = useCurrentRoleCapability('manageSharedAccess');
   const canEditHorse = useCurrentRoleCapability('editHorse');
+  const canUploadDocuments = useCurrentRoleCapability('uploadDocuments');
+  const canReviewDocuments = useCurrentRoleCapability('reviewDocuments');
   const applyHorseNameRepairs = useXbarStore((state) => state.applyHorseNameRepairs);
   const [searchParams, setSearchParams] = useSearchParams();
-  const viewMode: ViewMode = searchParams.get('view') === 'Table' ? 'Table' : 'Cards';
+  const searchInput = useRef<HTMLInputElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [showSegments, setShowSegments] = useState(false);
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(compactRoster).matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const media = window.matchMedia(compactRoster);
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const viewMode = views.find((mode) => mode === searchParams.get('view')) ?? (compact ? 'List' : 'Cards');
+  const createOpen = searchParams.get('new') === '1';
   const requestedSegment = searchParams.get('segment');
   const segmentFilter: SegmentFilter = segments.find((segment) => segment === requestedSegment) ?? 'All';
   const search = searchParams.get('search') ?? '';
   const documentsOnly = searchParams.get('documents') === 'missing';
+  const query = rosterSearchKey(search.trim());
+  const hasFilters = Boolean(query || segmentFilter !== 'All' || documentsOnly);
+
+  useEffect(() => {
+    // Reveal a restored segment within its strip, without scrolling the page.
+    if (!compact || createOpen) return;
+    const strip = controls.current?.querySelector<HTMLElement>('.surface-tabs--wrap');
+    const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !selected) return;
+    const bounds = strip.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    if (tab.left < bounds.left || tab.right > bounds.right) {
+      strip.scrollLeft += tab.left - bounds.left - (bounds.width - tab.width) / 2;
+    }
+  }, [compact, createOpen, segmentFilter, horses.length, showSegments]);
+
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['search', 'segment', 'documents']) next.delete(key);
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+    searchInput.current?.focus();
+  };
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    setSearchParams(next, { replace: true, preventScrollReset: true });
+    // Archived is a separate destination. Back should return to the prior roster.
+    setSearchParams(next, { replace: key !== 'archived', preventScrollReset: true });
   };
   const [formErrors, setFormErrors] = useState<
     Partial<Record<'name' | 'barnName' | 'owner' | 'ownerEntity' | 'barn' | 'pasture', string>>
@@ -104,7 +179,7 @@ export default function Horses() {
   const [menuState, setMenuState] = useState<{ horseId: string; x: number; y: number } | null>(null);
   const [repairsDismissed, setRepairsDismissed] = useState(false);
   const [selectedRepairs, setSelectedRepairs] = useState<Set<string>>(new Set());
-  const [togglingListingId, setTogglingListingId] = useState<string | null>(null);
+  const togglingListingId = useRef<string | null>(null);
   const [form, setForm] = useState(() =>
     createHorseFormDefaults({
       defaultOwnerName: workspaceProfile.defaultOwnerName,
@@ -114,7 +189,19 @@ export default function Horses() {
     }),
   );
 
-  const createOpen = searchParams.get('new') === '1';
+  const creationPending = useRef(false);
+  const [creatingHorse, setCreatingHorse] = useState(false);
+  const { key: routeKey } = useLocation();
+  // Back then Forward can return to the same URL and location key. Once the
+  // user leaves, a pending save no longer owns navigation.
+  const createRouteEpoch = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      createRouteEpoch.current += 1;
+    },
+    [routeKey],
+  );
+
   const showingArchived = searchParams.get('archived') === '1';
   const archivedCount = horses.filter((horse) => Boolean(horse.archive)).length;
   const activeSharedHorseIds = new Set(
@@ -122,32 +209,17 @@ export default function Horses() {
   );
 
   const setNewHorseParam = (open: boolean) => {
+    if (creationPending.current) return;
     const nextParams = new URLSearchParams(searchParams);
     if (open) nextParams.set('new', '1');
     else nextParams.delete('new');
     setSearchParams(nextParams);
   };
 
-  // The same computed score the horse profile shows, so the list and the
-  // record can never disagree.
+  // Only checks chosen for this horse can establish which required files are missing.
   const saleReadinessById = useMemo(
-    () =>
-      new Map(
-        horses.map((horse) => {
-          const ownershipRecord = ownershipRecords.find((record) => record.horseId === horse.id);
-          const releaseGate = buildBuyerPacketReleaseGate({
-            horse,
-            documents: documents.filter((document) => document.horseId === horse.id),
-            ownershipRecord,
-          });
-          return [
-            horse.id,
-            buildSaleReadinessScore({ horse, documents, receipts: expenseReceipts, ownershipRecord, releaseGate })
-              .score,
-          ] as const;
-        }),
-      ),
-    [horses, documents, expenseReceipts, ownershipRecords],
+    () => new Map(horses.map((horse) => [horse.id, assessSaleRequirements(horse, documents)])),
+    [horses, documents],
   );
   const documentActionsById = useMemo(
     () =>
@@ -163,54 +235,99 @@ export default function Horses() {
       ),
     [horses, documents, ownershipRecords],
   );
-  const horsesWithDocumentGaps = horses.filter((horse) => documentActionsById.get(horse.id)?.length);
-
-  const filtered = horses.filter((horse) => {
-    const matchesSearch =
-      !search.trim() ||
-      [
-        horse.name,
-        horse.barnName,
-        horse.owner,
-        horse.ownerEntity,
-        horse.aqhaNumber,
-        horse.registrationNumber,
-        horse.location.barn,
-        horse.location.pasture,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase());
-    const matchesSegment = segmentFilter === 'All' || horse.segment === segmentFilter;
+  // Only route to a specific sale deadline when the seller configured one.
+  // Attachments and their approval stay in the reviewed document flow.
+  const nextStep = (horse: (typeof horses)[number]) => {
+    if (horse.archive || documentsOnly) return null;
+    const checks = saleReadinessById.get(horse.id);
+    if (!checks) return null;
+    const issue =
+      checks.sale.find((item) => !meetsRule(item)) ??
+      checks.pickup.find((item) => !meetsRule(item)) ??
+      checks.sale.find((item) => item.status === 'expiring') ??
+      checks.pickup.find((item) => item.status === 'expiring');
+    const sale = issue && checks.sale.includes(issue);
+    const linked = documents.filter((doc) => doc.horseId === horse.id && doc.state !== 'Archived');
+    const pending = linked.filter((doc) => doc.state === 'Needs Review' || doc.state === 'Matched');
+    const params = new URLSearchParams({ horse: horse.id, from: 'profile' });
+    let destination = `/horses/${encodeURIComponent(horse.id)}?tab=Ready+to+Sell`;
+    let label = checks.error ? 'Check sale rules' : 'Review sale rules';
+    let Icon = CalendarCheck2;
+    if (issue) {
+      label = `${issue.type} · ${checkStatuses[issue.status]}`;
+    } else if (pending.length) {
+      Icon = FileCheck2;
+      label = canReviewDocuments
+        ? `Review ${pending.length} ${pending.length === 1 ? 'record' : 'records'}`
+        : 'View records awaiting review';
+      destination = canReviewDocuments
+        ? `/documents?${params}&stage=Review`
+        : `/horses/${encodeURIComponent(horse.id)}?tab=Documents`;
+    } else if (!linked.length && !horse.sale.requirements && canUploadDocuments) {
+      Icon = Upload;
+      label = 'Upload records';
+      destination = `/documents?${params}&upload=1`;
+    } else if (!horse.sale.requirements && canEditHorse) {
+      label = 'Set sale rules';
+    } else if (!checks.error && checks.summary === 'Rules met') {
+      label = 'Review packet';
+      destination = `/sale-packets?horse=${encodeURIComponent(horse.id)}`;
+    }
     return (
-      matchesSearch &&
-      matchesSegment &&
-      (!documentsOnly || Boolean(documentActionsById.get(horse.id)?.length)) &&
-      Boolean(horse.archive) === showingArchived
+      <Link
+        className="hc-next-step"
+        to={destination}
+        aria-label={`${label} for ${horse.name}${issue ? `, ${sale ? 'before sale' : 'at pickup'} ${formatDateLabel(issue.deadline)}` : ''}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Icon size={18} aria-hidden="true" />
+        <span>
+          {label}
+          {issue && (
+            <small>
+              {sale ? 'Before sale' : 'At pickup'} · {formatDateLabel(issue.deadline)}
+            </small>
+          )}
+        </span>
+        <ArrowRight size={17} aria-hidden="true" />
+      </Link>
     );
+  };
+
+  const roster = horses.filter((horse) => Boolean(horse.archive) === showingArchived);
+  const horsesWithDocumentGaps = roster.filter((horse) => documentActionsById.get(horse.id)?.length);
+
+  const filtered = roster.filter((horse) => {
+    const matchesSearch =
+      !query ||
+      rosterSearchKey(
+        [
+          horse.name,
+          horse.barnName,
+          horse.owner,
+          horse.ownerEntity,
+          horse.aqhaNumber,
+          horse.registrationNumber,
+          horse.location.barn,
+          horse.location.pasture,
+        ].join(' '),
+      ).includes(query);
+    const matchesSegment = segmentFilter === 'All' || horse.segment === segmentFilter;
+    return matchesSearch && matchesSegment && (!documentsOnly || Boolean(documentActionsById.get(horse.id)?.length));
   });
 
-  const commandPackets = horses.map((horse) => ({
-    horse,
-    packet: buildHorsePacketCompleteness(
-      horse,
-      documents.filter((document) => document.horseId === horse.id),
-      ownershipRecords.find((record) => record.horseId === horse.id),
-    ),
-  }));
-  const readyToListCount = horses.filter((horse) => horse.readiness.packetStatus === 'Ready').length;
-  // A sale-track horse is blocked when it is on medical review or its sale
-  // packet still has unmet document slots.
-  const blockedFromSaleCount = commandPackets.filter(
-    ({ horse, packet }) =>
-      (horse.segment === 'Sale Prospect' || horse.status === 'Sale Prep') &&
-      (horse.status === 'Medical Review' || packet.saleSlots.some((slot) => slot.status !== 'ready')),
-  ).length;
-  const missingDocumentCount = [...documentActionsById.values()].reduce((sum, actions) => sum + actions.length, 0);
+  const configured = horses
+    .filter((horse) => !horse.archive)
+    .map((horse) => saleReadinessById.get(horse.id))
+    .filter((checks) => checks && !checks.error);
+  const saleRulesMetCount = configured.filter((checks) => checks?.sale.length && checks.sale.every(meetsRule)).length;
+  const saleGapsCount = configured.filter((checks) => checks?.sale.some((item) => !meetsRule(item))).length;
+  const missingDocumentCount = horsesWithDocumentGaps.length;
   const buyerPacketsLiveCount = activeSharedHorseIds.size;
 
   const handleSavedHorseToggle = async (horseId: string) => {
-    setTogglingListingId(horseId);
+    if (togglingListingId.current) return;
+    togglingListingId.current = horseId;
     const horse = horses.find((item) => item.id === horseId);
     const wasSaved = sharedListings.some((listing) => listing.horseId === horseId && listing.state !== 'Archived');
     try {
@@ -224,7 +341,7 @@ export default function Horses() {
         tone: result.ok ? 'success' : 'error',
       });
     } finally {
-      setTogglingListingId(null);
+      togglingListingId.current = null;
     }
   };
 
@@ -266,14 +383,14 @@ export default function Horses() {
       id: `horse-${horse.id}`,
       eyebrow: 'Horse Record',
       title: horse.name,
-      description: `${horse.segment} in ${horse.location.barn}. Open the horse record for identity, care, ownership, documents, buyer movement, and operating history.`,
+      description: `${horse.segment} in ${horse.location.barn}`,
       facts: [
         { label: 'Sex / age', value: `${horse.sex} · ${horseAgeLabel(horse)}` },
         { label: 'Status', value: horse.status },
         { label: 'Legal owner', value: horse.owner },
         { label: 'Location', value: `${horse.location.barn} | ${horse.location.pasture}` },
         { label: 'Registration', value: horse.aqhaNumber || horse.registrationNumber || 'Pending' },
-        { label: 'Sale readiness', value: formatPercent(saleReadinessById.get(horse.id) ?? 0) },
+        { label: 'Sale rules', value: saleReadinessById.get(horse.id)?.summary ?? 'Set rules' },
       ],
       actions: [
         { label: 'Open horse record', path: `/horses/${horse.id}` },
@@ -352,18 +469,28 @@ export default function Horses() {
         ]
       : [];
 
-  const handleCreateHorse = () => {
+  const handleCreateHorse = async () => {
+    if (creationPending.current) return;
     const nextErrors = horseCreateFieldErrors(form);
     setFormErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
 
-    const result = addHorse(form);
-    pushToast({
-      title: result.ok ? 'Horse record created' : 'Horse record blocked',
-      message: result.message,
-      tone: result.ok ? 'success' : 'error',
-    });
-    if (result.ok && result.id) {
+    creationPending.current = true;
+    setCreatingHorse(true);
+    const { session, workspaceId } = useCloudStore.getState();
+    const location = window.location.href;
+    const routeEpoch = createRouteEpoch.current;
+    try {
+      const previous = getWorkspacePersistReceipt();
+      const result = addHorse(form);
+      if (!result.ok || !result.id) {
+        pushToast({ title: 'Horse record blocked', message: result.message, tone: 'error' });
+        return;
+      }
+
+      const receipt = didCommitWorkspaceWriteAfter(previous);
+      // This exact draft already became a horse in memory. Do not leave a
+      // resubmittable draft if the user navigates away while the receipt settles.
       setForm(
         createHorseFormDefaults({
           defaultOwnerName: workspaceProfile.defaultOwnerName,
@@ -372,68 +499,138 @@ export default function Horses() {
           defaultPasture: workspaceProfile.defaultPasture,
         }),
       );
+      const persisted = await receipt;
+      const currentCloud = useCloudStore.getState();
+      if (currentCloud.session?.user.id !== session?.user.id || currentCloud.workspaceId !== workspaceId) return;
+      pushToast({
+        title: persisted ? 'Horse record created' : 'Device save not confirmed',
+        message: persisted
+          ? `Saved on this device.${session?.user ? ' Cloud sync runs separately; check Cloud status.' : ''}`
+          : deviceWorkspaceSaveUnconfirmed,
+        tone: persisted ? 'success' : 'warning',
+        ...(persisted ? {} : { duration: Infinity }),
+      });
+      if (window.location.href !== location || createRouteEpoch.current !== routeEpoch) return;
+      creationPending.current = false;
       setNewHorseParam(false);
       navigate(`/horses/${result.id}`);
+    } finally {
+      creationPending.current = false;
+      setCreatingHorse(false);
     }
   };
 
+  const emptyRoster = (
+    <EmptyState
+      title={
+        showingArchived && !archivedCount
+          ? 'No archived horses'
+          : !showingArchived && archivedCount === horses.length
+            ? 'Your horses are in Archived'
+            : 'No horses match these filters'
+      }
+      description={hasFilters ? 'Try another name or clear your filters.' : 'Switch rosters to see your horses.'}
+      action={
+        hasFilters ? (
+          <button type="button" className="button button--primary button--compact" onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button button--primary button--compact"
+            onClick={() => setFilter('archived', showingArchived ? '' : '1')}
+          >
+            {showingArchived ? 'View active horses' : 'View archived horses'}
+          </button>
+        )
+      }
+    />
+  );
+
   return (
-    <div className="hc-workspace">
-      <section className="hc-roster-head">
-        <div className="hc-roster-head__body">
-          <div>
-            <span className="xs-eyebrow">Your horse records</span>
-            <h1 className="xs-title">Horses</h1>
-            <p className="xs-subtitle">Identity, care, documents, and sale readiness. All together.</p>
+    <div className={compact ? 'hc-workspace hc-workspace--compact' : 'hc-workspace'}>
+      {!createOpen && (
+        <section className={horses.length ? 'hc-roster-head' : 'hc-roster-head hc-start'}>
+          <div className="hc-roster-head__body">
+            <div className="hc-heading">
+              <h1 className="xs-title">Horses</h1>
+              {compact && horses.length > 0 && (
+                <button
+                  className="hc-overview-toggle"
+                  type="button"
+                  aria-label="Sale readiness overview"
+                  aria-expanded={overviewOpen}
+                  aria-controls="horse-overview"
+                  onClick={() => setOverviewOpen((open) => !open)}
+                >
+                  <ChevronDown size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {horses.length === 0 ? (
+              <>
+                <img className="hc-start-cover" src="/ranch-cover.webp" alt="" />
+                <h2>Start with a name or a document.</h2>
+              </>
+            ) : (
+              <div
+                id="horse-overview"
+                className="hc-kpis"
+                hidden={compact && !overviewOpen}
+                aria-label="Sale readiness overview"
+              >
+                <div className="hc-kpi">
+                  <span>Total Horses</span>
+                  <strong>{horses.length}</strong>
+                </div>
+                <div className="hc-kpi hc-kpi--ready">
+                  <span>Sale checks met</span>
+                  <strong>{saleRulesMetCount}</strong>
+                </div>
+                <div className={`hc-kpi${saleGapsCount ? ' hc-kpi--blocked' : ' hc-kpi--quiet'}`}>
+                  <span>Sale gaps</span>
+                  <strong>{saleGapsCount}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFilter('documents', 'missing')}
+                  className={`hc-kpi${missingDocumentCount ? ' hc-kpi--gaps' : ' hc-kpi--quiet'}`}
+                >
+                  <span>Horses with gaps</span>
+                  <strong>{missingDocumentCount}</strong>
+                </button>
+                <div className="hc-kpi">
+                  <span>Staged listings</span>
+                  <strong>{buyerPacketsLiveCount}</strong>
+                </div>
+              </div>
+            )}
+            <div className="inline-actions hc-roster-head__actions">
+              <button
+                className="hc-action hc-action--primary"
+                type="button"
+                onClick={() => setNewHorseParam(true)}
+                disabled={creatingHorse || !canCreateHorse}
+              >
+                <Plus size={21} aria-hidden="true" /> Add Horse
+              </button>
+              <Link to="/documents?upload=1" aria-label="Upload Documents" className="hc-action">
+                <Upload size={20} aria-hidden="true" />
+                {compact && horses.length ? 'Upload' : 'Upload Documents'}
+              </Link>
+            </div>
+            {horses.length === 0 && <p>Photos, PDFs or CSV files</p>}
           </div>
-          <div className="hc-kpis" aria-label="Sale readiness overview">
-            <div className="hc-kpi">
-              <span>Total Horses</span>
-              <strong>{horses.length}</strong>
-            </div>
-            <div className="hc-kpi hc-kpi--ready">
-              <span>Ready to List</span>
-              <strong>{readyToListCount}</strong>
-            </div>
-            <div className={`hc-kpi${blockedFromSaleCount ? ' hc-kpi--blocked' : ' hc-kpi--quiet'}`}>
-              <span>Blocked from Sale</span>
-              <strong>{blockedFromSaleCount}</strong>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFilter('documents', 'missing')}
-              className={`hc-kpi${missingDocumentCount ? ' hc-kpi--gaps' : ' hc-kpi--quiet'}`}
-            >
-              <span>Missing Documents</span>
-              <strong>{missingDocumentCount}</strong>
-            </button>
-            <div className="hc-kpi">
-              <span>Buyer Packets Live</span>
-              <strong>{buyerPacketsLiveCount}</strong>
-            </div>
-          </div>
-          <div className="inline-actions hc-roster-head__actions">
-            <Link to="/documents?upload=1" className="button button--ghost button--compact">
-              Upload Documents
-            </Link>
-            <button
-              className="button button--primary button--compact"
-              type="button"
-              onClick={() => setNewHorseParam(true)}
-              disabled={!canCreateHorse}
-            >
-              Add Horse
-            </button>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/*
         Only when there is something to repair, and never a silent bulk edit:
         every proposed rename is listed with the document it came from, and
         nothing changes until the person presses the button.
       */}
-      {nameRepairs.length > 0 && !repairsDismissed ? (
+      {!createOpen && nameRepairs.length > 0 && !repairsDismissed ? (
         <section className="panel" aria-labelledby="horse-name-repair-title">
           <div className="panel__header">
             <div>
@@ -443,10 +640,7 @@ export default function Horses() {
                   ? '1 horse is named by its registration number'
                   : `${nameRepairs.length} horses are named by their registration numbers`}
               </h2>
-              <p className="panel__hint">
-                These profiles were created before XBAR could read a name off the paper, so the registration number was
-                used instead. The name on each attached document is shown below. Nothing is renamed until you choose it.
-              </p>
+              <p className="panel__hint">Compare each name with its document. Only selected names will change.</p>
             </div>
             <button
               className="button button--ghost button--compact"
@@ -525,31 +719,33 @@ export default function Horses() {
       ) : null}
 
       {createOpen ? (
-        <section className="panel">
+        <section className="hc-create">
           <div className="panel__header">
-            <div>
-              <div className="panel__eyebrow">New horse</div>
-              <h2 className="panel__title">Add a horse</h2>
-            </div>
+            <h1 className="panel__title">Add a horse</h1>
             <button
-              className="button button--ghost button--compact"
+              className="hc-action"
               type="button"
               onClick={() => setNewHorseParam(false)}
+              disabled={creatingHorse}
             >
+              <X size={18} aria-hidden="true" />
               Close
             </button>
           </div>
-          <div className="form-grid">
-            <label className="field-stack">
+          {creatingHorse ? <p role="status">Saving horse to this device…</p> : null}
+          <div className="form-grid hc-create-basics">
+            <label className="field-stack hc-registered">
               <span className="field-label">Registered name</span>
               <input
                 className="field-input"
                 value={form.name}
+                placeholder="As shown on the papers"
+                autoComplete="off"
                 onChange={(event) => {
                   setForm((current) => ({ ...current, name: event.target.value }));
                   setFormErrors((current) => ({ ...current, name: undefined }));
                 }}
-                disabled={!canCreateHorse}
+                disabled={creatingHorse || !canCreateHorse}
               />
               {formErrors.name ? <span className="field-error">{formErrors.name}</span> : null}
             </label>
@@ -562,41 +758,9 @@ export default function Horses() {
                   setForm((current) => ({ ...current, barnName: event.target.value }));
                   setFormErrors((current) => ({ ...current, barnName: undefined }));
                 }}
-                disabled={!canCreateHorse}
+                disabled={creatingHorse || !canCreateHorse}
               />
               {formErrors.barnName ? <span className="field-error">{formErrors.barnName}</span> : null}
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Program segment</span>
-              <select
-                className="field-input"
-                value={form.segment}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, segment: event.target.value as HorseSegment }))
-                }
-                disabled={!canCreateHorse}
-              >
-                {horseSegments.map((segment) => (
-                  <option key={segment} value={segment}>
-                    {segment}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Operational status</span>
-              <select
-                className="field-input"
-                value={form.status}
-                onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as HorseStatus }))}
-                disabled={!canCreateHorse}
-              >
-                {horseStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
             </label>
             <label className="field-stack">
               <span className="field-label">Sex</span>
@@ -604,7 +768,7 @@ export default function Horses() {
                 className="field-input"
                 value={form.sex}
                 onChange={(event) => setForm((current) => ({ ...current, sex: event.target.value as HorseSex }))}
-                disabled={!canCreateHorse}
+                disabled={creatingHorse || !canCreateHorse}
               >
                 {horseSexes.map((sex) => (
                   <option key={sex} value={sex}>
@@ -622,7 +786,7 @@ export default function Horses() {
                   setForm((current) => ({ ...current, owner: event.target.value }));
                   setFormErrors((current) => ({ ...current, owner: undefined }));
                 }}
-                disabled={!canCreateHorse}
+                disabled={creatingHorse || !canCreateHorse}
               />
               {formErrors.owner ? <span className="field-error">{formErrors.owner}</span> : null}
             </label>
@@ -635,58 +799,103 @@ export default function Horses() {
                   setForm((current) => ({ ...current, ownerEntity: event.target.value }));
                   setFormErrors((current) => ({ ...current, ownerEntity: undefined }));
                 }}
-                disabled={!canCreateHorse}
+                disabled={creatingHorse || !canCreateHorse}
               />
               {formErrors.ownerEntity ? <span className="field-error">{formErrors.ownerEntity}</span> : null}
             </label>
-            <label className="field-stack">
-              <span className="field-label">AQHA number</span>
-              <input
-                className="field-input"
-                value={form.aqhaNumber}
-                onChange={(event) => setForm((current) => ({ ...current, aqhaNumber: event.target.value }))}
-                disabled={!canCreateHorse}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Registration number</span>
-              <input
-                className="field-input"
-                value={form.registrationNumber}
-                onChange={(event) => setForm((current) => ({ ...current, registrationNumber: event.target.value }))}
-                disabled={!canCreateHorse}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Barn</span>
-              <input
-                className="field-input"
-                value={form.barn}
-                onChange={(event) => {
-                  setForm((current) => ({ ...current, barn: event.target.value }));
-                  setFormErrors((current) => ({ ...current, barn: undefined }));
-                }}
-                disabled={!canCreateHorse}
-              />
-              {formErrors.barn ? <span className="field-error">{formErrors.barn}</span> : null}
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Pasture</span>
-              <input
-                className="field-input"
-                value={form.pasture}
-                onChange={(event) => {
-                  setForm((current) => ({ ...current, pasture: event.target.value }));
-                  setFormErrors((current) => ({ ...current, pasture: undefined }));
-                }}
-                disabled={!canCreateHorse}
-              />
-              {formErrors.pasture ? <span className="field-error">{formErrors.pasture}</span> : null}
-            </label>
           </div>
-          <div className="inline-actions">
+          <details className="hc-create-details">
+            <summary>
+              <span>
+                Registration, program &amp; location
+                <small>
+                  {form.segment} · {form.status}
+                </small>
+              </span>
+              <ChevronDown size={20} aria-hidden="true" />
+            </summary>
+            <div className="form-grid">
+              <label className="field-stack">
+                <span className="field-label">Program segment</span>
+                <select
+                  className="field-input"
+                  value={form.segment}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, segment: event.target.value as HorseSegment }))
+                  }
+                  disabled={creatingHorse || !canCreateHorse}
+                >
+                  {horseSegments.map((segment) => (
+                    <option key={segment} value={segment}>
+                      {segment}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-stack">
+                <span className="field-label">Operational status</span>
+                <select
+                  className="field-input"
+                  value={form.status}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, status: event.target.value as HorseStatus }))
+                  }
+                  disabled={creatingHorse || !canCreateHorse}
+                >
+                  {horseStatuses.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-stack">
+                <span className="field-label">AQHA number</span>
+                <input
+                  className="field-input"
+                  value={form.aqhaNumber}
+                  onChange={(event) => setForm((current) => ({ ...current, aqhaNumber: event.target.value }))}
+                  disabled={creatingHorse || !canCreateHorse}
+                />
+              </label>
+              <label className="field-stack">
+                <span className="field-label">Registration number</span>
+                <input
+                  className="field-input"
+                  value={form.registrationNumber}
+                  onChange={(event) => setForm((current) => ({ ...current, registrationNumber: event.target.value }))}
+                  disabled={creatingHorse || !canCreateHorse}
+                />
+              </label>
+              <label className="field-stack">
+                <span className="field-label">Barn</span>
+                <input
+                  className="field-input"
+                  value={form.barn}
+                  onChange={(event) => {
+                    setForm((current) => ({ ...current, barn: event.target.value }));
+                    setFormErrors((current) => ({ ...current, barn: undefined }));
+                  }}
+                  disabled={creatingHorse || !canCreateHorse}
+                />
+                {formErrors.barn ? <span className="field-error">{formErrors.barn}</span> : null}
+              </label>
+              <label className="field-stack">
+                <span className="field-label">Pasture</span>
+                <input
+                  className="field-input"
+                  value={form.pasture}
+                  onChange={(event) => {
+                    setForm((current) => ({ ...current, pasture: event.target.value }));
+                    setFormErrors((current) => ({ ...current, pasture: undefined }));
+                  }}
+                  disabled={creatingHorse || !canCreateHorse}
+                />
+                {formErrors.pasture ? <span className="field-error">{formErrors.pasture}</span> : null}
+              </label>
+            </div>
             <button
-              className="button button--ghost"
+              className="hc-action"
               type="button"
               onClick={() =>
                 setForm((current) => ({
@@ -697,118 +906,137 @@ export default function Horses() {
                   pasture: workspaceProfile.defaultPasture,
                 }))
               }
-              disabled={!canCreateHorse}
+              disabled={creatingHorse || !canCreateHorse}
             >
               Use ranch defaults
             </button>
-            <button
-              className="button button--primary"
-              type="button"
-              onClick={handleCreateHorse}
-              disabled={!canCreateHorse || !canSubmitHorseCreate(form)}
-            >
-              Create horse record
-            </button>
-          </div>
-        </section>
-      ) : null}
-
-      {horses.length === 0 && !createOpen ? (
-        <section className="hc-onboard" aria-label="Get started with sale-ready horse records">
-          <span className="hc-onboard__eyebrow">Start here</span>
-          <h2 className="hc-onboard__title">Build your first sale-ready horse record.</h2>
-          <p className="hc-onboard__copy">
-            XBAR is more than a records shelf. Bring in a horse&apos;s documents and it assembles the profile, checks
-            the sale packet for missing documents, and keeps the horse ready to show to buyers.
-          </p>
-          <div className="hc-onboard__paths">
-            <button className="hc-path" type="button" onClick={() => setNewHorseParam(true)} disabled={!canCreateHorse}>
-              <span className="hc-path__step">Start fast</span>
-              <strong>Add a horse</strong>
-              <p>Name, owner, and barn is enough. The sale-readiness checklist appears on the record immediately.</p>
-              <em>Add Horse →</em>
-            </button>
-            <Link className="hc-path" to="/documents?upload=1">
-              <span className="hc-path__step">Start from documents</span>
-              <strong>Upload documents</strong>
-              <p>
-                Drop registration papers, Coggins, and vet records. XBAR reads them and files each one toward a
-                horse&apos;s sale packet.
+          </details>
+          <div className="inline-actions hc-create-actions">
+            {!canSubmitHorseCreate(form) && (
+              <p role="status" id="horse-create-requirements">
+                {Object.values(horseCreateFieldErrors(form))[0]}
               </p>
-              <em>Upload Documents →</em>
-            </Link>
-            <Link className="hc-path" to="/documents?upload=1">
-              <span className="hc-path__step">Coming from a spreadsheet</span>
-              <strong>Import a CSV</strong>
-              <p>Upload a CSV export from your old system and work through it in the document review queue.</p>
-              <em>Import CSV →</em>
-            </Link>
+            )}
+            <button
+              className="hc-action hc-action--primary"
+              type="button"
+              aria-describedby={!canSubmitHorseCreate(form) ? 'horse-create-requirements' : undefined}
+              onClick={handleCreateHorse}
+              disabled={creatingHorse || !canCreateHorse || !canSubmitHorseCreate(form)}
+            >
+              <Plus size={20} aria-hidden="true" /> Create horse record
+            </button>
           </div>
-          <ol className="hc-onboard__flow" aria-label="The XBAR path to a clean sale">
-            <li>Upload documents</li>
-            <li>Horse profile</li>
-            <li>Missing-document check</li>
-            <li>Sale packet</li>
-            <li>Buyer follow-up</li>
-            <li>Close cleaner</li>
-          </ol>
         </section>
       ) : null}
 
-      {horses.length > 0 ? (
+      {horses.length > 0 && !createOpen ? (
         <>
-          <div className="inline-actions" role="group" aria-label="Horse roster visibility">
-            {[false, true].map((archived) => (
-              <button
-                key={String(archived)}
-                type="button"
-                className={`button button--${showingArchived === archived ? 'primary' : 'ghost'} button--compact`}
-                aria-pressed={showingArchived === archived}
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  if (archived) next.set('archived', '1');
-                  else next.delete('archived');
-                  setSearchParams(next);
-                }}
-              >
-                {archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`}
-              </button>
-            ))}
-          </div>
-          <p className="panel__hint">
-            Archiving hides a horse from the active roster. Records, care reminders, buyer packets, and plan usage are
-            retained. Restore any time from Archived.
-          </p>
-          <section className="portfolio-toolbar">
-            <div className="portfolio-toolbar__controls">
-              <SurfaceTabs
-                items={['Cards', 'Table']}
-                active={viewMode}
-                onChange={(mode) => setFilter('view', mode === 'Cards' ? '' : mode)}
-              />
-              <SurfaceTabs
-                items={segments}
-                active={segmentFilter}
-                onChange={(segment) => setFilter('segment', segment === 'All' ? '' : segment)}
-                className="surface-tabs--wrap"
-              />
+          <section className="portfolio-toolbar" aria-label="Find horses">
+            <div className="hc-roster-tools">
+              <div className="hc-roster-search">
+                <Search size={19} aria-hidden="true" />
+                <input
+                  ref={searchInput}
+                  value={search}
+                  inputMode="search"
+                  enterKeyHint="search"
+                  onChange={(event) => setFilter('search', event.target.value)}
+                  className="field-input field-input--wide"
+                  placeholder={compact ? 'Search horses' : 'Search name, owner, registration, or barn'}
+                  aria-label="Search horse records"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="Clear horse search"
+                    onClick={() => {
+                      setFilter('search', '');
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {compact && (
+                <button
+                  type="button"
+                  className="hc-filter-toggle"
+                  aria-label={segmentFilter === 'All' ? 'Filter by program' : 'Clear program filter'}
+                  aria-expanded={showSegments || segmentFilter !== 'All'}
+                  aria-controls="hc-programs"
+                  onClick={() => {
+                    if (segmentFilter !== 'All') {
+                      setFilter('segment', '');
+                      setShowSegments(false);
+                    } else setShowSegments((show) => !show);
+                  }}
+                >
+                  {segmentFilter !== 'All' ? <X size={20} /> : <ListFilter size={20} />}
+                </button>
+              )}
             </div>
-            <input
-              value={search}
-              onChange={(event) => setFilter('search', event.target.value)}
-              className="field-input field-input--wide"
-              placeholder="Search name, owner, registration, or barn"
-              aria-label="Search horse records"
-            />
+            <div className="portfolio-toolbar__controls" ref={controls}>
+              <div className="inline-actions hc-visibility" role="group" aria-label="Horse roster visibility">
+                {[false, true].map((archived) => (
+                  <button
+                    key={String(archived)}
+                    type="button"
+                    className={
+                      compact
+                        ? 'hc-compact-action'
+                        : `button button--${showingArchived === archived ? 'primary' : 'ghost'} button--compact`
+                    }
+                    aria-pressed={showingArchived === archived}
+                    onClick={() => setFilter('archived', archived ? '1' : '')}
+                  >
+                    {archived ? `Archived (${archivedCount})` : `Active (${horses.length - archivedCount})`}
+                  </button>
+                ))}
+              </div>
+              <Tabs value={viewMode} onValueChange={(mode) => setFilter('view', mode)}>
+                <TabsList className="surface-tabs hc-view-mode" aria-label="Roster layout">
+                  {views.map((view) => {
+                    const Icon = viewIcons[view];
+                    return (
+                      <TabsTrigger
+                        key={view}
+                        value={view}
+                        aria-label={view}
+                        title={view}
+                        className={`surface-tab${view === viewMode ? ' surface-tab--active' : ''}`}
+                      >
+                        <Icon size={19} aria-hidden="true" />
+                        {!compact && view}
+                      </TabsTrigger>
+                    );
+                  })}
+                </TabsList>
+              </Tabs>
+              <div id="hc-programs" hidden={compact && !showSegments && segmentFilter === 'All'}>
+                <SurfaceTabs
+                  items={segments}
+                  active={segmentFilter}
+                  onChange={(segment) => setFilter('segment', segment === 'All' ? '' : segment)}
+                  className="surface-tabs--wrap"
+                />
+              </div>
+            </div>
           </section>
+          {showingArchived && (
+            <p className="panel__hint">
+              Archived horses keep their records, reminders, packets and plan usage. Restore any time.
+            </p>
+          )}
 
           <div className="hc-filter-summary">
             <span role="status">
-              {filtered.length} of {horses.length} horses
+              {filtered.length} of {roster.length} {roster.length === 1 ? 'horse' : 'horses'}
             </span>
             <button
               type="button"
-              className="button button--ghost button--compact"
+              className={compact ? 'hc-compact-action' : 'button button--ghost button--compact'}
               aria-pressed={documentsOnly}
               onClick={() => setFilter('documents', documentsOnly ? '' : 'missing')}
             >
@@ -818,10 +1046,7 @@ export default function Horses() {
           {documentsOnly ? (
             <section className="hc-document-gaps" aria-labelledby="document-gaps-title">
               <h2 id="document-gaps-title">Sale document gaps</h2>
-              <p>
-                Missing or awaiting review in the existing sale-packet checklist. Requirements depend on the horse and
-                sale.
-              </p>
+              <p>Check missing or unreviewed documents against each sale’s requirements.</p>
               {filtered.map((horse) => (
                 <div key={horse.id} className="hc-document-gaps__horse">
                   <strong>{horse.name}</strong>
@@ -847,25 +1072,90 @@ export default function Horses() {
             </section>
           ) : null}
 
-          {viewMode === 'Cards' ? (
+          {viewMode === 'List' ? (
+            filtered.length ? (
+              <ul
+                role="list"
+                className="hc-horse-list"
+                aria-label={showingArchived ? 'Archived horses' : 'Active horses'}
+              >
+                {filtered.map((horse) => {
+                  const media = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
+                  const identity =
+                    horse.registrationNumber || horse.aqhaNumber || horse.barnName || horse.location.barn;
+                  return (
+                    <li
+                      key={horse.id}
+                      onContextMenu={(event) => {
+                        if ((event.target as HTMLElement).closest('a')) return;
+                        event.preventDefault();
+                        openHorseMenu(horse.id, event.clientX, event.clientY);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'F10' || !event.shiftKey) return;
+                        event.preventDefault();
+                        const bounds = event.currentTarget.getBoundingClientRect();
+                        openHorseMenu(horse.id, bounds.right, bounds.bottom);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="hc-review"
+                        aria-label={`Quick review ${horse.name}`}
+                        aria-describedby={`hc-info-${horse.id}`}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          openHorseDetails(horse);
+                        }}
+                      >
+                        <span className="hc-portrait" aria-hidden="true">
+                          <HorseMediaPreview
+                            src={media.src}
+                            storagePath={media.storagePath}
+                            name={horse.name}
+                            imageClassName="hc-portrait-image"
+                            fallbackClassName="hc-monogram"
+                          />
+                        </span>
+                        <span className="hc-info">
+                          <strong dir="auto">{horse.name}</strong>
+                          <span id={`hc-info-${horse.id}`}>
+                            {horse.sex}
+                            {identity && (
+                              <>
+                                {' '}
+                                · <bdi>{identity}</bdi>
+                              </>
+                            )}
+                          </span>
+                        </span>
+                        <span className="hc-row-status">{horse.status}</span>
+                      </button>
+                      <ActionMenuButton
+                        label={`Open actions for ${horse.name}`}
+                        onOpen={(x, y) => openHorseMenu(horse.id, x, y)}
+                      >
+                        <DotsIcon className="icon-button__icon" />
+                      </ActionMenuButton>
+                      <Link to={`/horses/${horse.id}`} aria-label={`Open ${horse.name} horse record`}>
+                        <ChevronRight size={21} aria-hidden="true" />
+                      </Link>
+                      {nextStep(horse)}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              emptyRoster
+            )
+          ) : viewMode === 'Cards' ? (
             filtered.length ? (
               <div className="horse-grid">
                 {filtered.map((horse) => {
                   const saved = sharedListings.some(
                     (listing) => listing.horseId === horse.id && listing.state !== 'Archived',
                   );
-                  const toggling = togglingListingId === horse.id;
-                  const packet = buildHorsePacketCompleteness(
-                    horse,
-                    documents.filter((document) => document.horseId === horse.id),
-                    ownershipRecords.find((record) => record.horseId === horse.id),
-                  );
-                  const valueLabel = horse.segment === 'Sale Prospect' && horse.sale.askPrice ? 'Ask' : 'Insured';
-                  const accessLabel = saved ? 'Released' : 'Private';
-                  const showSaleSignals = horse.segment === 'Sale Prospect' || horse.status === 'Sale Prep';
-                  const openProofSlots = documentActionsById.get(horse.id)?.length ?? 0;
-                  const readiness = saleReadinessById.get(horse.id) ?? 0;
-                  const primaryMedia = primaryHorseMedia(horse);
+                  const primaryMedia = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
                   return (
                     <div
                       key={horse.id}
@@ -897,7 +1187,6 @@ export default function Horses() {
                             <Pill tone={statusTone[horse.status]}>
                               {horse.status === 'Sale Prep' ? 'Buyer Prep' : horse.status}
                             </Pill>
-                            <Pill tone={packet.buyerProfileTone}>{packet.buyerProfileStatus}</Pill>
                           </div>
                           <ActionMenuButton
                             className="icon-button icon-button--compact"
@@ -922,147 +1211,42 @@ export default function Horses() {
                             </button>
                           </div>
                           <div className="horse-card__subtitle">
-                            {horse.sex} · {horseAgeLabel(horse)} · {horse.location.barn}
+                            {horse.location.barn ? (
+                              <>
+                                {' '}
+                                {horse.sex} · {horseAgeLabel(horse)} · {horse.location.barn}
+                              </>
+                            ) : (
+                              <>
+                                {horse.sex} · {horseAgeLabel(horse)}
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
 
                       <div className="horse-card__body">
-                        <div className="horse-card__metric-band">
-                          <div className="horse-card__metric">
-                            <span>{showSaleSignals ? 'Sale packet' : 'Sale readiness'}</span>
-                            <strong>
-                              {showSaleSignals
-                                ? `${packet.saleSlots.filter((slot) => slot.status === 'ready').length}/${packet.saleSlots.length}`
-                                : formatPercent(readiness)}
-                            </strong>
-                          </div>
-                          <div className="horse-card__metric">
-                            <span>{valueLabel}</span>
-                            <strong>{formatCompactCurrency(horse.sale.askPrice || horse.insuredValue)}</strong>
-                          </div>
-                          <div className="horse-card__metric">
-                            <span>Release</span>
-                            <strong>{accessLabel}</strong>
-                          </div>
-                        </div>
-
-                        <div className="horse-card__facts">
-                          <span className="horse-card__fact">
-                            <strong>Legal owner</strong>
-                            {horse.owner}
+                        <div className="hc-card-identifiers">
+                          <span>
+                            Registry <strong>{horse.aqhaNumber || horse.registrationNumber || 'Pending'}</strong>
                           </span>
-                          <span className="horse-card__fact">
-                            <strong>Location</strong>
-                            {horse.location.barn}
-                          </span>
-                          <span className="horse-card__fact">
-                            <strong>Registry</strong>
-                            {horse.aqhaNumber || horse.registrationNumber || 'Pending'}
-                          </span>
+                          <span>{saved ? 'Listing staged' : horse.owner}</span>
                         </div>
-
-                        {showSaleSignals ? (
-                          <div className="horse-card__readiness">
-                            <div className="horse-card__readiness-head">
-                              <span>Sale readiness</span>
-                              <strong>{formatPercent(readiness)}</strong>
-                            </div>
-                            <ProgressBar value={readiness} tone={scoreTone(readiness)} />
-                          </div>
-                        ) : (
-                          <div className="horse-card__readiness horse-card__readiness--meta">
-                            <div className="horse-card__readiness-head">
-                              <span>Operating posture</span>
-                              <strong>{horse.status === 'Sale Prep' ? 'Buyer Prep' : horse.status}</strong>
-                            </div>
-                            <div className="inline-metrics">
-                              <span>
-                                {horse.gallery.filter((asset) => asset.status !== 'Archived').length} media assets
-                              </span>
-                              <span>{packet.readyCount} documents ready</span>
-                              <span>{horse.location.barn}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="horse-card__footer">
-                          <div className="status-inline">
-                            {saved ? (
-                              <Pill tone="blue">Buyer packet live</Pill>
-                            ) : (
-                              <Pill tone={openProofSlots ? 'amber' : 'emerald'}>
-                                {openProofSlots ? `${openProofSlots} document gaps` : 'Documents clear'}
-                              </Pill>
-                            )}
-                            <span>
-                              {showSaleSignals
-                                ? `${horse.sale.watchlistCount} watching`
-                                : `${horse.sale.inquiryCount} leads`}
-                            </span>
-                          </div>
-                          <div className="inline-actions inline-actions--card">
-                            <button
-                              className="button button--ghost button--compact"
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                openHorseDetails(horse);
-                              }}
-                            >
-                              Quick review
-                            </button>
-                            <button
-                              className="button button--ghost button--compact"
-                              type="button"
-                              aria-busy={toggling}
-                              onClick={async (event) => {
-                                event.stopPropagation();
-                                await handleSavedHorseToggle(horse.id);
-                              }}
-                              disabled={!canManageSharedAccess || toggling}
-                            >
-                              {toggling ? 'Updating…' : saved ? 'Hold packet' : 'Stage packet'}
-                            </button>
-                            <Link
-                              to={`/horses/${horse.id}`}
-                              className="button button--primary button--compact"
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              Horse record
-                            </Link>
-                          </div>
-                        </div>
+                        {nextStep(horse)}
+                        <Link
+                          to={`/horses/${horse.id}`}
+                          className="hc-action hc-action--primary"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          Horse record <ChevronRight size={18} aria-hidden="true" />
+                        </Link>
                       </div>
                     </div>
                   );
                 })}
               </div>
             ) : (
-              <EmptyState
-                title={
-                  showingArchived && !archivedCount
-                    ? 'No archived horses'
-                    : !showingArchived && archivedCount === horses.length
-                      ? 'Your horses are in Archived'
-                      : 'No horses match these filters'
-                }
-                description={
-                  showingArchived
-                    ? 'Archived horses stay here until you restore them. Adjust filters if a record is missing.'
-                    : 'Check Archived to restore a horse, or adjust your search and filters.'
-                }
-                action={
-                  <button
-                    className="button button--primary button--compact"
-                    type="button"
-                    onClick={() => setNewHorseParam(true)}
-                    disabled={!canCreateHorse}
-                  >
-                    Create horse record
-                  </button>
-                }
-              />
+              emptyRoster
             )
           ) : filtered.length ? (
             <div className="table-shell">
@@ -1074,7 +1258,7 @@ export default function Horses() {
                     <th>Legal owner</th>
                     <th>Location</th>
                     <th>Documents</th>
-                    <th>Readiness</th>
+                    <th>Sale rules</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -1115,7 +1299,7 @@ export default function Horses() {
                         {horse.location.barn} · {horse.location.pasture}
                       </td>
                       <td>{horse.documents.length}</td>
-                      <td>{saleReadinessById.get(horse.id) ?? '—'}</td>
+                      <td>{saleReadinessById.get(horse.id)?.summary ?? 'Set rules'}</td>
                       <td>
                         <Pill tone={statusTone[horse.status]}>
                           {horse.status === 'Sale Prep' ? 'Buyer Prep' : horse.status}
@@ -1127,30 +1311,7 @@ export default function Horses() {
               </table>
             </div>
           ) : (
-            <EmptyState
-              title={
-                showingArchived && !archivedCount
-                  ? 'No archived horses'
-                  : !showingArchived && archivedCount === horses.length
-                    ? 'Your horses are in Archived'
-                    : 'No horses match these filters'
-              }
-              description={
-                showingArchived
-                  ? 'Archived horses stay here until you restore them. Adjust filters if a record is missing.'
-                  : 'Check Archived to restore a horse, or adjust your search and filters.'
-              }
-              action={
-                <button
-                  className="button button--primary button--compact"
-                  type="button"
-                  onClick={() => setNewHorseParam(true)}
-                  disabled={!canCreateHorse}
-                >
-                  Create horse record
-                </button>
-              }
-            />
+            emptyRoster
           )}
         </>
       ) : null}

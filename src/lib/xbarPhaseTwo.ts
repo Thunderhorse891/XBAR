@@ -307,7 +307,8 @@ export function buildHorsePacketCompleteness(
       label: 'Coggins',
       ready: hasCurrentCoggins,
       review: cogginsDocs.some(isDocumentResolved),
-      readyDetail: 'Current coggins is approved for travel and sale.',
+      readyDetail:
+        'A reviewed Coggins meets the packet’s annual check. Check the sale and pickup deadlines separately.',
       reviewDetail: hasResolvedDocumentMissingCurrentDate(cogginsDocs, CURRENT_COGGINS_DAYS, asOfDate)
         ? 'Coggins is attached but needs a current exam date before use.'
         : 'Coggins is attached but still needs final review.',
@@ -318,7 +319,8 @@ export function buildHorsePacketCompleteness(
       label: 'Health cert',
       ready: hasCurrentHealthSupport && horse.status !== 'Medical Review',
       review: vetDocs.some(isDocumentResolved) || horse.status === 'Medical Review',
-      readyDetail: 'Health support is approved and current.',
+      readyDetail:
+        'A reviewed vet record meets the packet’s exam date check. Confirm any separate pickup requirements.',
       reviewDetail:
         horse.status === 'Medical Review'
           ? 'Medical review is still open on the horse profile.'

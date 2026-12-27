@@ -29,3 +29,9 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/checks/public-listing-projection.fail-clo
 psql -X -v ON_ERROR_STOP=1 -v expect_fixed=closed -f tests/database/public-listing-projection.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261005122848_public_listing_projection.sql
 psql -X -v ON_ERROR_STOP=1 -v expect_fixed=1 -f tests/database/public-listing-projection.sql
+# Original listing links have no per-document release. Keep both private
+# and public token modes active for the horse profile only, including on retry.
+for pass in 1 2; do
+  psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226180500_private_legacy_document_fields.sql
+  psql -X -v ON_ERROR_STOP=1 -v expect_fixed=private -f tests/database/public-listing-projection.sql
+done

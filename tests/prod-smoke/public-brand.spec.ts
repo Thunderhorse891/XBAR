@@ -138,9 +138,8 @@ for (const pathname of publicPaths) {
       );
       await menu.getByRole('link', { name: 'Pricing', exact: true }).click();
       await expect(page).toHaveURL(/\/pricing$/);
-      await expect(
-        page.getByRole('heading', { name: 'Simple plans. Published limits. No hidden capacity math.' }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Free · $0/month', exact: true })).toBeVisible();
+      await expect(page.getByText(/no card required/i).first()).toBeVisible();
     } finally {
       await context.close();
     }

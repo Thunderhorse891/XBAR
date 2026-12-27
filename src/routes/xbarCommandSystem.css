@@ -104,8 +104,8 @@ main.flex.flex-col {
 
 .page-title,
 .panel__title,
-h1:not(.xs-hero__headline),
-h2,
+h1:not(.xs-hero__headline, .ranch-cover h1),
+h2:not(.xs-hero__headline),
 h3 {
   color: #0d1420 !important;
   letter-spacing: -0.03em;

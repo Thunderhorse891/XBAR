@@ -229,17 +229,30 @@ export interface MedicalRecordDetails {
 }
 
 export interface BreedingRecordDetails {
-  recordType: 'breeding' | 'pregnancy-check' | 'foaling' | 'weaning' | 'contract';
+  // 'note' is a breeding note the person said is not a cover, check or
+  // foaling, so its wording is never read as one.
+  recordType: 'breeding' | 'pregnancy-check' | 'foaling' | 'weaning' | 'contract' | 'note';
   mateName?: string;
   method?: 'live-cover' | 'ai-fresh' | 'ai-frozen' | 'embryo-transfer';
   result?: string;
   dueDate?: string;
   documentId?: string;
+  /** Explicitly reviewed contract evidence, linked to one cover, never inferred from a birth. */
+  liveFoalGuarantee?: {
+    breedingEventId: string;
+    counterparty: string;
+    terms: string;
+    coverage: 'included' | 'conditional' | 'excluded';
+    conditionsReview: 'unreviewed' | 'satisfied' | 'not-satisfied';
+    reviewedBy?: string;
+    reviewedOn?: string;
+    claimDeadline?: string;
+  };
 }
 
 export interface TimelineEvent {
   /** Absent on legacy records: completion is unconfirmed. */
-  completionState?: 'planned' | 'completed';
+  completionState?: 'planned' | 'completed' | 'cancelled';
   id: string;
   date: string;
   title: string;
@@ -269,7 +282,23 @@ export interface HorseNote {
   tone: 'info' | 'watch' | 'opportunity';
 }
 
+export type SaleDocument = Extract<
+  DocumentType,
+  'Coggins' | 'Registration' | 'Vet Record' | 'Transfer Packet' | 'Bill of Sale'
+>;
+export type SaleDeadline = 'sale' | 'pickup';
+
+/** Seller-supplied checks for this horse. These do not confer permission to publish. */
+export interface SaleRequirements {
+  saleDate: string;
+  pickupDate?: string;
+  required: Partial<Record<SaleDocument, SaleDeadline>>;
+  cogginsMonths?: 6 | 12;
+  warningDays?: number;
+}
+
 export interface SaleProfile {
+  requirements?: SaleRequirements;
   listingState: 'Private' | 'Buyer Review' | 'Market Ready' | 'Hold';
   askPrice: number;
   buyerConfidence: number;
@@ -350,12 +379,24 @@ export interface DocumentEntities {
   dam?: string;
   damRegistration?: string;
   ownerName?: string;
+  microchipId?: string;
+  collectionDate?: string;
+  testDate?: string;
+  issueDate?: string;
+  expirationDate?: string;
   examDate?: string;
   veterinarian?: string;
   transferStatus?: string;
 }
 
+export interface ReviewedDates {
+  sourceKey: string;
+  /** An explicitly blank value means the reviewer could not verify this date. */
+  values: Partial<Pick<DocumentEntities, 'collectionDate' | 'testDate' | 'issueDate' | 'expirationDate'>>;
+}
+
 export interface DocumentRecord {
+  reviewedDates?: ReviewedDates;
   id: string;
   batchId?: string;
   title: string;

@@ -2,27 +2,25 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/components/EmptyState';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
-import { SalePacketSlots } from '@/components/SalePacketSlots';
 import { KeyValue, MetricCard, Panel, Pill } from '@/components/app-ui';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { buildPublicShareUrl, openFacebookShareDialog } from '@/lib/facebookSharing';
-import { formatCompactCurrency, formatPercent } from '@/lib/format';
+import { XbarMark } from '@/components/BrandMark';
+import '@/components/reviewedPacket.css';
+import { formatCompactCurrency } from '@/lib/format';
 import { SUPPORT_CONTACT } from '@/lib/legalDocuments';
 import { fetchBuyerHorseMediaUrl, primaryHorseMedia } from '@/lib/horseMedia';
 import { apiConfig, isPublicShareLocalPreviewEnabled } from '@/lib/platformConfig';
 import { buildPublicBuyerPacketArtifact, downloadPublicBuyerPacketArtifact } from '@/lib/publicBuyerPacket';
 import {
   loadPublicBuyerProfile,
-  sanitizeDocumentForBuyerView,
   sanitizeHorseForBuyerView,
   sanitizeSharedListingForBuyerView,
   trackPublicBuyerProfileView,
   type PublicBuyerProfilePayload,
 } from '@/lib/publicShare';
 import { hasBuyerShareAccess } from '@/lib/workspaceAccess';
-import { buildDocumentTrustProfile, buildHorsePacketCompleteness } from '@/lib/xbarPhaseTwo';
 import { useUiStore } from '@/store/useUiStore';
 import { useHorseRecord, useXbarStore } from '@/store/useXbarStore';
 import { publicSiteHref } from '@/lib/nativePlatform';
@@ -325,7 +323,6 @@ export default function BuyerProfile() {
   const [searchParams] = useSearchParams();
   const localHorse = useHorseRecord(id);
   const pushToast = useUiStore((state) => state.pushToast);
-  const documentsInWorkspace = useXbarStore((state) => state.documents);
   const localSharedListing = useXbarStore((state) =>
     state.sharedListings.find((listing) => listing.horseId === id && listing.state !== 'Archived'),
   );
@@ -333,22 +330,17 @@ export default function BuyerProfile() {
   const shareToken = searchParams.get('t')?.trim() ?? '';
   const localPreviewAllowed = isPublicShareLocalPreviewEnabled() && searchParams.get('preview') === 'local';
   const localAccessAllowed = hasBuyerShareAccess(localSharedListing, shareToken);
-  const localDocuments = useMemo(
-    () => documentsInWorkspace.filter((document) => document.horseId === id),
-    [documentsInWorkspace, id],
-  );
-
   // Sanitized local preview payload — only buyer-ready fields, never raw internal records.
-  const localPayload = useMemo(
+  const localPayload = useMemo<PublicBuyerProfilePayload | undefined>(
     () =>
       localPreviewAllowed && localHorse && localAccessAllowed
         ? {
             horse: sanitizeHorseForBuyerView(localHorse),
-            documents: localDocuments.map(sanitizeDocumentForBuyerView),
+            documents: [],
             sharedListing: localSharedListing ? sanitizeSharedListingForBuyerView(localSharedListing) : undefined,
           }
         : undefined,
-    [localAccessAllowed, localDocuments, localHorse, localPreviewAllowed, localSharedListing],
+    [localAccessAllowed, localHorse, localPreviewAllowed, localSharedListing],
   );
 
   const [remoteState, setRemoteState] = useState<{
@@ -474,7 +466,6 @@ export default function BuyerProfile() {
       document.title = 'XBAR';
     };
   }, [horse, primaryMedia?.src]);
-  const documents = resolvedPayload?.documents ?? [];
   const sharedListing = resolvedPayload?.sharedListing;
 
   if (!horse) {
@@ -492,7 +483,7 @@ export default function BuyerProfile() {
           : (remoteState.message ?? 'Record not found in this workspace.');
 
     return (
-      <main className="buyer-shell">
+      <main className="buyer-shell xb-listing">
         <div className="buyer-shell__inner">
           <Panel title={title} description={description}>
             {localPreviewAllowed && localHorse ? (
@@ -506,26 +497,6 @@ export default function BuyerProfile() {
     );
   }
 
-  // Build packet completeness from the sanitized horse shape.
-  // Cast to satisfy the helper signature — only uses the fields present in PublicHorseDTO.
-  // Inject empty alerts — PublicHorseDTO omits them intentionally; the packet
-  // scorer needs the field but buyers must never see internal alert data.
-  const packet = buildHorsePacketCompleteness(
-    { ...horse, alerts: [] } as unknown as Parameters<typeof buildHorsePacketCompleteness>[0],
-    documents as Parameters<typeof buildHorsePacketCompleteness>[1],
-    undefined,
-  );
-  const publicShareToken = sharedListing?.accessMode === 'Private Token' ? sharedListing.shareToken : undefined;
-  const publicShareUrl = buildPublicShareUrl(packet.sharePath, publicShareToken);
-  const visibleDocuments = documents
-    .map((document) => ({
-      document,
-      trust: buildDocumentTrustProfile(
-        document as Parameters<typeof buildDocumentTrustProfile>[0],
-        horse ? [horse as Parameters<typeof buildDocumentTrustProfile>[1][0]] : [],
-      ),
-    }))
-    .filter(({ trust }) => trust.readyForProfile);
   const salePhotoAssets = horse.gallery
     .filter(
       (asset) =>
@@ -547,13 +518,13 @@ export default function BuyerProfile() {
     downloadPublicBuyerPacketArtifact(
       buildPublicBuyerPacketArtifact({
         horse,
-        documents: visibleDocuments.map(({ document }) => document),
+        documents: [],
         sharedListing,
       }),
     );
 
   return (
-    <main className="buyer-shell">
+    <main className="buyer-shell xb-listing">
       <div className="buyer-shell__inner">
         {localPreviewAllowed && localHorse ? (
           <Link className="inline-link" to={`/horses/${horse.id}`}>
@@ -574,40 +545,27 @@ export default function BuyerProfile() {
             />
           </div>
           <div className="buyer-hero__copy">
+            <XbarMark width={86} height={48} title="XBAR" />
             <div className="eyebrow">Sale profile</div>
             <h1 className="page-title">{horse.name}</h1>
             <div className="status-inline">
-              <Pill tone={packet.tone}>{formatPercent(packet.score)} record coverage</Pill>
               <Pill tone="blue">{horse.sale.listingState}</Pill>
               <Pill tone={sharedListing?.accessMode === 'Public Link' ? 'emerald' : 'slate'}>
                 {sharedListing?.accessMode ?? 'Private Token'}
               </Pill>
             </div>
-            <div className="inline-actions">
-              <a
-                className="button button--ghost button--compact"
-                href={publicShareUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open public view
-              </a>
-              <button
-                className="button button--primary button--compact"
-                type="button"
-                onClick={() => {
-                  const result = openFacebookShareDialog(packet.sharePath, publicShareToken);
-                  pushToast({
-                    title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
-                    message: result.message,
-                    tone: result.ok ? 'success' : 'error',
-                  });
-                }}
-              >
-                Post to Facebook
-              </button>
-            </div>
-
+            <a
+              className="xs-btn xs-btn--primary"
+              href="#buyer-inquiry"
+              onClick={(event) => {
+                event.preventDefault();
+                const section = document.getElementById('buyer-inquiry');
+                section?.focus({ preventScroll: true });
+                section?.scrollIntoView({ block: 'start' });
+              }}
+            >
+              Contact seller
+            </a>
             {/* Seller contact: the public listing payload carries no seller
                 contact fields (the share RPC and its sanitizer expose only
                 listing metadata), so there is no direct-contact block to
@@ -618,15 +576,9 @@ export default function BuyerProfile() {
         <div className="metric-grid">
           <MetricCard
             label="Record coverage"
-            value={formatPercent(packet.score)}
-            detail={packet.trustSummary}
-            tone={packet.tone}
-          />
-          <MetricCard
-            label="Verified documents"
-            value={`${visibleDocuments.length}`}
-            detail="Ready for buyer view"
-            tone="emerald"
+            value="By request"
+            detail="Seller-provided records are not independently verified."
+            tone="slate"
           />
           <MetricCard
             label="Asking price"
@@ -636,35 +588,33 @@ export default function BuyerProfile() {
           />
         </div>
 
-        <BuyerActionPanel
-          sharePath={sharePath}
-          shareToken={shareToken}
-          source={remoteState.source ?? 'rpc'}
-          onDownloadPacket={downloadBuyerPacket}
-          onLocalLog={(input) => {
-            if (id) {
-              logBuyerRoomEvent({
-                horseId: id,
-                kind: input.kind,
-                actor: input.actor,
-                note: input.note,
-                amount: input.amount,
-              });
-              pushToast({
-                title: 'Buyer activity logged',
-                message: 'This buyer action is now in Buyer follow-up.',
-                tone: 'success',
-              });
-            }
-          }}
-        />
+        <div id="buyer-inquiry" tabIndex={-1}>
+          <BuyerActionPanel
+            sharePath={sharePath}
+            shareToken={shareToken}
+            source={remoteState.source ?? 'rpc'}
+            onDownloadPacket={downloadBuyerPacket}
+            onLocalLog={(input) => {
+              if (id) {
+                logBuyerRoomEvent({
+                  horseId: id,
+                  kind: input.kind,
+                  actor: input.actor,
+                  note: input.note,
+                  amount: input.amount,
+                });
+                pushToast({
+                  title: 'Buyer activity logged',
+                  message: 'This buyer action is now in Buyer follow-up.',
+                  tone: 'success',
+                });
+              }
+            }}
+          />
+        </div>
 
         <div className="detail-grid">
-          <Panel eyebrow="Sale packet" title="Coverage">
-            <SalePacketSlots slots={packet.saleSlots} />
-          </Panel>
-
-          <Panel eyebrow="Horse profile" title="Profile">
+          <Panel title="Horse profile">
             <div className="key-grid key-grid--wide">
               {horse.registry || horse.registrationNumber ? (
                 <KeyValue
@@ -684,31 +634,6 @@ export default function BuyerProfile() {
         </div>
 
         <div className="detail-grid">
-          <Panel eyebrow="Verified support" title="Approved docs">
-            <div className="stack-list">
-              {visibleDocuments.length ? (
-                visibleDocuments.map(({ document, trust }) => (
-                  <div key={document.id} className="stack-item">
-                    <div className="stack-item__top">
-                      <div>
-                        <div className="stack-item__title">{document.title}</div>
-                        <div className="stack-item__copy">{document.type}</div>
-                      </div>
-                      <Pill tone={trust.tone}>{formatPercent(trust.trustScore)} complete</Pill>
-                    </div>
-                    <div className="stack-item__copy">{document.summary}</div>
-                  </div>
-                ))
-              ) : (
-                <EmptyState
-                  compact
-                  title="No approved docs"
-                  description="No linked files clear the buyer-ready threshold yet."
-                />
-              )}
-            </div>
-          </Panel>
-
           <Panel eyebrow="Sale photos" title="Photo set">
             {salePhotoAssets.length ? (
               <div className="media-strip">

@@ -308,12 +308,13 @@ async function runImageOcr(image: File | Blob | HTMLCanvasElement): Promise<{ te
   }
 }
 
-function collectTextItems(items: Array<{ str?: string }>) {
+// Preserve row boundaries for labeled fields. A form feed separates source
+// pages so the review screen can identify where a suggestion came from.
+function collectTextItems(items: Array<{ str?: string; hasEOL?: boolean }>) {
   return items
-    .map((item) => item.str?.trim() ?? '')
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
+    .map((item) => (item.str ?? '').trim() + (item.hasEOL ? '\n' : ' '))
+    .join('')
+    .replace(/[^\S\n]+/g, ' ')
     .trim();
 }
 
@@ -429,7 +430,7 @@ async function extractPdfText(file: File): Promise<{ text: string; coverage: Doc
       }
     }
 
-    const text = pageTexts.join(' ').trim();
+    const text = pageTexts.join('\n\f\n');
     return {
       text,
       coverage: {

@@ -9,10 +9,11 @@ import {
   isCurrentDatedDocument,
   isDocumentReady,
 } from './documentCurrency.js';
+import { assessSaleRequirements, deadlineLabels, meetsRule, type SaleAssessment } from './saleRequirements.js';
 import { normalizeOwnershipRecord } from '../store/xbarStoreLogic.js';
 
 /*
- * Sale readiness, 0–100, computed from the records rather than stored.
+ * Internal packet preparation weights retained for existing release policy and reports.
  *
  * The horse record carries a `readiness.score` that is nudged up a few points
  * whenever certain documents arrive and never comes back down — a Coggins can
@@ -26,8 +27,8 @@ import { normalizeOwnershipRecord } from '../store/xbarStoreLogic.js';
  *   care current    15  wormer and dental float not overdue on the care board (dashboardOps)
  *   ownership       15  transfer Clear with every ownership proof verified
  *
- * Each gap comes back as an action with the score it would reach, so the
- * profile can say "Add a current Coggins to reach 85" and mean it.
+ * These legacy weights never establish a sale deadline or a seller-facing
+ * readiness percentage. Explicit sale requirements are evaluated separately.
  */
 
 export const PROOF_PACKET_THRESHOLD = 85;
@@ -78,6 +79,8 @@ export type ReadinessAction = {
 };
 
 export type SaleReadinessScore = {
+  /** Seller-selected deadlines. The legacy packet threshold never establishes sale readiness. */
+  requirements: SaleAssessment;
   score: number;
   components: ReadinessComponent[];
   /** Every open gap, biggest gain first. */
@@ -371,10 +374,11 @@ export function buildSaleReadinessScore(params: {
   const proofPacketBlocker = proofPacketReady
     ? null
     : score < PROOF_PACKET_THRESHOLD
-      ? `Reach ${PROOF_PACKET_THRESHOLD} to generate a proof packet.`
+      ? `Packet preparation: ${sorted[0]?.label ?? 'Review missing records'}.`
       : `Release gate: ${params.releaseGate.nextAction}`;
 
   return {
+    requirements: assessSaleRequirements(horse, documents, now),
     score,
     components: components.map((component) => ({ ...component, earned: round1(component.earned) })),
     actions: sorted,
@@ -386,37 +390,29 @@ export function buildSaleReadinessScore(params: {
   };
 }
 
-/**
- * The one next step for this horse, from the same score the readiness card
- * shows: the biggest action, else what still blocks the packet, else the
- * packet itself. Never the stored `readiness.blockers`, which are seeded when
- * the horse is created and are not cleared as records are completed.
- */
+// The checklist describes the selected sale only. Packet preparation and
+// release follow their existing policy, even when the sale has no rules yet.
 export function readinessNextStep(readiness: SaleReadinessScore, horseName: string): string {
-  const top = readiness.topActions[0];
-  if (top) return `${top.label} to reach ${top.reach}`;
-  if (readiness.proofPacketBlocker) return readiness.proofPacketBlocker;
-  return `Generate ${horseName}'s proof packet`;
+  if (
+    !readiness.requirements.error &&
+    [...readiness.requirements.sale, ...readiness.requirements.pickup].every((item) => item.status === 'meets')
+  )
+    return `Review ${horseName}'s buyer packet and sharing permissions.`;
+  return readinessHeadline(readiness).title;
 }
 
-/**
- * The card's headline. "Every record is in place" only when every component
- * is full: the packet can go out at 85, and saying everything is complete
- * beside a Care records row at 0 of 15 would contradict the breakdown below.
- */
 export function readinessHeadline(readiness: SaleReadinessScore): { label: string; title: string } {
-  const top = readiness.topActions[0];
-  if (readiness.proofPacketReady) {
-    return top
-      ? {
-          label: 'Ready for a proof packet',
-          title: `The packet can go out now. ${top.label} to reach ${top.reach}.`,
-        }
-      : { label: 'Ready for buyers', title: 'Every record a buyer checks is in place.' };
+  const { requirements } = readiness;
+  if (requirements.error)
+    return {
+      label: 'Paperwork unchecked',
+      title: 'Set sale rules to check the paperwork against the right deadlines.',
+    };
+  for (const stage of ['sale', 'pickup'] as const) {
+    const row = requirements[stage].find((item) => !meetsRule(item));
+    if (row) return { label: deadlineLabels[stage], title: `${row.type} · ${row.detail}` };
   }
-  if (top) return { label: 'Biggest moves first', title: `${top.label} to reach ${top.reach}.` };
-  return {
-    label: 'Before a buyer sees it',
-    title: readiness.proofPacketBlocker ?? 'Keep these records current.',
-  };
+  const warning = [...requirements.sale, ...requirements.pickup].find((item) => item.status === 'expiring');
+  if (warning) return { label: 'Expiring soon', title: `${warning.type} · ${warning.detail}` };
+  return { label: 'Selected rules met', title: 'Review buyer access separately before sharing.' };
 }
