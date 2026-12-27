@@ -78,9 +78,13 @@ test('Open Group keeps Young Stock filter across reload and excludes other group
     .getByRole('button', { name: 'Open Group', exact: true })
     .click();
   await expect(page).toHaveURL(/segment=Young\+Stock/);
-  await expect(page.getByRole('tab', { name: 'Young Stock', exact: true })).toBeVisible();
+  const program = page.getByRole('combobox', { name: 'Filter by program', exact: true });
+  await expect(program).toBeVisible();
+  await expect(program).toHaveValue('Young Stock');
   await expect(page.locator('.horse-card')).toHaveCount(1);
   await page.reload();
+  await expect(program).toHaveValue('Young Stock');
   await expect(page.locator('.horse-card')).toHaveCount(1);
+  await expect(page.locator('.horse-card')).not.toContainText('Other Test Horse');
   await page.screenshot({ path: testInfo.outputPath('ranch-young-stock-filter.png'), fullPage: true });
 });
