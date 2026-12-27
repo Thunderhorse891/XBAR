@@ -24,7 +24,7 @@ import {
   type StorageCatchUp,
 } from '@/lib/authBootstrap';
 import { hasValidatedPasswordRecovery as recoveryGateOpen, reconcileStoredRecovery } from '@/lib/passwordRecovery';
-import { authRedirectUrl, loginPath, passwordResetPath, publicAppRouteUrl } from '@/lib/routeCanon';
+import { authRedirectUrl, loginPath, passwordResetPath, publicAppRouteUrl, webLoginCallback } from '@/lib/routeCanon';
 
 type PasswordSignInResult = CloudActionResult & { confirmationRequired?: boolean };
 
@@ -258,13 +258,7 @@ function currentAuthRedirectUrl(intent: 'signin' | 'signup' = 'signin') {
     return intent === 'signup' ? `${url}?mode=signup` : url;
   }
   if (typeof window === 'undefined') return undefined;
-  // Do not send unrelated query values (including stale callback codes) to the provider.
-  const url = new URL(publicAppRouteUrl(loginPath, window.location.origin));
-  const params = new URLSearchParams(window.location.search);
-  if (intent === 'signup' || params.get('mode') === 'signup') url.searchParams.set('mode', 'signup');
-  const plan = params.get('plan');
-  if (plan === 'Professional' || plan === 'Ranch Ops') url.searchParams.set('plan', plan);
-  return url.href;
+  return webLoginCallback(intent, window.location);
 }
 
 /*

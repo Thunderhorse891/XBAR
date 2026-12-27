@@ -8,6 +8,7 @@ import {
   passwordResetPath,
   publicAppRouteUrl,
   usesHashRouting,
+  webLoginCallback,
 } from '../src/lib/routeCanon.js';
 
 /*
@@ -242,4 +243,37 @@ test('the shared native auth redirect builds an app route, and the reset flow ke
     /publicAppRouteUrl\(passwordResetPath, nativePublicOrigin\)/,
     'a password reset must still land on the screen that can set a password',
   );
+});
+
+test('Pages signup and resend keep the deployed shell, with the session fragment free', () => {
+  withWindow(pagesHost, () => {
+    const location = {
+      ...pagesHost.location,
+      search: '?code=stale',
+      hash: '#/login?mode=signup&plan=Ranch+Ops&email=private&next=elsewhere',
+    };
+    assert.equal(
+      webLoginCallback('signin', location, '/XBAR'),
+      'https://someone.github.io/XBAR/?mode=signup&plan=Ranch+Ops',
+    );
+    assert.equal(
+      webLoginCallback('signup', { ...location, hash: '#/login' }, '/XBAR'),
+      'https://someone.github.io/XBAR/?mode=signup',
+    );
+  });
+});
+
+test('web login ignores unrelated query parameters, hash contents and non-sale plans', () => {
+  withWindow(browserHost, () => {
+    const location = {
+      ...browserHost.location,
+      search: '?plan=invalid&code=stale&mode=foo',
+      hash: '#/login?mode=signup',
+    };
+    assert.equal(webLoginCallback('signin', location), 'https://xbar.example/app/login');
+    assert.equal(
+      webLoginCallback('signup', { ...location, search: '?plan=Professional&code=x' }),
+      'https://xbar.example/app/login?mode=signup&plan=Professional',
+    );
+  });
 });
