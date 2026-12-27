@@ -481,7 +481,7 @@ export function GlobalCreateDrawer() {
         ? '/documents?stage=Review'
         : createdHorseIds.length === 1
           ? `/horses/${createdHorseIds[0]}`
-          : '/documents';
+          : '/documents?stage=Review';
     return finish(result, destination);
   };
 

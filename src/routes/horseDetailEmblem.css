@@ -1,0 +1,44 @@
+.catalog .horse-detail .horse-portrait .horse-empty-photo {
+  border: 1px solid var(--xb-line, var(--cat-rule));
+  border-radius: 18px;
+  gap: 12px;
+  background: var(--xb-mist);
+  color: var(--xb-brand, var(--cat-action));
+  isolation: isolate;
+  overflow: hidden;
+}
+.catalog .horse-detail .horse-portrait .xb-horse-emblem {
+  height: min(61%, 180px);
+}
+.catalog .horse-detail .horse-portrait .horse-image-action {
+  border-radius: 18px;
+  overflow: hidden;
+}
+.catalog .horse-detail .horse-title .xs-objhead__name {
+  font: 750 clamp(1.75rem, 8.2cqi, 2.7rem)/1.08 var(--cat-sans);
+  letter-spacing: -0.043em;
+  color: var(--xb-ink, var(--cat-ink));
+}
+.catalog .horse-detail .horse-caption .horse-facts dd {
+  font: 600 1rem/1.25 var(--cat-sans);
+}
+.catalog .horse-detail .horse-section-picker {
+  border: 0;
+  border-radius: 14px;
+  background: var(--xb-soft, var(--cat-paper));
+  padding: 4px;
+}
+.catalog .horse-detail .horse-section-picker button[aria-pressed='true'] {
+  background: var(--xb-paper, var(--cat-surface));
+  color: var(--xb-brand, var(--cat-action));
+  border: 0;
+  border-radius: 11px;
+  box-shadow: var(--xb-shadow, var(--cat-elevation));
+}
+.catalog .horse-detail .horse-doc-heading h2 {
+  font: 700 1.25rem/1.2 var(--cat-sans);
+  letter-spacing: -0.03em;
+}
+.catalog .horse-detail .horse-controls .cat-btn {
+  border-radius: 14px;
+}

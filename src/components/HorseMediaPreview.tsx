@@ -1,3 +1,4 @@
+import './horseEmblem.css';
 import { useEffect, useState } from 'react';
 import { defaultHorseMediaResolver, useHorseMediaUrl } from '@/hooks/useHorseMediaUrl';
 
@@ -40,6 +41,11 @@ function buildInitials(name: string) {
   );
 }
 
+/** Decorative only. No placeholder enters the gallery, storage or buyer packet. */
+export function HorseEmblem() {
+  return <span className="xb-horse-emblem" aria-hidden="true" />;
+}
+
 export function HorseMediaPreview({
   src,
   storagePath,
@@ -60,8 +66,14 @@ export function HorseMediaPreview({
     return <img src={mediaUrl} alt={name} className={imageClassName} onError={() => setImgError(true)} />;
   }
 
+  const empty = !src && !storagePath && signedUrlResolver === defaultSignedUrlResolver;
   return (
-    <div className={`horse-media-fallback ${fallbackClassName}`.trim()} role="img" aria-label={name}>
+    <div
+      className={`horse-media-fallback ${fallbackClassName}`.trim()}
+      role="img"
+      aria-label={empty ? `${name} · No photo` : name}
+    >
+      {empty && <HorseEmblem />}
       <span className="horse-media-fallback__mark" aria-hidden="true">
         {buildInitials(name)}
       </span>

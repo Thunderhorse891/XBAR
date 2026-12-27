@@ -105,7 +105,7 @@ export async function renderRoute(name, changes = {}, params = '', options = {})
             else if (path === '@/lib/recordsOwner') code = 'export const readRecordsOwner=()=>f.recordsOwner;';
             else if (path.startsWith('@/hooks/'))
               code =
-                'export const useEffectiveSubscription=()=>f.state.subscription;export const defaultHorseMediaResolver=async()=>null;export const useHorseMediaUrl=(_p,src)=>src;export const useHorsePhotoSelection=()=>({});export const useHorseArchiveActions=()=>({});';
+                'export const useDayKey=()=>"2026-12-27";export const useEffectiveSubscription=()=>f.state.subscription;export const defaultHorseMediaResolver=async()=>null;export const useHorseMediaUrl=(_p,src)=>src;export const useHorsePhotoSelection=()=>({});export const useHorseArchiveActions=()=>({});';
             else
               code = [...componentNames]
                 .filter((x) => x !== 'default')

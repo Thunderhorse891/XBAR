@@ -1,0 +1,484 @@
+.catalog .ranch-home {
+  gap: 16px;
+  letter-spacing: -0.026em;
+}
+.xb-hero,
+.ranch-heading,
+.ranch-actions,
+.ranch-entry,
+.xb-event,
+.ranch-priority,
+.ranch-tasks button,
+.ranch-uploads > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.xb-hero > div {
+  min-width: 0;
+}
+.ranch-home .xb-hero .cat-title {
+  font-size: clamp(30px, 9.25vw, 48px);
+  line-height: 1.02;
+  letter-spacing: -0.06em;
+}
+.ranch-home .ranch-date {
+  font-size: 11px;
+  letter-spacing: 0.11em;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.xb-score {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--xb-muted);
+  font-size: clamp(11px, 2.95vw, 14px);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.xb-ring {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: clamp(62px, 18.4vw, 90px);
+  aspect-ratio: 1;
+  color: var(--xb-ink);
+  font-size: clamp(16px, 4.7vw, 23px);
+  letter-spacing: -0.06em;
+}
+.xb-ring small {
+  font-size: 0.72em;
+  margin-left: 0.08em;
+}
+.xb-ring svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  stroke-width: 5.5;
+  fill: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xb-ring circle:last-child {
+    animation: xb-draw 1.05s var(--ease-emphasized);
+  }
+  .ranch-actions .cat-primary:hover {
+    transform: translateY(var(--motion-lift));
+  }
+}
+@keyframes xb-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+.ranch-actions {
+  align-self: start;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+.ranch-actions .cat-btn {
+  flex: 1 0 auto;
+  font-size: 14px;
+  border-color: var(--xb-line);
+}
+.ranch-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.ranch-desk > * {
+  min-width: 0;
+}
+.ranch-heading {
+  min-height: 44px;
+  margin-bottom: 1px;
+}
+.ranch-heading h2,
+.ranch-welcome h2 {
+  color: var(--xb-ink);
+  font: 700 clamp(19px, 5.1vw, 23px)/1.12 var(--cat-sans);
+  letter-spacing: -0.041em;
+  margin: 0;
+}
+.ranch-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ranch-heading h2::before {
+  content: '';
+  width: 3px;
+  height: 17px;
+  border-radius: 5px;
+  background: linear-gradient(var(--xb-sky), var(--xb-blue));
+}
+.ranch-heading a,
+.ranch-heading button,
+.ranch-heading h2 span,
+.ranch-focus summary {
+  color: var(--xb-brand);
+  font: 700 14px/1.35 var(--cat-sans);
+  letter-spacing: -0.02em;
+}
+.ranch-heading a,
+.ranch-heading button,
+.ranch-focus summary {
+  display: flex;
+  align-items: center;
+  flex: none;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ranch-focus summary:before {
+  content: '+';
+  margin-right: 6px;
+}
+.ranch-focus details[open] summary:before {
+  content: '−';
+}
+.ranch-priority {
+  padding: 17px 14px 17px 18px;
+  background: var(--xb-mist);
+  border-radius: 19px;
+  position: relative;
+  text-decoration: none;
+  color: var(--xb-ink);
+  border: 1px solid color-mix(in srgb, var(--xb-brand) 13%, transparent);
+}
+.ranch-priority::before {
+  position: absolute;
+  content: '';
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  border-radius: 6px;
+  background: linear-gradient(var(--xb-sky), var(--xb-blue));
+}
+.ranch-priority + .ranch-priority {
+  margin-top: 8px;
+}
+.ranch-priority strong {
+  font-size: 16px;
+  line-height: 1.28;
+  letter-spacing: -0.03em;
+}
+.ranch-priority b {
+  background: var(--xb-blue);
+  color: var(--xbar-white);
+  padding: 12px 16px;
+  max-width: 44%;
+  flex: none;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.34;
+  border-radius: 36px;
+  box-shadow: var(--xb-glow);
+}
+.ranch-inbox > p,
+.xb-note,
+.ranch-welcome p,
+.ranch-entry small,
+.xb-event small,
+.ranch-priority small {
+  display: block;
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
+  color: var(--xb-muted);
+}
+.xb-note {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 3px 0 2px;
+}
+.ranch-entry,
+.xb-event,
+.ranch-tasks button,
+.ranch-uploads > a {
+  width: 100%;
+  padding: 8px 0;
+  min-height: 58px;
+  border: 0;
+  border-bottom: 1px solid var(--xb-line);
+  background: none;
+  color: var(--xb-ink);
+  text-decoration: none;
+  text-align: left;
+  font: 400 15px/1.36 var(--cat-sans);
+  letter-spacing: -0.026em;
+}
+.ranch-desk section > :last-child {
+  border-bottom: 0;
+}
+.ranch-entry > span,
+.xb-event > span:nth-child(2),
+.ranch-uploads > a strong {
+  flex: 1;
+  min-width: 0;
+}
+.ranch-entry svg,
+.ranch-tasks svg,
+.ranch-uploads svg {
+  color: var(--xb-muted);
+  flex: none;
+}
+.ranch-entry .review-portrait,
+.ranch-plates .ranch-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 12px;
+  padding: 0;
+  border: none;
+}
+.xb-event span:first-child {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--xb-brand);
+  background: var(--xb-frost);
+}
+.xb-event:nth-of-type(even) span:first-child {
+  background: color-mix(in srgb, var(--xb-sky) 14%, var(--xb-paper));
+  color: color-mix(in srgb, var(--xb-brand) 62%, var(--cat-ready));
+}
+.xb-event time {
+  color: var(--xb-muted);
+  font-size: 12px;
+  letter-spacing: -0.016em;
+}
+.ranch-home .xb-packet {
+  display: flex;
+  align-items: center;
+  min-height: clamp(110px, 29.5vw, 158px);
+  padding: 17px 18px;
+  text-decoration: none;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  font-size: clamp(20px, 5.45vw, 25px);
+  line-height: 1.2;
+  box-shadow: var(--xb-shadow);
+}
+.xb-packet > span:first-of-type {
+  display: grid;
+  justify-items: start;
+  gap: 13px;
+}
+.xb-build {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: -0.018em;
+  background: var(--xbar-white);
+  color: var(--xb-cobalt);
+  padding: 9px 14px;
+  border-radius: 24px;
+}
+.xb-sheets {
+  position: absolute;
+  top: 19%;
+  right: 7%;
+  width: 26%;
+  max-width: 128px;
+  aspect-ratio: 0.72;
+  transform: rotate(10deg);
+}
+.xb-sheets > span,
+.xb-sheets::before,
+.xb-sheets::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10%;
+  padding: 6%;
+  box-shadow: 0 4px 14px rgb(0 16 60 / 24%);
+  background: var(--xbar-white);
+}
+.xb-sheets::before {
+  z-index: -2;
+  transform: rotate(-19deg) translate(-14%, -3%);
+  background: var(--xbar-ice);
+}
+.xb-sheets::after {
+  z-index: -1;
+  transform: rotate(-10deg) translate(-6%, -2%);
+  background: var(--xb-frost);
+}
+.xb-sheets img {
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+  filter: brightness(1.55);
+}
+.xb-sheets b {
+  display: block;
+  color: var(--xb-navy);
+  font-size: clamp(8px, 2.32vw, 12px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.05em;
+  margin: 6% 0;
+}
+.xb-sheets i {
+  display: block;
+  background: var(--xbar-silver);
+  height: 3px;
+  width: 74%;
+  margin-block: 3px;
+  border-radius: 2px;
+}
+.ranch-plates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(9px, 2.55vw, 18px);
+}
+.ranch-plates a {
+  min-width: 0;
+  display: block;
+  text-decoration: none;
+  color: var(--xb-ink);
+}
+.ranch-plates .ranch-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.62;
+  overflow: hidden;
+}
+.ranch-plates a:nth-child(2) {
+  --xb-mist: linear-gradient(135deg, var(--xb-soft), color-mix(in srgb, var(--xb-line) 93%, var(--xb-ink)));
+}
+.ranch-plates a:nth-child(3) {
+  --xb-mist: linear-gradient(135deg, var(--xb-soft), color-mix(in srgb, var(--xb-sky) 19%, var(--xb-soft)));
+}
+.ranch-plates strong {
+  display: block;
+  margin-top: 6px;
+  font-size: clamp(12px, 3.27vw, 16px);
+  letter-spacing: -0.037em;
+  line-height: 1.32;
+}
+.ranch-tasks button,
+.ranch-uploads > a {
+  min-height: 50px;
+  cursor: pointer;
+}
+.ranch-tasks button span,
+.ranch-uploads > a span {
+  margin-left: auto;
+  color: var(--xb-brand);
+  font-weight: 700;
+  font-size: 14px;
+}
+.ranch-uploads > a span {
+  max-width: 55%;
+  text-align: right;
+}
+.ranch-welcome {
+  text-align: center;
+  max-width: 600px;
+  margin: auto;
+}
+.ranch-welcome .xb-facade {
+  padding-block: 3%;
+  margin-block: 10px 22px;
+}
+.ranch-welcome img {
+  max-width: 94%;
+  width: 420px;
+  margin: auto;
+  mask-image: radial-gradient(ellipse 55% 50%, black 67%, transparent 100%);
+}
+.ranch-welcome p {
+  font-size: 15px;
+  margin-top: 8px;
+}
+.ranch-home .xs-money .xs-money__card {
+  color: var(--xb-ink);
+  background: var(--xb-soft);
+  border-radius: 16px;
+}
+.ranch-home .xs-money .xs-money__card span {
+  color: inherit;
+}
+.ranch-desk :is(a:not(.xb-packet, .ranch-priority), button):hover {
+  color: var(--xb-brand);
+}
+@media (min-width: 860px) {
+  .ranch-home .xb-hero .cat-title {
+    font-size: clamp(38px, 4vw, 56px);
+  }
+  .ranch-home .ranch-date {
+    font-size: 13px;
+  }
+  .ranch-home .ranch-desk {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 36px;
+  }
+  .ranch-home .ranch-actions {
+    max-width: 460px;
+  }
+  .ranch-focus,
+  .ranch-inbox,
+  .ranch-home .xb-activity,
+  .ranch-tasks {
+    grid-column: 1;
+  }
+  .ranch-home .xb-packet {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 138px;
+  }
+  .ranch-register {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .ranch-home .ranch-desk .ranch-actions {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .ranch-uploads {
+    grid-column: 2;
+  }
+}
+@media (min-width: 1024px) {
+  .catalog:not(.xb-night) .ranch-home .cat-title {
+    color: var(--xbar-graphite);
+  }
+}
+@media (max-width: 355px) {
+  .ranch-actions .cat-btn {
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+  .ranch-home .xb-packet {
+    padding: 14px;
+  }
+  .ranch-priority b {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .ranch-priority {
+    padding: 13px;
+  }
+}

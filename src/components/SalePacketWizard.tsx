@@ -70,10 +70,12 @@ type BuyerPacketForm = {
 export function SalePacketWizard({
   open,
   initialHorseId,
+  initialDocumentIds,
   onClose,
 }: {
   open: boolean;
   initialHorseId?: string | null;
+  initialDocumentIds?: string[];
   onClose: () => void;
 }) {
   const horses = useXbarStore((state) => state.horses);
@@ -97,7 +99,7 @@ export function SalePacketWizard({
   const [step, setStep] = useState(0);
   const [generationFailure, setGenerationFailure] = useState<PacketFailureGuidance | null>(null);
   const [horseId, setHorseId] = useState<string>(initialHorseId ?? '');
-  const [selectedDocIds, setSelectedDocIds] = useState<string[] | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[] | null>(initialDocumentIds ?? null);
   const [cogginsDisclosed, setCogginsDisclosed] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const generation = useRef({ epoch: 0, mounted: false, busy: false });
@@ -184,10 +186,10 @@ export function SalePacketWizard({
     clearPacketDraft(draftScope, initialHorseId);
     setHorseId(draft.horseId);
     setStep(Math.min(draft.step, 1));
-    setSelectedDocIds(draft.selectedDocIds);
+    setSelectedDocIds(initialDocumentIds ?? draft.selectedDocIds);
     setCogginsDisclosed(false);
     buyerForm.reset({ buyerName: draft.buyerName, buyerEmail: draft.buyerEmail, watermark: draft.watermark });
-  }, [open, initialHorseId, draftScope, buyerForm]);
+  }, [open, initialHorseId, initialDocumentIds, draftScope, buyerForm]);
 
   const effectiveHorseId = horseId || initialHorseId || '';
   const horse = horses.find((item) => item.id === effectiveHorseId);

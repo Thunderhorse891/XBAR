@@ -1,4 +1,6 @@
 import '@/styles/catalogHorse.css';
+import './horseDetailEmblem.css';
+import { HorseEmblem } from '@/components/HorseMediaPreview';
 import { HorseDocuments, HorseDocumentSummary } from '@/components/HorseDocuments';
 import { HorsePhotoGallery, HorsePhotoViewer } from '@/components/HorsePhotoGallery';
 import { horseAgeLabel } from '@/lib/horseDocumentActions';
@@ -120,17 +122,7 @@ function Portrait({
       )}
       {!loaded ? (
         <span className="horse-empty-photo">
-          {!media.src && !media.storagePath ? (
-            <img
-              className="horse-study"
-              src={import.meta.env.BASE_URL + 'brand/horse-study.webp'}
-              alt=""
-              width={900}
-              height={600}
-            />
-          ) : (
-            <HorsesIcon width={44} height={44} />
-          )}
+          {!media.src && !media.storagePath ? <HorseEmblem /> : <HorsesIcon width={44} height={44} />}
           {unavailable
             ? 'Photo unavailable'
             : photoUrl || media.storagePath
