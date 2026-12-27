@@ -5,6 +5,11 @@ import { AccountDeletionPanel } from '@/components/AccountDeletionPanel';
 import { XbarMark } from '@/components/BrandMark';
 import { billingPathForTier } from '@/lib/billingRoutes';
 import { applyWorkspaceProfileDefaults } from '@/lib/workspaceSetupDefaults';
+import {
+  didCommitWorkspaceWriteAfter,
+  getWorkspacePersistReceipt,
+  type WorkspacePersistReceipt,
+} from '@/lib/workspaceStorage';
 import { saveWorkspaceBackupToCloud } from '@/lib/cloudWorkspace';
 import { hasMeaningfulWorkspace, serializeWorkspaceBackup } from '@/lib/cloudSyncPolicy';
 import { referencedVaultKeys } from '@/lib/localFileVault';
@@ -208,8 +213,20 @@ export default function SetupWorkspace() {
     return '';
   };
 
-  const finishSetup = async () => {
+  const finishSetup = async (previous: WorkspacePersistReceipt | null) => {
     const startedUser = useCloudStore.getState().session?.user.id;
+    // A device-only workspace has no other durable copy. A route change
+    // followed by a reload can otherwise lose the in-flight IndexedDB write.
+    const deviceOnly = !supabaseReady || !session?.user;
+    if (deviceOnly && !(await didCommitWorkspaceWriteAfter(previous))) {
+      const message =
+        'This browser could not save your ranch. Check device storage and try again before leaving this screen.';
+      setFormError(message);
+      pushToast({ title: 'Device save not confirmed', message, tone: 'warning' });
+      setCloudSetupBlocked(true);
+      setSaving(false);
+      return;
+    }
     const cloudSaved = await persistCloudWorkspace();
     if (!cloudSaved.ok) {
       const message = `${cloudSaved.message} Setup is not connected for cloud saving. Existing work remains on this device.${selectedPlan ? ' Your checkout needs the cloud workspace first.' : ''}`;
@@ -223,7 +240,9 @@ export default function SetupWorkspace() {
     setFormError('');
     pushToast({
       title: 'Ranch setup saved',
-      message: 'Opening your ranch. Cloud saving will finish connecting before record entry.',
+      message: deviceOnly
+        ? 'Saved in this browser.'
+        : 'Opening your ranch. Cloud saving will finish connecting before record entry.',
       tone: 'success',
     });
     setSaving(false);
@@ -243,6 +262,7 @@ export default function SetupWorkspace() {
     setFormError('');
     setCloudSetupBlocked(false);
 
+    const previous = getWorkspacePersistReceipt();
     const result = initializeWorkspace(applyWorkspaceProfileDefaults(form));
     if (!result.ok) {
       pushToast({ title: 'Setup blocked', message: result.message, tone: 'error' });
@@ -252,7 +272,7 @@ export default function SetupWorkspace() {
     }
 
     if (supabaseReady && session?.user) setAutosaveReady(false, false);
-    await finishSetup();
+    await finishSetup(previous);
   };
 
   const handleQuickStart = async () => {
@@ -274,6 +294,7 @@ export default function SetupWorkspace() {
      * form's own submit cannot manufacture a ranch manager or an operations
      * email for a customer who simply left them blank.
      */
+    const previous = getWorkspacePersistReceipt();
     const result = initializeWorkspace(
       applyWorkspaceProfileDefaults({
         ...form,
@@ -288,7 +309,7 @@ export default function SetupWorkspace() {
 
     if (result.ok) {
       if (supabaseReady && session?.user) setAutosaveReady(false, false);
-      await finishSetup();
+      await finishSetup(previous);
     } else {
       pushToast({ title: 'Setup blocked', message: result.message, tone: 'error' });
       setFormError(result.message);

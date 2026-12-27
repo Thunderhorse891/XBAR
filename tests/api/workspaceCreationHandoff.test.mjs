@@ -90,6 +90,8 @@ async function setupFixture({ configured = true } = {}) {
               '@/components/BrandMark': 'export const XbarMark=()=>null;',
               '@/lib/billingRoutes': 'export const billingPathForTier=()=>"/billing";',
               '@/lib/workspaceSetupDefaults': 'export const applyWorkspaceProfileDefaults=v=>v;',
+              '@/lib/workspaceStorage':
+                'export const getWorkspacePersistReceipt=()=>null;export const didCommitWorkspaceWriteAfter=()=>f.deviceWrite??Promise.resolve(true);',
               '@/lib/cloudWorkspace':
                 'export const saveWorkspaceBackupToCloud=()=>new Promise(resolve=>{f.resolveSave=resolve});',
               '@/lib/platformConfig':
@@ -172,6 +174,23 @@ for (const mode of [
 }
 
 for (const entry of ['submit', 'quick']) {
+  for (const saved of [false, true]) {
+    test(`${entry}: device setup waits for the exact save and handles a ${saved ? 'commit' : 'refusal'}`, async () => {
+      const f = await setupFixture({ configured: false });
+      f.cloud.session = null;
+      f.cloud.status = 'unavailable';
+      f.deviceWrite = new Promise((resolve) => {
+        f.release = resolve;
+      });
+      const pending = f[entry]();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(f.navigated, [], 'the next screen could reload before the initial write');
+      f.release(saved);
+      await pending;
+      assert.deepEqual(f.navigated, saved ? ['/'] : []);
+      assert.equal(f.resolveSave, undefined);
+    });
+  }
   test(`${entry}: intentional device-only setup needs no cloud acknowledgement`, async () => {
     const f = await setupFixture({ configured: false });
     f.cloud.session = null;

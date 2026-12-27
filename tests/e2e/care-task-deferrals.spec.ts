@@ -12,6 +12,8 @@ async function setup(page: Page) {
   await page.evaluate(async () => {
     const storePath = '/src/store/useXbarStore.ts';
     const helpersPath = '/src/store/xbarStoreHelpers.ts';
+    const storagePath = '/src/lib/workspaceStorage.ts';
+    const { getWorkspacePersistReceipt, didCommitWorkspaceWriteAfter } = await import(/* @vite-ignore */ storagePath);
     const { useXbarStore } = await import(storePath);
     const { createHorseRecord } = await import(helpersPath);
     const state = useXbarStore.getState();
@@ -44,6 +46,7 @@ async function setup(page: Page) {
       savedListing: false,
       shareReady: false,
     });
+    const previous = getWorkspacePersistReceipt();
     useXbarStore.setState({
       horses: [horse('young', 'Young Horse', 'Young Stock'), horse('mare', 'Mare Horse', 'Broodmare')],
       documents: [],
@@ -51,6 +54,8 @@ async function setup(page: Page) {
       expenseReceipts: [],
       salesLeads: [lead('future', 'Future Buyer', '2099-01-01'), lead('due', 'Due Buyer', '2020-01-01')],
     });
+    // This fixture writes directly to the store immediately before a hard navigation.
+    if (!(await didCommitWorkspaceWriteAfter(previous))) throw new Error('Synthetic herd was not saved');
     history.pushState({}, '', '/app/today');
     dispatchEvent(new PopStateEvent('popstate'));
   });
@@ -81,6 +86,7 @@ test('snooze survives reload, restores and expires on its local day without clai
 
 test('Today excludes future buyers and preserves selected group across reload and history', async ({ page }) => {
   await setup(page);
+  await expect(page.getByRole('button', { name: 'Open task: Follow up with Due Buyer', exact: true })).toBeVisible();
   await expect(page.getByText('Follow up with Future Buyer', { exact: true })).toHaveCount(0);
   await page.goto('/app/herd-groups');
   await page
