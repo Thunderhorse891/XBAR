@@ -22,12 +22,11 @@
 import { createHash } from 'node:crypto';
 
 /** Seller-recorded attestations only. Never describes XBAR as the reviewer. */
-export function ownershipReviewSummary(ownershipRecord, documents = []) {
+export function ownershipReviewCounts(ownershipRecord, documents = []) {
   const requirements = Array.isArray(ownershipRecord?.payload?.proofRequirements)
     ? ownershipRecord.payload.proofRequirements
     : [];
-  if (!requirements.length)
-    return 'No human source review is recorded. XBAR does not independently verify legal ownership.';
+
   const reviewed = requirements.filter((item) => {
     const doc = documents.find((document) => document.document_id === item.documentId && document.state === 'Ready');
     const source = doc?.payload;
@@ -65,7 +64,13 @@ export function ownershipReviewSummary(ownershipRecord, documents = []) {
       item.reviewedSourceKey === sourceKey
     );
   }).length;
-  return `${reviewed} of ${requirements.length} ownership source reviews recorded by the seller's team. XBAR does not independently verify legal ownership.`;
+  return { reviewed, total: requirements.length };
+}
+
+export function ownershipReviewSummary(ownershipRecord, documents = []) {
+  const { reviewed, total } = ownershipReviewCounts(ownershipRecord, documents);
+  if (!total) return 'No human source review is recorded. XBAR does not independently verify legal ownership.';
+  return `${reviewed} of ${total} ownership source reviews recorded by the seller's team. XBAR does not independently verify legal ownership.`;
 }
 
 export const SERVER_SALE_CREDENTIAL_VERSION = 3;
@@ -172,8 +177,8 @@ export function buildServerCredentialPayload({
 }
 
 /**
- * Seal a packet from server-authoritative data. Returns the seal to store on the
- * sale_packets row and return to the client. `payload` is the exact canonical
+ * Seal a packet from server-authoritative data. Returns the seal to store in the
+ * protected issuance record and return to the client. `payload` is the exact canonical
  * string that was hashed, kept so a later verification can recompute and compare.
  */
 export function buildServerSaleCredential(input) {

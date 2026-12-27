@@ -220,8 +220,13 @@ function labeledValue(text: string, labelPattern: string, stopGroup = STOP_GROUP
 }
 
 /** Registry-prefixed or bare registration number, e.g. "AQHA 5551234" or "X0123456". */
-const REGISTRATION_NUMBER_FIELD =
+const STANDARD_REGISTRATION =
   /\b(?:registration|reg\.?)\s*(?:no|number|#)?\.?\s*[:#-]?\s*([A-Z]{0,5}\s*-?\s*\d[\d\s-]{3,}\d[A-Z]*)/i;
+// Four digits can be a year or part of a pedigree. Accept a short ID only
+// with an explicit number label and a prefix printed with the digits.
+const SHORT_REGISTRATION =
+  /\b(?:registration|reg\.?)\s*(?:number|no\.?|#)\s*[:#-]?\s*([A-Z]{1,4}\d{4}[A-Z]*)\b(?![-/]\d)/i;
+const REGISTRATION_NUMBER_FIELD = new RegExp([STANDARD_REGISTRATION.source, SHORT_REGISTRATION.source].join('|'), 'i');
 
 export function normalizeDocumentIdentityText(value: string) {
   return value
@@ -238,7 +243,7 @@ function findRegistrationNumber(text: string): { number?: string; registry?: str
   // preserved whole while a bare "5551234" stays numeric.
   const labeled = text.match(REGISTRATION_NUMBER_FIELD);
   if (labeled) {
-    const raw = labeled[1].replace(/[\s-]/g, '').toUpperCase();
+    const raw = (labeled[1] ?? labeled[2]).replace(/[\s-]/g, '').toUpperCase();
     const prefix = raw.match(/^[A-Z]{2,5}/)?.[0];
     const registry = prefix && REGISTRIES.map((r) => r.toUpperCase()).includes(prefix) ? prefix : undefined;
     // Keep the registration number registry-free; the registry is its own field.

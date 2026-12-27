@@ -16,7 +16,7 @@ async function setupWorkspace(page: Page) {
   await page.getByPlaceholder('Barn A').fill('Main Barn');
   await page.getByPlaceholder('Pasture 1').fill('North Pasture');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible();
 }
 
 async function addHorse(page: Page) {
@@ -140,7 +140,8 @@ test('desktop workspace preserves brand, horse creation and navigation', async (
     .getByRole('navigation', { name: 'Primary', exact: true })
     .getByRole('link', { name: 'Dashboard', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'Your ranch at a glance.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ranch checks', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Missing documents 1 horse', exact: true })).toBeVisible();
   await screenshot(page, info, 'dashboard-populated-desktop');
   await noPageOverflow(page);
 });
@@ -166,7 +167,7 @@ test('mobile all-sections navigation closes, restores focus, and preserves recor
   await expect(navigation).toBeHidden();
   await expect(menu).toBeFocused();
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible();
   await addHorse(page);
   await noPageOverflow(page);
   await screenshot(page, info, 'horse-mobile');
@@ -177,13 +178,18 @@ test('mobile all-sections navigation closes, restores focus, and preserves recor
   await expect(page.getByRole('heading', { name: 'Horses', exact: true })).toBeVisible();
   await noPageOverflow(page);
   const segments = page.locator('.surface-tabs--wrap');
+  const programFilter = page.getByRole('button', { name: 'Filter by program', exact: true });
+  await expect(programFilter).toHaveAttribute('aria-expanded', 'false');
+  await expect(segments).toBeHidden();
+  await programFilter.click();
+  await expect(programFilter).toHaveAttribute('aria-expanded', 'true');
+  await expect(segments).toBeVisible();
   for (const name of ['Stud', 'Show String', 'Retired', 'All']) {
     const filter = segments.getByRole('tab', { name, exact: true });
     await filter.click();
     await expect(filter).toHaveAttribute('aria-selected', 'true');
   }
-  // On phones, search is intentionally first. Both tab groups must stay below
-  // its full height; wrapped segment rows must never overlap the search field.
+  // On phones, keep the expanded filter controls below the search field.
   const controlsBox = await page.locator('.portfolio-toolbar__controls').boundingBox();
   const searchBox = await page.getByRole('textbox', { name: 'Search horse records' }).boundingBox();
   expect(controlsBox).not.toBeNull();

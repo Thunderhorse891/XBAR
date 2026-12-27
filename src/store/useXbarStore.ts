@@ -1,4 +1,5 @@
 import { hasMeaningfulWorkspace } from '@/lib/cloudSyncPolicy';
+import { workspaceWriteBlockReason } from '@/lib/workspaceWriteGate';
 import { stableStringify } from '@/lib/relationalDiff';
 import { changeHorsePhoto } from '@/lib/horsePhotoGallery';
 import { reviewMedia } from '@/lib/mediaApproval';
@@ -8,6 +9,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   buildDocumentRecord,
+  identifierOnAnotherHorse,
   documentIdentityReviewNote,
   resolveDocumentHorseMatch,
   buildSubscriptionForTier,
@@ -25,6 +27,7 @@ import { hasRoleCapability } from '@/lib/permissions';
 import { hasHorsePhoto, isHorsePhotoAsset } from '@/lib/animalPassport';
 import { groupDocumentBatchCandidates } from '@/lib/documentBatchIdentity';
 import { flagDocumentDuplicates, documentDuplicateNeedsReview, fingerprintDocument } from '@/lib/documentDuplicates';
+import { validReviewedDates } from '@/lib/documentDateReview';
 import { extractionProducedNothing } from '@/lib/documentIntelligence';
 import {
   assessOwnershipDocument,
@@ -34,6 +37,7 @@ import {
   ownershipReviewBlockers,
   ownershipDocumentReviewKey,
 } from '@/lib/ownershipDocumentReview';
+import { saleRulesError } from '@/lib/saleRequirements';
 import { buildSaleHold } from '@/lib/saleTrustEngine';
 import { buildPacketCredential } from '@/lib/localSalePacketGenerator';
 import { toPacketDisclosure } from '@/lib/salePacketDisclosure';
@@ -54,11 +58,13 @@ import {
   updateSharedListingChannelsInCloud,
   uploadDocumentAssetToCloud,
   uploadMediaAssetToCloud,
+  waitForUploadedRecordReferences,
   upsertSharedListingInCloud,
 } from '@/lib/cloudWorkspace';
 import { didWorkspaceReadFail, workspaceStateStorage } from '@/lib/workspaceStorage';
 import {
   beginVaultWrite,
+  finishPendingDocument,
   endVaultWrite,
   referencedVaultKeys,
   storeLocalFile,
@@ -98,7 +104,8 @@ import type {
 import type { BuyerRoomEvent, DocumentRecord, SalePacketBuild, SubscriptionProfile } from '@/types/xbar';
 import { medicalCompletionUpdates, reconcileVetVisit, validateMedicalCompletion } from '@/lib/medicalEvidence';
 import { proposeHorseNameRepairs } from '@/lib/horseNameRepair';
-import type { XbarStore } from '@/store/xbarStoreTypes';
+import type { ActionResult, DocumentFileProgress, XbarStore } from '@/store/xbarStoreTypes';
+import { recoverDocument } from '@/store/documentUploadRecovery';
 import {
   WORKSPACE_SCHEMA_VERSION,
   buildHorseInputFromDocuments,
@@ -234,6 +241,10 @@ function readIntakeIdentity(): IntakeIdentity {
   return { userId: cloud.session?.user?.id ?? '', workspaceId: cloud.workspaceId ?? '' };
 }
 
+function recordWriteBlockReason() {
+  return workspaceWriteBlockReason(useCloudStore.getState(), readRecordsOwner());
+}
+
 function sharedListingContextError(
   horseId: string,
   previous: SharedListingRecord | undefined,
@@ -257,7 +268,15 @@ function sharedListingContextError(
   );
 }
 
-function serializeDocumentIntake<T>(run: () => Promise<T>): Promise<T> {
+function serializeDocumentIntake(operation: () => Promise<ActionResult>): Promise<ActionResult> {
+  // A queued action belongs to the account that clicked, even if another
+  // intake or a reconnect retry delays execution past a session change.
+  const origin = readIntakeIdentity();
+  const run = async () => {
+    if (intakeIdentityChanged(origin, readIntakeIdentity()))
+      return { ok: false, message: 'The account or ranch changed. Reopen the original ranch before uploading.' };
+    return operation();
+  };
   const result = documentIntakeQueue.then(run, run);
   documentIntakeQueue = result.then(
     () => undefined,
@@ -1038,6 +1057,8 @@ export const useXbarStore = create<XbarStore>()(
         return { ok: true, message: `${member.email} removed from the workspace.`, id: memberId };
       },
       addHorse: (input) => {
+        const syncBlocked = recordWriteBlockReason();
+        if (syncBlocked) return { ok: false, message: syncBlocked };
         const deniedMessage = requireRoleCapability(get().currentRole, 'createHorse');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
@@ -1060,8 +1081,19 @@ export const useXbarStore = create<XbarStore>()(
         }));
         return { ok: true, message: `${horse.name} is now live in the horse portfolio.`, id: horse.id };
       },
+      retryDocumentUpload: (key) =>
+        serializeDocumentIntake(async () => {
+          set({ documentIntakeProgress: { retryKey: key, processed: 0, total: 1, phase: 'Checking saved file' } });
+          try {
+            return await recoverDocument(key, get, set);
+          } finally {
+            set({ documentIntakeProgress: null });
+          }
+        }),
       createDocumentIntake: async (intakeInput) =>
         serializeDocumentIntake(async () => {
+          const syncBlocked = recordWriteBlockReason();
+          if (syncBlocked) return { ok: false, message: syncBlocked };
           const { files, horseId, source, uploadedBy, label, createHorseFromBatch } = intakeInput;
           // Creating horse profiles from a batch creates horses: it needs
           // createHorse, not just the right to upload a paper.
@@ -1086,6 +1118,7 @@ export const useXbarStore = create<XbarStore>()(
            * starts. See the check beside the commit below.
            */
           const intakeIdentity = readIntakeIdentity();
+          const intakeOwner = vaultOwnerId();
 
           const state = get();
           const storageIncrease = estimateStorageGb(fileList);
@@ -1148,8 +1181,8 @@ export const useXbarStore = create<XbarStore>()(
                   message: 'Storage limit reached for the current plan. Upgrade before adding more files.',
                 };
               }
-            } catch (error) {
-              console.error('Cloud storage usage could not be checked; keeping this batch on the device.', error);
+            } catch {
+              console.warn('Cloud storage usage could not be checked; keeping this batch on the device.');
               cloudUploadsAllowed = false;
               capacityUnverified = true;
             }
@@ -1164,7 +1197,24 @@ export const useXbarStore = create<XbarStore>()(
           // while, so the UI shows "Reading N of M" instead of a silent spinner.
           const totalFiles = fileList.length;
           let processedFiles = 0;
-          set(() => ({ documentIntakeProgress: { processed: 0, total: totalFiles, phase: 'Reading documents' } }));
+          const progress: DocumentFileProgress[] = fileList.map((file) => ({
+            id: createId('doc'),
+            name: file.name,
+            status: 'Preparing',
+          }));
+          const showProgress = (index: number, status: DocumentFileProgress['status']) => {
+            progress[index] = { ...progress[index], status };
+            if (vaultOwnerId() === intakeOwner && readIntakeIdentity().userId === intakeIdentity.userId)
+              set({
+                documentIntakeProgress: {
+                  processed: processedFiles,
+                  total: totalFiles,
+                  phase: 'Reading documents',
+                  files: [...progress],
+                },
+              });
+          };
+          showProgress(0, 'Preparing');
 
           /*
            * Every file's blob is written before the ONE `set` at the end installs
@@ -1183,6 +1233,24 @@ export const useXbarStore = create<XbarStore>()(
           try {
             const selectedHorse = state.horses.find((horse) => horse.id === horseId);
             const batchId = createId('batch');
+            // Commit the bytes and their retry identity together, before the
+            // first object transfer. The object and row share this immutable ID.
+            const staged = await Promise.all(
+              fileList.map(async (file, index) => {
+                const pendingUpload =
+                  isSupabaseConfigured() && intakeIdentity.workspaceId && intakeIdentity.userId
+                    ? { userId: intakeIdentity.userId, documentId: progress[index].id, horseId, source, uploadedBy }
+                    : undefined;
+                try {
+                  const localFileKey = await storeLocalFile(file, file.name, file.type, intakeOwner, { pendingUpload });
+                  localStoredBytes += file.size;
+                  return localFileKey;
+                } catch {
+                  console.error('On-device file storage failed; keep the original until cloud confirmation.');
+                  return undefined;
+                }
+              }),
+            );
             // Fingerprint legacy originals once, using the same authorized file
             // resolver as Open file. Only equal-size candidates can be exact
             // duplicates; no arbitrary remote links are fetched here.
@@ -1218,19 +1286,23 @@ export const useXbarStore = create<XbarStore>()(
               legacyHashes.has(document.id) ? { ...document, contentSha256: legacyHashes.get(document.id) } : document,
             );
             let documents: DocumentRecord[] = await Promise.all(
-              fileList.map(async (file) => {
+              fileList.map(async (file, index) => {
                 let uploadedAsset: Awaited<ReturnType<typeof uploadDocumentAssetToCloud>> = null;
+                const syncBlocked = recordWriteBlockReason();
+                if (syncBlocked) throw new Error(syncBlocked);
+                const documentId = progress[index].id;
                 if (cloudUploadsAllowed) {
                   try {
+                    if (isSupabaseConfigured()) showProgress(index, 'Uploading');
                     uploadedAsset = await uploadDocumentAssetToCloud({
                       file,
+                      documentId,
                       horseId: selectedHorse?.id ?? horseId,
-                      // Bind the bytes to the account this batch began as, so a
-                      // mid-flight sign-in cannot file them under someone else.
                       expectedIdentity: intakeIdentity,
+                      onChecking: () => showProgress(index, 'Checking saved file'),
                     });
-                  } catch (error) {
-                    console.error('Cloud document upload failed; keeping the file on this device instead.', error);
+                  } catch {
+                    console.warn('Cloud document upload could not be confirmed.');
                   }
                 }
                 const document = await buildDocumentRecord({
@@ -1241,30 +1313,15 @@ export const useXbarStore = create<XbarStore>()(
                   horses: get().horses,
                   existingDocuments: duplicateIndex,
                 });
-                // Cloud storage did not take this file — it is either not
-                // configured for this build or the upload failed. Keeping the
-                // bytes on the device is the whole local-first promise, and it
-                // was not being kept: this used to assign `undefined` directly
-                // under a log line announcing a local save that never happened,
-                // so a workspace with no Supabase project stored a file's name,
-                // type and size and dropped its contents.
-                let localFileKey: string | undefined;
-                if (!uploadedAsset) {
-                  try {
-                    localFileKey = await storeLocalFile(file, file.name, file.type, vaultOwnerId());
-                    // Counted where the bytes are actually written, so the figure
-                    // cannot drift from what the vault holds.
-                    localStoredBytes += file.size;
-                  } catch (error) {
-                    console.error('On-device file storage failed; this record will carry no file.', error);
-                  }
-                }
+                const localFileKey = uploadedAsset ? undefined : staged[index];
                 processedFiles += 1;
-                set(() => ({
-                  documentIntakeProgress: { processed: processedFiles, total: totalFiles, phase: 'Reading documents' },
-                }));
+                showProgress(
+                  index,
+                  uploadedAsset ? 'Checking saved file' : localFileKey ? 'Only on this device' : 'Retry',
+                );
                 return {
                   ...document,
+                  id: documentId,
                   batchId,
                   fileName: file.name,
                   mimeType: file.type || undefined,
@@ -1315,6 +1372,7 @@ export const useXbarStore = create<XbarStore>()(
                           horseName: horseInput.name,
                           registrationNumber: horseInput.registrationNumber,
                           registry: horseInput.registry,
+                          microchipId: sourceScreens.flatMap((screen) => screen.sourceChips)[0],
                         },
                       );
                       if (resolution.match || resolution.needsReview) return null;
@@ -1350,6 +1408,9 @@ export const useXbarStore = create<XbarStore>()(
             // "metadata only" would report a data-loss event that did not occur.
             const localDocumentCount = documents.filter(
               (document) => !document.storagePath && !document.localFileKey,
+            ).length;
+            const deviceOnlyFileCount = documents.filter(
+              (document) => !document.storagePath && Boolean(document.localFileKey),
             ).length;
             const createdHorses = createdHorseBundles.map((bundle) => bundle.horse);
             const createdOwnershipRecords = createdHorseBundles.map((bundle) => bundle.ownershipRecord);
@@ -1438,11 +1499,13 @@ export const useXbarStore = create<XbarStore>()(
              * outcomes by a wide margin -- the alternative puts one customer's
              * records inside another customer's ranch.
              */
+            const syncBlocked = recordWriteBlockReason();
+            if (syncBlocked) return { ok: false, message: syncBlocked };
             if (intakeIdentityChanged(intakeIdentity, readIntakeIdentity())) {
               return {
                 ok: false,
                 message:
-                  'The signed-in account changed while these files were uploading, so they were not added. Sign in again and re-upload them.',
+                  'The account changed while files were uploading. Reopen Documents in the original ranch and check pending files before retrying.',
               };
             }
 
@@ -1482,18 +1545,75 @@ export const useXbarStore = create<XbarStore>()(
               };
             });
 
+            const cloudReferences = documents.flatMap((document) =>
+              document.storagePath ? [{ id: document.id, storagePath: document.storagePath }] : [],
+            );
+            let referencesConfirmed = false;
+            if (isSupabaseConfigured() && cloudReferences.length) {
+              set(() => ({
+                documentIntakeProgress: {
+                  processed: totalFiles,
+                  total: totalFiles,
+                  phase: 'Confirming cloud records',
+                  files: [...progress],
+                },
+              }));
+              referencesConfirmed = await waitForUploadedRecordReferences({
+                identity: intakeIdentity,
+                kind: 'documents',
+                records: cloudReferences,
+              });
+            }
+            if (intakeIdentityChanged(intakeIdentity, readIntakeIdentity())) {
+              return {
+                ok: false,
+                message: 'The account changed. Check Documents in the original ranch for pending files.',
+              };
+            }
+            const fileResults = documents.map((document, index): DocumentFileProgress => ({
+              ...progress[index],
+              review: document.state,
+              status: document.storagePath
+                ? referencesConfirmed
+                  ? 'Saved'
+                  : 'Record pending'
+                : progress[index].status,
+            }));
+            // A confirmed reference is the point at which this transient
+            // staging copy can be retired. Keep the copy on any uncertainty.
+            if (referencesConfirmed) {
+              await Promise.all(
+                documents.map(async (document, index) => {
+                  const key = staged[index];
+                  if (!document.storagePath || !key) return;
+                  try {
+                    await finishPendingDocument(key, intakeOwner, intakeIdentity.userId, document.id);
+                  } catch {
+                    console.warn('A confirmed upload still has a staged device copy.');
+                  }
+                }),
+              );
+            }
+            const cloudSavePending = cloudReferences.length > 0 && isSupabaseConfigured() && !referencesConfirmed;
             return {
               ok: true,
-              message: `${documents.length} file${documents.length === 1 ? '' : 's'} entered the document queue.${batchConflicts.size ? ` ${batchConflicts.size} files need source review. No horse was created from those files.` : ''}${duplicateCount ? ` ${duplicateCount} duplicate warning${duplicateCount === 1 ? '' : 's'} need review: compare files, keep a copy deliberately, or discard the extra. No files were removed.` : ''}${uncheckedLegacy ? ` Exact-file checks could not cover ${uncheckedLegacy} older file${uncheckedLegacy === 1 ? '' : 's'} whose original was unavailable.` : ''}${createdHorses.length ? ` ${createdHorses.length} new horse record${createdHorses.length === 1 ? ' was' : 's were'} created from the upload batch.` : ''}${omittedHorseCount ? ` ${omittedHorseCount} additional horse candidate${omittedHorseCount === 1 ? ' was' : 's were'} left for review because the horse limit was reached.` : ''}${localDocumentCount ? ` ${localDocumentCount} kept as metadata only — this browser could not store the file on this device either.` : ''}${capacityUnverified ? ' Cloud storage could not be reached, so these are on this device only — upload them again once it returns to put them in the cloud.' : ''}`,
+              files: fileResults,
+              cloudSaved: referencesConfirmed && cloudReferences.length === documents.length,
+              warning:
+                localDocumentCount > 0 || (isSupabaseConfigured() && deviceOnlyFileCount > 0) || cloudSavePending,
+              message: `${documents.length} file${documents.length === 1 ? '' : 's'} entered the document queue.${cloudSavePending ? ' Original files reached Storage, but their cloud records are not confirmed yet. Keep this tab open and check Cloud status in Settings. Automatic saving retries the same records; do not upload these files again while that save is pending.' : ''}${deviceOnlyFileCount ? ` ${deviceOnlyFileCount} file${deviceOnlyFileCount === 1 ? ' saved' : 's saved'} on this device only. Keep the original files and this browser profile.${isSupabaseConfigured() ? ' Cloud storage is unconfirmed. Reconnect or use Retry in Documents.' : ''}` : ''}${batchConflicts.size ? ` ${batchConflicts.size} files need source review. No horse was created from those files.` : ''}${duplicateCount ? ` ${duplicateCount} duplicate warning${duplicateCount === 1 ? '' : 's'} need review: compare files, keep a copy deliberately, or discard the extra. No files were removed.` : ''}${uncheckedLegacy ? ` Exact-file checks could not cover ${uncheckedLegacy} older file${uncheckedLegacy === 1 ? '' : 's'} whose original was unavailable.` : ''}${createdHorses.length ? ` ${createdHorses.length} new horse record${createdHorses.length === 1 ? ' was' : 's were'} created from the upload batch.` : ''}${omittedHorseCount ? ` ${omittedHorseCount} additional horse candidate${omittedHorseCount === 1 ? ' was' : 's were'} left for review because the horse limit was reached.` : ''}${localDocumentCount ? ` ${localDocumentCount} kept as metadata only — this browser could not store the file on this device either.` : ''}${capacityUnverified ? ' Cloud storage could not be reached, so these are on this device only. Reconnect to retry.' : ''}`,
               id: batch.id,
               createdHorseIds: createdHorses.map((horse) => horse.id),
               duplicateCount,
               heldForReviewCount: documents.filter((document) => !document.horseId && document.state === 'Needs Review')
                 .length,
             };
-          } catch (error) {
-            console.error('Document upload failed', error);
-            return { ok: false, message: 'Document upload failed. Check the selected files and try again.' };
+          } catch {
+            console.warn('Document intake was interrupted.');
+            return {
+              ok: false,
+              message: recordWriteBlockReason() ?? 'Document upload failed. Check the selected files and try again.',
+            };
           } finally {
             // Released on every path, including the throw above: leaving the
             // counter raised would make the vault unsweepable for the session.
@@ -1502,7 +1622,7 @@ export const useXbarStore = create<XbarStore>()(
             set(() => ({ documentIntakeProgress: null }));
           }
         }),
-      reviewDocument: (documentId, horseId, keepDuplicate = false) => {
+      reviewDocument: (documentId, horseId, keepDuplicate = false, dates) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'reviewDocuments');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
@@ -1531,11 +1651,22 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Selected horse record was not found.' };
         }
 
-        const identityReview = inspectDocumentHorseIdentity(document, matchedHorse);
+        if (dates && !validReviewedDates(document, dates)) {
+          return { ok: false, message: 'Check the dates against the current original before approving.' };
+        }
+        const reviewedDates = dates ?? document.reviewedDates;
+        const identityReview = inspectDocumentHorseIdentity({ ...document, reviewedDates }, matchedHorse);
+        const sharedIdentifier = identifierOnAnotherHorse(state.horses, identityReview.sourceEntities, matchedHorse.id);
+        if (sharedIdentifier) {
+          return {
+            ok: false,
+            message: `This ${sharedIdentifier} is already recorded on another horse. Check both profiles before approval.`,
+          };
+        }
         if (identityReview.conflictReason) {
           return { ok: false, message: identityReview.conflictReason };
         }
-        if (identityReview.missingIdentityReason && Object.values(document.entities).some(Boolean)) {
+        if (identityReview.missingIdentityReason && (dates || Object.values(document.entities).some(Boolean))) {
           return { ok: false, message: identityReview.missingIdentityReason };
         }
         if (documentDuplicateNeedsReview(document) && !keepDuplicate) {
@@ -1564,7 +1695,9 @@ export const useXbarStore = create<XbarStore>()(
               action: 'updated',
               entityType: 'document',
               entityId: documentId,
-              summary: 'Document extraction cache refreshed from source-read facts during explicit approval.',
+              summary: dates
+                ? 'Seller corrected dates against the original during document approval.'
+                : 'Document extraction cache refreshed from source-read facts during explicit approval.',
               context: {
                 horseId: matchedHorse.id,
                 previousEntities: JSON.stringify(document.entities),
@@ -1574,6 +1707,7 @@ export const useXbarStore = create<XbarStore>()(
           : undefined;
         const nextDocument: DocumentRecord = {
           ...document,
+          reviewedDates: reviewedDates && validReviewedDates(document, reviewedDates) ? reviewedDates : undefined,
           entities: identityReview.missingIdentityReason ? document.entities : identityReview.sourceEntities,
           // Clear only the canonical generated identity warning after explicit
           // source-clear approval. Coverage and document-purpose notes survive.
@@ -1702,7 +1836,7 @@ export const useXbarStore = create<XbarStore>()(
         const resolution = resolveDocumentHorseMatch(
           state.horses,
           `${document.title} ${document.extractedTextPreview}`,
-          sourceReview.sourceIdentity,
+          sourceReview.sourceEntities,
         );
         if (resolution.needsReview) {
           return {
@@ -1883,6 +2017,8 @@ export const useXbarStore = create<XbarStore>()(
         };
       },
       uploadHorseMedia: async ({ horseId, files, kind, makePrimary }) => {
+        const syncBlocked = recordWriteBlockReason();
+        if (syncBlocked) return { ok: false, message: syncBlocked };
         const deniedMessage = requireRoleCapability(get().currentRole, 'uploadMedia');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
@@ -1960,6 +2096,8 @@ export const useXbarStore = create<XbarStore>()(
           // The same account and ranch must still be here to receive them; if
           // not, the stored files stay orphaned in the ranch they were written
           // for rather than being attached to a horse in another one.
+          const syncBlocked = recordWriteBlockReason();
+          if (syncBlocked) return { ok: false, message: syncBlocked };
           if (photoBatchIdentityChanged(uploadTarget, readIntakeIdentity())) {
             return {
               ok: false,
@@ -2044,9 +2182,18 @@ export const useXbarStore = create<XbarStore>()(
             },
           }));
 
+          const cloudSaved =
+            isSupabaseConfigured() &&
+            (await waitForUploadedRecordReferences({
+              identity: uploadTarget,
+              kind: 'photos',
+              records: uploadedAssets.map((asset) => ({ id: horseId, storagePath: asset.storagePath! })),
+            }));
           return {
             ok: true,
-            message: `${uploadedAssets.length} photo${uploadedAssets.length === 1 ? '' : 's'} added.${failedCount ? ` ${failedCount} could not be uploaded and ${failedCount === 1 ? 'was' : 'were'} skipped.` : ''}`,
+            cloudSaved,
+            warning: failedCount > 0 || (isSupabaseConfigured() && !cloudSaved),
+            message: `${uploadedAssets.length} photo${uploadedAssets.length === 1 ? '' : 's'} ${cloudSaved ? 'saved to cloud and linked to the horse record' : 'uploaded; the horse record cloud save is not confirmed yet'}.${!cloudSaved && isSupabaseConfigured() ? ' Keep this tab open and check Cloud status in Settings. Automatic saving retries the same reference; do not upload this photo again while saving is pending.' : ''}${failedCount ? ` ${failedCount} could not be uploaded and ${failedCount === 1 ? 'was' : 'were'} skipped.` : ''}`,
             id: horseId,
           };
         } catch (error) {
@@ -2610,6 +2757,27 @@ export const useXbarStore = create<XbarStore>()(
         }));
 
         return { ok: true, message: 'Horse location updated.', id: horseId };
+      },
+      setSaleRequirements: (horseId, requirements, previous) => {
+        const denied =
+          requireRoleCapability(get().currentRole, 'editHorse') ??
+          recordWriteBlockReason() ??
+          horseArchiveContextError();
+        if (denied) return { ok: false, message: denied };
+        const matches = get().horses.filter((item) => item.id === horseId);
+        const horse = matches[0];
+        if (!horse || matches.length !== 1 || horse.archive)
+          return { ok: false, message: 'Choose one active horse to set sale rules.' };
+        if (stableStringify(horse.sale.requirements) !== stableStringify(previous))
+          return { ok: false, message: 'Sale rules changed. Close this edit and review the current rules.' };
+        const error = saleRulesError(requirements);
+        if (error) return { ok: false, message: error };
+        set((state) => ({
+          horses: state.horses.map((item) =>
+            item.id === horseId ? { ...item, sale: { ...item.sale, requirements } } : item,
+          ),
+        }));
+        return { ok: true, id: horseId, message: 'Sale rules applied.' };
       },
       updateHorse: (horseId, patch) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'editHorse');

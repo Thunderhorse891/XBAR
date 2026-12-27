@@ -186,6 +186,34 @@ for (const relational of [false, true]) {
   });
 }
 
+for (const [tier, monthlyRate] of [
+  ['Professional', 19.99],
+  ['Ranch Ops', 49.99],
+]) {
+  for (const billingState of ['Active', 'Past Due', 'Inactive']) {
+    test(`fresh workspace load applies ${tier} (${billingState}) over a stale snapshot`, async () => {
+      const stale = snapshot();
+      const paid = billingState === 'Active';
+      stale.workspace.subscription.tier = paid ? 'Starter' : tier;
+      stale.workspace.subscription.sharedAccessEnabled = !paid;
+      fixture({
+        data: stale,
+        row: { tier, billing_state: billingState, monthly_rate: monthlyRate, billing_period: 'monthly', payload: {} },
+      });
+      const loaded = await loadWorkspaceBackupFromCloud();
+      assert.equal(loaded.ok, true);
+      for (const plan of [loaded.authoritativeSubscription, loaded.backup.workspace.subscription]) {
+        assert.equal(plan.purchasedTier, tier);
+        assert.equal(plan.monthlyRate, monthlyRate);
+        assert.equal(plan.tier, paid ? tier : 'Starter');
+        assert.equal(plan.sharedAccessEnabled, paid);
+        assert.equal(plan.billingState, billingState);
+      }
+      assert.deepEqual(loaded.backup.workspace.documents, stale.workspace.documents);
+    });
+  }
+}
+
 test('canonical cancellation defeats a stale Enterprise snapshot', async () => {
   const stale = snapshot();
   stale.workspace.subscription.tier = 'Enterprise';

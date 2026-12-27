@@ -103,10 +103,10 @@ const navGroups: NavGroup[] = [
 
 const mobileItems: { label: string; path: string; icon: LucideIcon | typeof HorsesIcon }[] = [
   { label: 'Home', path: '/', icon: LayoutDashboard },
-  { label: 'Work', path: '/today', icon: ClipboardList },
   { label: 'Horses', path: '/horses', icon: HorsesIcon },
-  { label: 'Sales', path: '/sales', icon: Gauge },
   { label: 'Documents', path: '/documents', icon: FolderOpen },
+  { label: 'Sales', path: '/sales', icon: Gauge },
+  { label: 'Work', path: '/today', icon: ClipboardList },
 ];
 
 export default function MainLayout() {
@@ -370,7 +370,7 @@ export default function MainLayout() {
                 end={path === '/'}
                 className={`xs-mobilebar__btn${active ? ' xs-mobilebar__btn--active' : ''}`}
               >
-                <Icon width={18} height={18} />
+                <Icon width={21} height={21} aria-hidden="true" />
                 {label}
               </NavLink>
             );

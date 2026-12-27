@@ -15,12 +15,14 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { RequireCloudAuth } from './components/RequireCloudAuth';
 import { RequireSharedListings } from './components/RequireSubscriptionFeature';
 import { RequireWorkspaceSetup } from './components/RequireWorkspaceSetup';
+import { RequireWorkspaceWrites } from './components/RequireWorkspaceWrites';
 import { SubscriptionEnforcement } from './components/SubscriptionEnforcement';
 import { InteractionShell } from './components/InteractionSystem';
 import { OwnerTestModeBar } from './components/OwnerTestModeBar';
 import { Toaster } from './components/ui/sonner';
 import { billingPath } from './lib/billingRoutes';
 import { buyerFollowUpPath } from './lib/buyerRoutes';
+import { isNativeApp } from './lib/nativePlatform';
 import { appBasePath, loginPath, passwordResetPath, usesHashRouting } from './lib/routeCanon';
 import { trackRuntimeEvent } from './lib/runtimeEvents';
 import { consumeRecoveryCallbackNavigation } from '@/lib/authCallbackArrival';
@@ -53,6 +55,7 @@ const OwnershipChain = lazy(() => import('./routes/OwnershipChain'));
 const EquipmentPage = lazy(() => import('./routes/Equipment'));
 const BreedingFoaling = lazy(() => import('./routes/BreedingFoaling'));
 const Breeding = lazy(() => import('./routes/Breeding'));
+const PacketReader = lazy(() => import('./components/ReviewedPacket'));
 const BuyerProfile = lazy(() => import('./routes/BuyerProfile'));
 const VerifyPacket = lazy(() => import('./routes/VerifyPacket'));
 const Documents = lazy(() => import('./routes/Documents'));
@@ -72,6 +75,7 @@ const Settings = lazy(() => import('./routes/Settings'));
 const SetupWorkspace = lazy(() => import('./routes/SetupWorkspace'));
 const SharedAccess = lazy(() => import('./routes/SharedAccess'));
 const Subscriptions = lazy(() => import('./routes/Subscriptions'));
+const NativeBillingStatus = lazy(() => import('./routes/NativeBillingStatus'));
 const Weather = lazy(() => import('./routes/Weather'));
 
 // One unique label per route: no two routes may share a user-facing name, so
@@ -281,6 +285,7 @@ export default function App() {
           }
         >
           <Routes>
+            <Route path="/packet" element={<PacketReader />} />
             <Route path="/profiles/:id" element={<BuyerProfile />} />
             <Route path="/verify" element={<VerifyPacket />} />
             <Route path="/verify/:packetId" element={<VerifyPacket />} />
@@ -300,12 +305,14 @@ export default function App() {
               path="/"
               element={
                 <RequireCloudAuth>
-                  <MainLayout />
+                  <RequireWorkspaceWrites>
+                    <MainLayout />
+                  </RequireWorkspaceWrites>
                 </RequireCloudAuth>
               }
             >
               <Route path="plans" element={<Navigate to={billingPath} replace />} />
-              <Route path="billing" element={<Subscriptions />} />
+              <Route path="billing" element={isNativeApp() ? <NativeBillingStatus /> : <Subscriptions />} />
               <Route path="subscriptions" element={<Navigate to={billingPath} replace />} />
               <Route
                 element={

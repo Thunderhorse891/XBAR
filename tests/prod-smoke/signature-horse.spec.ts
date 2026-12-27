@@ -88,7 +88,9 @@ for (const pathname of ['/app/login', '/app/setup', '/app/reset-password']) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(() => window.localStorage.setItem('xbar-command-center-entry', 'true'));
     await page.goto(pathname);
-    const badge = page.locator('.clean-brand__mark');
+    // Login places the visible mark on the photograph. Its alternate
+    // confirmation form uses a separate badge when that photograph is hidden.
+    const badge = page.locator(pathname === '/app/login' ? '.clean-login-visual__art-frame' : '.clean-brand__mark');
     const logo = badge.locator('[data-xbar-signature]');
     await expectOriginalArtwork(logo);
     const outer = await badge.boundingBox();
@@ -131,7 +133,9 @@ for (const width of [1180, 390]) {
     const panel = page.locator('.clean-login-visual');
     await expect(panel).toBeVisible();
     await expect(panel).toHaveCSS('background-color', 'rgb(23, 27, 32)');
-    const artwork = await panel.locator('.clean-login-visual__art').boundingBox();
+    const logo = panel.locator('.clean-login-visual__art');
+    await expectOriginalArtwork(logo);
+    const artwork = await logo.boundingBox();
     const copy = await panel.locator('.clean-login-visual__copy').boundingBox();
     expect(artwork).not.toBeNull();
     expect(copy).not.toBeNull();

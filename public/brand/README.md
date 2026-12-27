@@ -141,3 +141,5 @@ restoration does not alter customer logos, sealed packets or their verification.
 Generate original exports with `python scripts/brand/original-build.py`; use
 `--verify` to compare decoded output pixels with the exact proportional resize
 and verify the maskable safe circle. Pillow is a tooling dependency only.
+
+`/ranch-cover.webp` is an original AI-generated decorative ranch cover. It is never a horse record, listing photo, or buyer document.

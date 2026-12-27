@@ -6,6 +6,7 @@ const profileFields = [
   ['horseName', 'horse name'],
   ['registrationNumber', 'registration number'],
   ['registry', 'registry'],
+  ['microchipId', 'microchip'],
   ['sex', 'sex'],
   ['color', 'color'],
   ['breed', 'breed'],
@@ -36,7 +37,12 @@ export function groupDocumentBatchCandidates(documents: DocumentRecord[]): Docum
   documents.forEach((document, index) => {
     const name = normalizeDocumentIdentityText(document.entities.horseName ?? '');
     const registration = registrationKey(document.entities.registrationNumber);
-    for (const key of [name ? `name:${name}` : '', registration ? `registration:${registration}` : '']) {
+    const chip = document.entities.microchipId;
+    for (const key of [
+      name ? `name:${name}` : '',
+      registration ? `registration:${registration}` : '',
+      chip ? `chip:${chip}` : '',
+    ]) {
       if (!key) continue;
       const other = keys.get(key);
       if (other !== undefined) parents[root(index)] = root(other);

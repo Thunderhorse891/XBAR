@@ -147,10 +147,13 @@ test('ordinary password sign-in opens the returning workspace without detouring 
   await page.getByLabel('Password', { exact: true }).fill('Existing123');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible({
     timeout: 20_000,
   });
-  await expect(page.getByText('Returning Ranch · Getting started', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Returning Ranch', exact: true, level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'Quick actions' }).getByRole('button', { name: 'Add your first horse' }),
+  ).toBeVisible();
   expect(navigations).not.toContain('/app/billing');
   expect(navigations).not.toContain('/app/setup');
 });

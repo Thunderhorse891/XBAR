@@ -1218,3 +1218,75 @@ test('unfamiliar scanner wording still holds conflicting alias evidence before p
     }
   }
 });
+
+test('phone intake holds a conflicting chip before either matching or honoring an upload selection', async () => {
+  const target = { ...horse, microchipId: '985000000000001' };
+  for (const selectedHorse of [undefined, target]) {
+    const source = paper + '\nMicrochip: 985 000 000 000 002';
+    const record = await buildDocumentRecord({
+      file: new File([source], 'scan.txt', { type: 'text/plain' }),
+      selectedHorse,
+      horses: [target],
+      existingDocuments: [],
+      uploadedBy: 'Tester',
+      source: 'Bulk Intake',
+    });
+    assert.equal(record.horseId, undefined);
+    assert.equal(record.state, 'Needs Review');
+    assert.equal(record.entities.microchipId, '985000000000002');
+    assert.match(inspectDocumentHorseIdentity(record, target).conflictReason ?? '', /microchip conflicts/);
+    assert.equal(record.extractedTextPreview, source);
+  }
+});
+
+test('a new subject on the page after a pedigree cannot be silently discarded', async () => {
+  const source =
+    paper +
+    '\nDam: MERCY\n\f\nCERTIFICATE OF REGISTRATION\nRegistered Name: DESERT DAISY II\nRegistration Number: 7002222';
+  const record = await buildDocumentRecord({
+    file: new File([source], 'scan.txt', { type: 'text/plain' }),
+    selectedHorse: horse,
+    horses: [horse],
+    existingDocuments: [],
+    uploadedBy: 'Tester',
+    source: 'Bulk Intake',
+  });
+  assert.equal(record.horseId, undefined);
+  assert.equal(record.identityReviewRequired, true);
+  assert.equal(documentWithFreshSource(record).identityReviewRequired, true);
+  assert.match(inspectDocumentHorseIdentity(record, horse).conflictReason ?? '', /ambiguous/);
+});
+
+test('seller review retains separate printed dates and never invents collection from issue or test', async () => {
+  const intake = async (line: string) =>
+    buildDocumentRecord({
+      file: new File(
+        [
+          'Equine Infectious Anemia Test Chart\nHorse Name: DESERT DAISY\nRegistration Number: 7001111\n' +
+            line +
+            '\nTest Date: 12/17/2026\nIssued: 12/18/2026\nExpires: 12/15/2027',
+        ],
+        'scan.txt',
+        { type: 'text/plain' },
+      ),
+      horses: [horse],
+      existingDocuments: [],
+      uploadedBy: 'Tester',
+      source: 'Bulk Intake',
+    });
+  const record = await intake('Date blood drawn: 12/15/2026');
+  assert.equal(record.type, 'Coggins');
+  for (const source of [record, documentWithFreshSource(record)]) {
+    assert.equal(source.entities.collectionDate, '2026-12-15');
+    assert.equal(source.entities.testDate, '2026-12-17');
+    assert.equal(source.entities.issueDate, '2026-12-18');
+    assert.equal(source.entities.expirationDate, '2027-12-15');
+  }
+  for (const line of [
+    'Collection date: ???',
+    'Blood drawn: 02/30/2026',
+    'Draw Date: 12/15/2026\nSample Date: 12/14/2026',
+  ]) {
+    assert.equal((await intake(line)).entities.collectionDate, undefined);
+  }
+});

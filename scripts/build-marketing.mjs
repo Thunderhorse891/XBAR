@@ -17,7 +17,8 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, writeFileSync, readFil
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderPage, SITE_ORIGIN } from './marketing/render.mjs';
-import { marketingPages, legalPage, notFoundPage, CONTENT_UPDATED } from './marketing/pages.mjs';
+import { buildMarketingPages, legalPage, notFoundPage, CONTENT_UPDATED } from './marketing/pages.mjs';
+import { hasVerifiedCatalog } from './marketing/checkout-availability.mjs';
 import { renderSamplePacket } from './marketing/sample-packet.mjs';
 import { build } from 'vite';
 
@@ -55,7 +56,7 @@ if (!existsSync(appShellPath)) {
 /* 2+3 — render public pages (marketing + legal from the app's own source). */
 const { getLegalDocument } = await import('../src/lib/legalDocuments.ts');
 const pages = [
-  ...marketingPages,
+  ...buildMarketingPages(await hasVerifiedCatalog(process.env)),
   legalPage(getLegalDocument('privacy'), '/privacy'),
   legalPage(getLegalDocument('terms'), '/terms'),
 ];

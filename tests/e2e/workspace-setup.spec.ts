@@ -49,7 +49,7 @@ async function bootstrapWorkspace(page: Page) {
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
   // Fresh workspace lands on the plain-language getting-started dashboard (no seeded records).
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -67,10 +67,13 @@ async function seedHorse(page: Page, name = 'Test Prospect') {
 
 test('creates a workspace and lands on the getting-started dashboard', async ({ page }) => {
   await bootstrapWorkspace(page);
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
-  await expect(page.locator('.xs-ribbon')).toBeVisible();
-  await expect(page.getByText('Smart Help')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add your first horse' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible();
+  await expect(page.getByText('Smart Help')).toHaveCount(0);
+  const actions = page.getByRole('group', { name: 'Quick actions' });
+  await expect(actions.getByRole('button')).toHaveCount(4);
+  for (const name of ['Add your first horse', 'Upload documents', 'Review records', 'Sale packets']) {
+    await expect(actions.getByRole('button', { name, exact: true })).toBeVisible();
+  }
 });
 
 test('global Create opens a real create drawer with fields', async ({ page }) => {
@@ -96,8 +99,14 @@ test('a seeded horse produces care tasks and a task drawer', async ({ page }) =>
 test('horses roster shows an empty state until a horse is added', async ({ page }) => {
   await bootstrapWorkspace(page);
   await page.getByRole('link', { name: 'Horses', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Build your first sale-ready horse record.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with a name or a document.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Horse', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Upload Documents', exact: true })).toHaveAttribute(
+    'href',
+    '/app/documents?upload=1',
+  );
+  await page.getByRole('button', { name: 'Add Horse', exact: true }).click();
+  await expect(page.getByLabel('Registered name', { exact: true })).toBeVisible();
 });
 
 test('sale packets opens the real packet generator once a horse exists', async ({ page }) => {
@@ -167,13 +176,30 @@ test('sales renders the buyer follow-up sales surface', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Buyer follow-up' })).toBeVisible();
 });
 
-test('billing page shows tier cards', async ({ page }) => {
+test('the account menu opens the two monthly billing options without changing local setup', async ({ page }) => {
   await bootstrapWorkspace(page);
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Billing', exact: true }).click();
   await expect(page.getByRole('menu')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Review Billing' })).toBeVisible();
-  await expect(page.locator('.checkout-plan')).toHaveCount(4);
+  await expect(page).toHaveURL(/\/app\/billing$/);
+
+  const cards = page.locator('.checkout-plan-list .checkout-plan');
+  await expect(cards).toHaveCount(2);
+  for (const [tier, price] of [
+    ['Professional', '$19.99'],
+    ['Ranch Ops', '$49.99'],
+  ]) {
+    const card = cards.filter({ has: page.getByRole('heading', { name: tier, exact: true }) });
+    await expect(card).toBeVisible();
+    await expect(card.locator('.checkout-plan__price strong')).toHaveText(price);
+    await expect(card.locator('.checkout-plan__price small')).toHaveText('/ month');
+  }
+  await expect(cards.getByRole('heading', { name: /^(Starter|Enterprise)$/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Billing period' })).toHaveCount(0);
+  await expect(page.locator('.checkout-trial').getByText('Setup active', { exact: true })).toBeVisible();
+  await expect(page.locator('.checkout-trial').getByText(/No card required/)).toBeVisible();
+  await expect(page.locator('.checkout-primary-action')).toBeDisabled();
 });
 
 test('OCR pipeline: an uploaded image is read on-device and matched to a horse by its pixels', async ({ page }) => {
@@ -218,7 +244,12 @@ test('OCR pipeline: an uploaded image is read on-device and matched to a horse b
   // (the filename carries no horse signal and no horse was selected).
   const row = page.locator('tr', { hasText: 'scan-001' }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText('Ocr Test Horse').first()).toBeVisible();
+  // The source excerpt repeats this name even if the assignment fails.
+  // Check the visible match and actual selected horse separately.
+  await expect(row.getByRole('cell', { name: /^OCR TEST HORSE Manual Upload$/i })).toBeVisible();
+  await expect(row.getByRole('cell', { name: /^Matched Check against original$/i })).toBeVisible();
+  const assignment = row.getByRole('combobox', { name: 'Assign horse for scan-001' });
+  await expect(assignment.locator('option:checked')).toHaveText(/^OCR TEST HORSE$/i);
 });
 
 test('registration intake extracts sex, color, sire and dam into a new horse profile', async ({ page }) => {
@@ -1256,8 +1287,10 @@ test('a second chip in a source list blocks facts and approval without altering 
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
     return useXbarStore.getState().documents[0].state;
   });
-  // Matched is a tentative horse assignment in the Review queue, not approval.
-  expect(initialState).toBe('Matched');
+  // No tentative attachment is safe when a source identifies two horses.
+  expect(initialState).toBe('Needs Review');
+  await expect(actions.locator('select')).toHaveValue('');
+  await actions.locator('select').selectOption(horseId);
   await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
   await expect(
     page.getByText('The source microchip conflicts with this horse. Review the original and correct the record.', {
@@ -1400,4 +1433,165 @@ test('a workspace round trip during raster validation cannot persist an old pack
   await expect(wizard.getByRole('alert')).toContainText('changed');
   await expect(wizard.getByRole('button', { name: 'Retry sale packet' })).toBeEnabled();
   expect(await packetPersistenceCounts(page)).toEqual(before);
+});
+
+test('mobile setup error stays recoverable through Back and first-horse reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.goto('/app/setup');
+  await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
+  const error = page.locator('.clean-form-error[role="alert"]');
+  await expect(error).toContainText('Business name and ranch name are required');
+  await expect(error).toBeFocused();
+  await expect(error).toBeInViewport();
+  await page.getByPlaceholder('XBAR LLC').fill('Patient Rider LLC');
+  await page.getByPlaceholder('Primary Ranch').fill('Patient Ranch');
+  await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await page.goto('/app/horses');
+  await expect(page).toHaveURL(/\/app\/horses$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app$/);
+  await page.getByRole('button', { name: 'Add your first horse', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Add a horse', exact: true })).toBeVisible();
+  await page.getByLabel('Registered name', { exact: true }).fill('Patient First Horse');
+  await page.getByLabel('Barn name', { exact: true }).fill('Patient');
+  await expect(page.getByLabel('Legal owner', { exact: true })).toHaveValue('Patient Ranch');
+  await expect(page.getByLabel('Owner entity', { exact: true })).toHaveValue('Patient Rider LLC');
+  await page.getByRole('button', { name: 'Create horse record', exact: true }).click();
+  await expect(page).toHaveURL(/\/horses\/[^/]+$/);
+  const saved = await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ path);
+    const horses = useXbarStore.getState().horses;
+    return { id: horses[0]?.id, name: horses[0]?.name, count: horses.length };
+  });
+  expect(saved).toMatchObject({ name: 'PATIENT FIRST HORSE', count: 1 });
+  expect(saved.id).toBeTruthy();
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const path = '/src/store/useXbarStore.ts';
+        const { useXbarStore } = await import(/* @vite-ignore */ path);
+        const horses = useXbarStore.getState().horses;
+        return { id: horses[0]?.id, name: horses[0]?.name, count: horses.length };
+      }),
+    )
+    .toEqual(saved);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('paperwork review holds mixed PDFs and wrong chips, flags duplicates and saves a checked date', async ({
+  page,
+  context,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bootstrapWorkspace(page);
+  await seedHorse(page, 'DESERT DAISY');
+  await seedHorse(page, 'DESERT DAISY II');
+  await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
+    const state = useXbarStore.getState();
+    for (const horse of state.horses) {
+      const first = horse.name === 'DESERT DAISY';
+      const update = state.updateHorse(horse.id, {
+        registrationNumber: first ? '7001111' : '7002222',
+        microchipId: first ? '985000000000001' : '985000000000002',
+      });
+      if (!update.ok) throw new Error(update.message);
+    }
+  });
+  const pdf = async (name: string, sources: string[]) => {
+    const file = await PDFDocument.create();
+    for (const source of sources) file.addPage().drawText(source, { x: 40, y: 760, size: 15, lineHeight: 22 });
+    return { name: name + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await file.save()) };
+  };
+  const regA =
+    'CERTIFICATE OF REGISTRATION\nRegistered Name: DESERT DAISY\nRegistration Number: 7001111\nMicrochip: 985000000000001\nDam: MERCY';
+  const regB =
+    'CERTIFICATE OF REGISTRATION\nRegistered Name: DESERT DAISY II\nRegistration Number: 7002222\nMicrochip: 985000000000002';
+  const registration = await pdf('registration', [regA]);
+  const batch = [
+    registration,
+    { ...registration, name: 'renamed-copy.pdf' },
+    await pdf('mixed', [regA, regB]),
+    await pdf('wrong-chip', [regA.replace('985000000000001', '985000000000002')]),
+    await pdf('coggins', [
+      'Equine Infectious Anemia Test Chart\nHorse Name: DESERT DAISY\nRegistration Number: 7001111\nDate blood drawn: unclear\nTest Date: 12/17/2026\nIssued: 12/18/2026',
+    ]),
+    await pdf('health', [
+      'Certificate of Veterinary Inspection\nHorse Name: DESERT DAISY II\nRegistration Number: 7002222\nExam Date: 12/12/2026',
+    ]),
+  ];
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Upload Document' }).click();
+  const upload = page.getByRole('dialog', { name: 'Upload Document' });
+  await upload.locator('input[type="file"]').setInputFiles(batch);
+  await upload.getByRole('checkbox').uncheck();
+  await upload.getByRole('button', { name: 'Upload for review' }).click();
+  const row = (name: string) => page.getByRole('group', { name: name + ' review actions', exact: true });
+  await expect(row('registration')).toBeVisible({ timeout: 30000 });
+  await expect(row('mixed').locator('select')).toHaveValue('');
+  await expect(row('wrong-chip').locator('select')).toHaveValue('');
+  await expect(row('renamed-copy')).toContainText('Identical file bytes');
+  await row('mixed').locator('summary').click();
+  await expect(row('mixed')).toContainText('Page 2');
+  await expect(row('mixed')).toContainText('7002222');
+  await expect(row('mixed')).toContainText('Conflicting horse identities');
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 });
+  await row('mixed').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('mixed-horse-review.png') });
+  await row('mixed').locator('summary').click();
+  await row('coggins').locator('summary').click();
+  const date = row('coggins').getByLabel('Collection date');
+  await expect(date).toHaveValue('');
+  await expect(row('coggins').getByLabel('Issue date')).toHaveValue('2026-12-18');
+  await date.fill('2026-12-15');
+  await expect(row('coggins')).toContainText('Seller correction');
+  await date.evaluate((field) => field.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await page.screenshot({ path: testInfo.outputPath('coggins-correction.png') });
+  await row('coggins').getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(row('coggins')).toHaveCount(0);
+  await row('health').getByRole('button', { name: 'Approve', exact: true }).click();
+  await row('registration').getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(row('registration')).toHaveCount(0);
+  const restored = await context.newPage();
+  await restored.goto('/app/documents?stage=Review');
+  await expect(restored.getByRole('group', { name: 'mixed review actions' })).toBeVisible();
+  const saved = await restored.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
+    const state = useXbarStore.getState();
+    return Object.fromEntries(
+      state.documents.map(
+        (document: {
+          title: string;
+          horseId?: string;
+          state: string;
+          localFileKey?: string;
+          entities: { collectionDate?: string };
+          type: string;
+        }) => [
+          document.title,
+          [
+            state.horses.find((horse: { id: string }) => horse.id === document.horseId)?.name ?? '',
+            document.state,
+            document.entities.collectionDate ?? '',
+            Boolean(document.localFileKey),
+            document.type,
+          ],
+        ],
+      ),
+    );
+  });
+  expect(saved).toMatchObject({
+    registration: ['DESERT DAISY', 'Ready', '', true, 'Registration'],
+    mixed: ['', 'Needs Review', '', true, 'Registration'],
+    'wrong-chip': ['', 'Needs Review', '', true, 'Registration'],
+    coggins: ['DESERT DAISY', 'Ready', '2026-12-15', true, 'Coggins'],
+    health: ['DESERT DAISY II', 'Ready', '', true, 'Vet Record'],
+  });
+  await restored.close();
 });

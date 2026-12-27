@@ -181,13 +181,17 @@ export default function Costs() {
         </div>
 
         <div className="fin-stat" style={motionIndex(2)}>
-          <span className="fin-stat__label">Is XBAR paying for itself?</span>
+          <span className="fin-stat__label">
+            {plan.monthlyRate > 0 ? 'Is XBAR paying for itself?' : 'Supplier price rises'}
+          </span>
           <span className="fin-stat__value">
             {payback.priceRiseOverpay > 0
               ? formatCurrencyCents(payback.priceRiseOverpay)
               : payback.planPerHorsePerDay !== null
                 ? formatCurrencyCents(payback.planPerHorsePerDay)
-                : '—'}
+                : plan.monthlyRate > 0
+                  ? '—'
+                  : 'None flagged'}
           </span>
           <span className="fin-stat__sub">
             {payback.priceRiseOverpay > 0
@@ -198,7 +202,9 @@ export default function Costs() {
                 }.`
               : payback.planPerHorsePerDay !== null && payback.shareOfDailyCost !== null
                 ? `XBAR ${plan.tier}${plan.paying ? '' : ' at list price'} per horse per day — ${shareLabel(payback.shareOfDailyCost)} of what each horse already costs you.`
-                : 'Add your horses and log receipts to measure the plan against what each horse costs.'}
+                : plan.monthlyRate > 0
+                  ? 'Add your horses and log receipts to measure the plan against what each horse costs.'
+                  : 'Log repeat purchases to compare supplier prices over 90 days.'}
           </span>
         </div>
       </div>

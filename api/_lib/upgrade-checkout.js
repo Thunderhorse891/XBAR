@@ -7,10 +7,10 @@ import {
   resolveExpiryFailure,
   splitExpiryBatch,
 } from './checkout-session.js';
-import { findTierByPriceId, getStripePriceIdByTier } from './subscription-plans.js';
+import { findTierByPriceId, getCheckoutPriceIdByTier } from './subscription-plans.js';
 import { checkoutBlockReason, stripeSubscriptionBlocksCheckout } from './subscription-status.js';
 import { tierIncludesPlan } from './entitlements.js';
-import { serverManagedBillingEnabled } from './managed-billing.js';
+import { serverCheckoutWebhookReady, serverManagedBillingEnabled } from './managed-billing.js';
 
 export class UpgradeOfferError extends Error {
   constructor(code, message, status = 409) {
@@ -22,6 +22,11 @@ export class UpgradeOfferError extends Error {
 const refuse = (code, message, status) => {
   throw new UpgradeOfferError(code, message, status);
 };
+function requireUpgradeWebhook(env) {
+  if (!serverCheckoutWebhookReady(env)) {
+    refuse('billing_unavailable', 'Secure upgrades are temporarily unavailable. You can still compare plans.', 503);
+  }
+}
 const objectId = (value) => (typeof value === 'string' ? value : value?.id || '');
 const hasDiscount = (value) => Boolean(value?.discount || (Array.isArray(value?.discounts) && value.discounts.length));
 
@@ -193,6 +198,7 @@ export async function prepareUpgradeQuote({
   if (!stripe || !serverManagedBillingEnabled(env) || env.UPGRADE_OFFERS_ENABLED !== 'true') {
     refuse('billing_unavailable', 'Secure upgrade checkout is not available yet. You can still compare plans.', 503);
   }
+  requireUpgradeWebhook(env);
   const expectedAccount = env.STRIPE_UPGRADE_ACCOUNT_ID?.trim();
   const expectedLive = env.STRIPE_UPGRADE_LIVEMODE;
   if (
@@ -205,7 +211,7 @@ export async function prepareUpgradeQuote({
   const account = await stripe.accounts.retrieve();
   if (account.id !== expectedAccount)
     refuse('billing_unavailable', 'Upgrade billing is unavailable while its account is verified.', 503);
-  const priceId = getStripePriceIdByTier(targetTier, input.billingPeriod);
+  const priceId = getCheckoutPriceIdByTier(targetTier, input.billingPeriod);
   if (!priceId) refuse('price_unavailable', 'This plan’s selected billing period is not available yet.', 503);
   const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
   if (
@@ -376,6 +382,7 @@ export async function createUpgradeCheckout({
   env = process.env,
   now = new Date(),
 }) {
+  requireUpgradeWebhook(env);
   const kind = quote.subscription ? 'subscription_update' : 'checkout';
   if (kind === 'subscription_update' && env.STRIPE_UPGRADE_PAID_CONFIRMATIONS_VERIFIED !== 'true') {
     refuse('paid_confirmation_unverified', 'Use billing management to review this subscription change.', 503);

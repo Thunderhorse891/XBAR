@@ -375,6 +375,7 @@ test('Apply facts executes its source identity gate and applies only source-read
   const { inspectDocumentHorseIdentity } = await import('../../src/lib/ownershipDocumentReview.ts');
   const { buildHorseEnrichmentFromEntities } = await import('../../src/store/xbarStoreLogic.ts');
   const route = await readFile('src/routes/Documents.tsx', 'utf8');
+  const { identifierOnAnotherHorse } = await import('../../src/lib/xbarRuntime.ts');
   const handler = route.slice(
     route.indexOf('  const applyExtractedFacts ='),
     route.indexOf('  const createHorseFromReview ='),
@@ -396,6 +397,7 @@ test('Apply facts executes its source identity gate and applies only source-read
     const apply = runInNewContext(executable, {
       horses: [target],
       reviewAssignments: {},
+      identifierOnAnotherHorse,
       inspectDocumentHorseIdentity,
       buildHorseEnrichmentFromEntities,
       updateHorse: (id, patch) => {
@@ -788,7 +790,7 @@ for (const priorStatus of ['verified', 'linked']) {
 }
 
 test('source-clear approval removes unsupported matching-identity cache from buyer view and trust scoring', async () => {
-  const { sanitizeDocumentForBuyerView } = await import('../../src/lib/publicShare.ts');
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
   const { buildDocumentTrustProfile } = await import('../../src/lib/xbarPhaseTwo.ts');
   const pending = {
     ...source,
@@ -829,13 +831,19 @@ test('source-clear approval removes unsupported matching-identity cache from buy
   const inflatedTrust = buildDocumentTrustProfile({ ...pending, state: 'Ready' }, [horse]);
   assert.equal(useXbarStore.getState().reviewDocument(source.id, horse.id).ok, true);
   const approved = useXbarStore.getState().documents[0];
-  const buyerDocument = sanitizeDocumentForBuyerView(approved);
+  const buyerProfile = parsePublicBuyerProfilePayload({
+    horse,
+    documents: [
+      { ...approved, title: 'PRIVATE_TITLE', entities: { ...approved.entities, microchipId: 'PRIVATE_CHIP' } },
+    ],
+  });
+  assert.deepEqual(buyerProfile.documents, [], 'Profile release does not authorize sharing any Ready document');
+  assert.doesNotMatch(JSON.stringify(buyerProfile), /PRIVATE_TITLE|PRIVATE_CHIP/);
   for (const key of ['ownerName', 'color', 'sire', 'dam']) {
-    assert.equal(buyerDocument.entities[key], undefined, `${key} must not reach buyers`);
     assert.equal(approved.entities[key], undefined, `${key} must not remain in approved operational cache`);
   }
-  assert.equal(buyerDocument.entities.horseName, horse.name);
-  assert.equal(buyerDocument.entities.registrationNumber, horse.registrationNumber);
+  assert.equal(approved.entities.horseName, horse.name);
+  assert.equal(approved.entities.registrationNumber, horse.registrationNumber);
   const trust = buildDocumentTrustProfile(approved, [horse]);
   const sourceOnlyTrust = buildDocumentTrustProfile({ ...approved, entities: source.entities }, [horse]);
   assert.equal(trust.entityCount, 2);

@@ -1,7 +1,7 @@
 import { isHorsePhotoAsset } from './animalPassport.js';
 import { getSupabaseClient } from '@/lib/supabaseClient';
 import { isSupabaseConfigured } from '@/lib/platformConfig';
-import type { DocumentRecord, HorseRecord, OwnershipRecord, SharedListingRecord } from '@/types/xbar';
+import type { HorseRecord, OwnershipRecord, SharedListingRecord } from '@/types/xbar';
 
 // insuredValue, summary, segment, status, ownership, medicalNotes, and full alerts are
 // intentionally omitted — they are internal fields that must not reach the public buyer view.
@@ -27,25 +27,6 @@ export type PublicHorseDTO = Pick<
   | 'readiness'
 >;
 
-export type PublicDocumentDTO = Pick<
-  DocumentRecord,
-  | 'id'
-  | 'title'
-  | 'type'
-  | 'horseId'
-  | 'uploadedAt'
-  | 'source'
-  | 'state'
-  | 'confidence'
-  | 'duplicateRisk'
-  | 'extractedTextPreview'
-  | 'summary'
-  | 'entities'
-  | 'fileName'
-  | 'mimeType'
-  | 'fileSizeBytes'
->;
-
 export type PublicOwnershipDTO = Pick<OwnershipRecord, 'id' | 'horseId' | 'transferStatus' | 'confidence'>;
 
 export type PublicSharedListingDTO = Pick<
@@ -57,7 +38,7 @@ export type PublicSharedListingDTO = Pick<
 
 export type PublicBuyerProfilePayload = {
   horse: PublicHorseDTO;
-  documents: PublicDocumentDTO[];
+  documents: never[];
   ownershipRecord?: PublicOwnershipDTO;
   sharedListing?: PublicSharedListingDTO;
 };
@@ -66,7 +47,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePayload | null {
+export function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePayload | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -80,11 +61,9 @@ function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePaylo
   // and strip any sensitive fields before use.
   return {
     horse: sanitizePublicHorse(horse as unknown as HorseRecord),
-    documents: Array.isArray(value.documents)
-      ? value.documents
-          .map(sanitizePublicDocument)
-          .filter((document): document is PublicDocumentDTO => Boolean(document))
-      : [],
+    // Older servers may still return every Ready document. Profile release
+    // is not explicit approval to share any of those records.
+    documents: [],
     ownershipRecord: sanitizePublicOwnership(value.ownershipRecord),
     sharedListing: sanitizePublicSharedListing(value.sharedListing),
   };
@@ -129,31 +108,6 @@ function sanitizePublicHorse(horse: HorseRecord): PublicHorseDTO {
   };
 }
 
-function sanitizePublicDocument(value: unknown): PublicDocumentDTO | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const document = value as unknown as DocumentRecord;
-  return {
-    id: document.id,
-    title: document.title,
-    type: document.type,
-    horseId: document.horseId,
-    uploadedAt: document.uploadedAt,
-    source: document.source,
-    state: document.state,
-    confidence: document.confidence,
-    duplicateRisk: document.duplicateRisk,
-    extractedTextPreview: '',
-    summary: document.summary,
-    entities: document.entities ?? {},
-    fileName: document.fileName,
-    mimeType: document.mimeType,
-    fileSizeBytes: document.fileSizeBytes,
-  };
-}
-
 function sanitizePublicOwnership(value: unknown): PublicOwnershipDTO | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -188,28 +142,6 @@ function sanitizePublicSharedListing(value: unknown): PublicSharedListingDTO | u
 
 export function sanitizeHorseForBuyerView(horse: HorseRecord): PublicHorseDTO {
   return sanitizePublicHorse(horse);
-}
-
-export function sanitizeDocumentForBuyerView(doc: DocumentRecord): PublicDocumentDTO {
-  return (
-    sanitizePublicDocument(doc) ?? {
-      id: doc.id,
-      title: doc.title,
-      type: doc.type,
-      horseId: doc.horseId,
-      uploadedAt: doc.uploadedAt,
-      source: doc.source,
-      state: doc.state,
-      confidence: doc.confidence,
-      duplicateRisk: doc.duplicateRisk,
-      extractedTextPreview: '',
-      summary: doc.summary,
-      entities: doc.entities ?? {},
-      fileName: doc.fileName,
-      mimeType: doc.mimeType,
-      fileSizeBytes: doc.fileSizeBytes,
-    }
-  );
 }
 
 export function sanitizeSharedListingForBuyerView(listing: SharedListingRecord): PublicSharedListingDTO {

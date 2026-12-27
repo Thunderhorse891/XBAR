@@ -785,10 +785,8 @@ test('a CVI is dated by its formal name too: "Certificate of Veterinary Inspecti
 });
 
 test('a CVI recovered from a Registration upload is dated by the inspection date printed on it', async () => {
-  // The real local intake: "CVI" is not a name guessDocumentType knows, so the
-  // paper is filed as Registration, and entity extraction reads an exam date
-  // only for Vet Record and Coggins. The radar must read the labelled
-  // inspection date itself, or the certificate sits undated.
+  // Current intake recognizes the printed certificate heading. Retain the
+  // old misclassified input explicitly to cover CVIs stored before this fix.
   const upload = await buildDocumentRecord({
     file: new File(
       ['Certificate of Veterinary Inspection\nOrigin: Texas\nInspection Date: 2026-05-01\nDr. Jane Smith'],
@@ -800,9 +798,10 @@ test('a CVI recovered from a Registration upload is dated by the inspection date
     horses: [],
     existingDocuments: [],
   });
-  assert.equal(upload.type, 'Registration', 'intake still files it as Registration');
-  assert.equal(upload.entities.examDate, undefined, 'and reads no exam date');
-  const recovered = { ...upload, state: 'Ready' as const, horseId: 'h1' };
+  assert.equal(upload.type, 'Vet Record');
+  assert.equal(upload.entities.examDate, '2026-05-01');
+  assert.equal(upload.entities.collectionDate, undefined);
+  const recovered = { ...upload, type: 'Registration' as const, entities: {}, state: 'Ready' as const, horseId: 'h1' };
   const item = buildExpiryRadar([recovered], horses, NOW).items[0];
   assert.equal(item?.kind, 'Health certificate');
   assert.equal(item?.expiresOn, '2026-05-31', '30 days from the printed inspection');

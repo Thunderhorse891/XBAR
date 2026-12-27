@@ -1,3 +1,4 @@
+import publicPlanCatalog from '../../api/_lib/public-plan-catalog.json' with { type: 'json' };
 import type {
   DocumentRecord,
   DocumentEntities,
@@ -14,6 +15,8 @@ import type {
   SubscriptionTier,
 } from '../types/xbar.js';
 import { describeDocumentCoverage, fullCoverage, readDocumentWithCoverage } from './documentIntelligence.js';
+import { findCertificateExpiryDate, findPrintedExpiryDate } from './documentExpiry.js';
+import { microchipKey, readDocumentMicrochips } from './documentMicrochips.js';
 import { fingerprintDocument, flagDocumentDuplicates } from './documentDuplicates.js';
 import { extractRegistrationFields, normalizeDocumentIdentityText } from './registrationExtraction.js';
 import { readLabeledDate } from '../../api/_lib/printed-date.js';
@@ -51,15 +54,15 @@ export const subscriptionTierConfig: Record<
     },
   },
   Professional: {
-    monthlyRate: 29,
+    monthlyRate: publicPlanCatalog.Professional.monthlyCents / 100,
     annualRate: 290,
     sharedAccessEnabled: true,
     featureFlags: [
-      'Everything in Starter',
+      'Horse records and document OCR',
       'Share approved sale packets and keep buyer follow-up in one place',
       'Sale listings for buyer-ready horse profiles',
       '5 team seats and 10 client seats',
-      '1,000 documents and 100 GB storage',
+      'Up to 1,000 active documents',
     ],
     limits: {
       horseLimit: 30,
@@ -71,14 +74,14 @@ export const subscriptionTierConfig: Record<
     },
   },
   'Ranch Ops': {
-    monthlyRate: 79,
+    monthlyRate: publicPlanCatalog['Ranch Ops'].monthlyCents / 100,
     annualRate: 790,
     sharedAccessEnabled: true,
     featureFlags: [
       'Everything in Professional',
       'Run the operation: team roles, breeding, equipment, and supplies',
       '20 team seats and 40 client seats',
-      '5,000 documents and 500 GB storage',
+      'Up to 5,000 active documents',
     ],
     limits: {
       horseLimit: 200,
@@ -248,7 +251,7 @@ export function inferDocumentType(fileName: string, text: string): { type: Docum
     ['Coggins', /\bcoggins\b|\bequine\s+infectious\s+anemia\b/i],
     [
       'Vet Record',
-      /\bvaccination\s+record\b|\bhealth\s+certificate\b|\bveterinary\s+(?:record|examination|certificate)\b/i,
+      /\bcertificate\s+of\s+veterinary\s+inspection\b|\bvaccination\s+record\b|\bhealth\s+certificate\b|\bveterinary\s+(?:record|examination|certificate)\b/i,
     ],
   ];
   const matches = cues.filter(([, cue]) => hasDocumentSourceHeading(text, cue));
@@ -345,11 +348,44 @@ function extractOwnerName(haystack: string) {
   return extractLabeledText(haystack, ['current\\s+owner', 'recorded\\s+owner', 'owner(?:\\s+name)?']);
 }
 
-function extractExamDate(haystack: string) {
-  return readLabeledDate(haystack, [
-    '(?:test|sample|collection|drawn?|exam(?:ination)?|inspection)\\s*date',
-    'date\\s+(?:of\\s+)?(?:test|sample|collection|drawn?|exam(?:ination)?|inspection)',
-  ])?.value;
+// Collection, lab test, examination and issuance can fall on different
+// days. Never use the combined legacy exam date to establish a sale cutoff.
+function extractPrintedDates(text: string, type: DocumentType) {
+  const healthRecord = type === 'Vet Record' || type === 'Coggins';
+  const collectionDate = healthRecord
+    ? readLabeledDate(text, [
+        '(?:sample|collection|drawn?|blood\\s+drawn?)\\s*date',
+        'date\\s+(?:of\\s+)?(?:sample|collection|collected|(?:blood\\s+)?drawn?)',
+        '(?:blood|sample)\\s+(?:collected|drawn)(?:\\s+on)?',
+      ])?.value
+    : undefined;
+  const testDate = healthRecord
+    ? readLabeledDate(text, ['test\\s*date', 'date\\s+(?:of\\s+)?test(?:ed)?'])?.value
+    : undefined;
+  const examination = healthRecord
+    ? readLabeledDate(text, [
+        '(?:exam(?:ination)?|inspection)\\s*date',
+        'date\\s+(?:of\\s+)?(?:exam(?:ination)?|inspection)',
+      ])?.value
+    : undefined;
+  return {
+    collectionDate,
+    testDate,
+    issueDate: readLabeledDate(text, ['issued?\\s*date', 'date\\s+(?:of\\s+)?issued?', 'issued'])?.value,
+    expirationDate:
+      (type === 'Vet Record' ? findCertificateExpiryDate(text) : findPrintedExpiryDate(text)) ?? undefined,
+    examDate:
+      type === 'Coggins' ? (collectionDate ?? testDate ?? examination) : (examination ?? testDate ?? collectionDate),
+  };
+}
+
+/** A pedigree section on one page must never hide a new subject on the next. */
+export function documentPagesDisagree(text: string): boolean {
+  if (!text.includes('\f')) return false;
+  const pages = text
+    .split('\f')
+    .map((page) => extractRegistrationFields(page.replace(/(^|\n)\s*horse\s*[:#]\s*/gi, '$1Horse Name: ')));
+  return pages.some((page) => page.identityReviewRequired) || conflictingDocumentIdentities(pages);
 }
 
 function extractVeterinarian(haystack: string) {
@@ -379,10 +415,18 @@ export function extractDocumentEntities(params: { fileName: string; previewText:
   // in an owner, parent, veterinarian or filename is not the paper's subject.
   // Coggins forms also use a plain "Horse:" label; route that explicit label
   // through the existing field-boundary parser rather than scanning for names.
-  const registration = extractRegistrationFields(previewText.replace(/(^|\n)\s*horse\s*[:#]\s*/gi, '$1Horse Name: '));
+  const chips = readDocumentMicrochips(previewText);
+  const registration = extractRegistrationFields(
+    chips.chipNormalized.replace(/(^|\n)\s*horse\s*[:#]\s*/gi, '$1Horse Name: '),
+  );
 
   return {
-    identityReviewRequired: registration.identityReviewRequired,
+    identityReviewRequired:
+      registration.identityReviewRequired ||
+      chips.ambiguous ||
+      documentPagesDisagree(chips.chipNormalized) ||
+      undefined,
+    microchipId: chips.microchipId,
     horseName: registration.horseName,
     registrationNumber: registration.registrationNumber,
     registry: registration.registry,
@@ -395,7 +439,7 @@ export function extractDocumentEntities(params: { fileName: string; previewText:
     dam: registration.dam,
     damRegistration: registration.damRegistration,
     ownerName: registration.ownerName ?? extractOwnerName(previewText),
-    examDate: inferredType === 'Vet Record' || inferredType === 'Coggins' ? extractExamDate(previewText) : undefined,
+    ...extractPrintedDates(previewText, inferredType),
     veterinarian:
       inferredType === 'Vet Record' || inferredType === 'Coggins' ? extractVeterinarian(haystack) : undefined,
     transferStatus: extractTransferStatus(haystack, inferredType),
@@ -432,7 +476,8 @@ export function conflictingDocumentIdentities(entities: DocumentEntities[]) {
       .map((entry) => normalizeToken(entry.registry || registrationIdentity(entry.registrationNumber).registry))
       .filter(Boolean),
   );
-  return names.size > 1 || registrations.size > 1 || registries.size > 1;
+  const chips = new Set(entities.map((entry) => entry.microchipId).filter(Boolean));
+  return names.size > 1 || registrations.size > 1 || registries.size > 1 || chips.size > 1;
 }
 
 export function horseIdentityConflicts(horse: HorseRecord, entities?: DocumentEntities) {
@@ -446,6 +491,7 @@ export function horseIdentityConflicts(horse: HorseRecord, entities?: DocumentEn
   return Boolean(
     (name && horse.name && name !== normalizeToken(horse.name) && name !== normalizeToken(horse.barnName || '')) ||
     (registration && storedRegistration && registration !== storedRegistration) ||
+    (entities?.microchipId && horse.microchipId?.trim() && microchipKey(horse.microchipId) !== entities.microchipId) ||
     (entities?.registry && storedRegistry && normalizeToken(entities.registry) !== normalizeToken(storedRegistry)),
   );
 }
@@ -515,6 +561,25 @@ export function rankHorseMatches(horses: HorseRecord[], haystack: string, entiti
     .slice(0, 3);
 }
 
+// A likely name match with a blank field must not claim an identifier that
+// already belongs to a different profile. Registries can reuse a number.
+export function identifierOnAnotherHorse(horses: HorseRecord[], entities: DocumentEntities, targetId?: string) {
+  const chip = entities.microchipId;
+  if (chip && horses.some((horse) => horse.id !== targetId && microchipKey(horse.microchipId ?? '') === chip)) {
+    return 'microchip';
+  }
+  const printed = registrationIdentity(entities.registrationNumber);
+  if (!printed.number) return undefined;
+  const registry = normalizeToken(entities.registry || printed.registry);
+  const elsewhere = horses.some((horse) => {
+    if (horse.id === targetId) return false;
+    const stored = registrationIdentity(horse.registrationNumber || horse.aqhaNumber);
+    const storedRegistry = normalizeToken(horse.registry || stored.registry);
+    return printed.number === stored.number && (!registry || !storedRegistry || registry === storedRegistry);
+  });
+  return elsewhere ? 'registration number' : undefined;
+}
+
 /** Use the same identity decision during intake and the review-stage retry. */
 export function resolveDocumentHorseMatch(horses: HorseRecord[], haystack: string, entities: DocumentEntities) {
   const candidates = rankHorseMatches(horses, haystack, entities);
@@ -523,6 +588,7 @@ export function resolveDocumentHorseMatch(horses: HorseRecord[], haystack: strin
   // must not decide which of two viable horses the paper belongs to.
   const match =
     registrationMatches.length === 1 ? registrationMatches[0] : candidates.length === 1 ? candidates[0] : undefined;
+  if (identifierOnAnotherHorse(horses, entities, match?.horse.id)) return { match: undefined, needsReview: true };
   const conflictingIdentity = horses.some((horse) => {
     const sameName =
       entities.horseName &&
@@ -552,13 +618,18 @@ export async function buildDocumentRecord(params: {
     previewText,
     inferredType,
   });
-  const bestMatch = selectedHorse
-    ? { horse: selectedHorse, confidence: 0.99, reason: 'Document was manually attached during upload' }
-    : identityReviewRequired
+  const resolution = resolveDocumentHorseMatch(horses, previewText, extractedEntities);
+  const identityConflict = selectedHorse
+    ? horseIdentityConflicts(selectedHorse, extractedEntities) ||
+      identifierOnAnotherHorse(horses, extractedEntities, selectedHorse.id)
+    : resolution.needsReview;
+  const bestMatch =
+    identityReviewRequired || identityConflict
       ? undefined
-      : resolveDocumentHorseMatch(horses, `${file.name} ${previewText}`, extractedEntities).match;
+      : selectedHorse
+        ? { horse: selectedHorse, confidence: 0.99, reason: 'Document was manually attached during upload' }
+        : resolution.match;
   const matchedHorse = bestMatch?.horse;
-  const identityConflict = matchedHorse && horseIdentityConflicts(matchedHorse, extractedEntities);
   const duplicateRisk = 'Low' as DocumentRecord['duplicateRisk'];
   const contentSha256 = await fingerprintDocument(file);
 
@@ -609,8 +680,11 @@ export async function buildDocumentRecord(params: {
     ]
       .filter(Boolean)
       .join(' '),
+    batchReviewNote: identityConflict
+      ? 'The horse identifiers do not resolve to one matching profile. Check the name, registration and microchip before assigning.'
+      : undefined,
     summary: identityConflict
-      ? `${inferredType} was manually attached to ${matchedHorse?.name}, but the extracted identity conflicts. Compare the source before approving.`
+      ? `${inferredType} was left unassigned. Compare the source identifiers with the horse before approving.`
       : matchedHorse
         ? `${inferredType} matched to ${matchedHorse.name} with ${trustLabel} based on ${matchReason}.`
         : `${inferredType} added to the queue and needs manual assignment before it can be attached to a horse profile.`,

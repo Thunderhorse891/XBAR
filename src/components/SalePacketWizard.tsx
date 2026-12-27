@@ -28,9 +28,8 @@ import {
 } from '@/lib/salePacketGuidance';
 import { clearPacketDraft, readPacketDraft, savePacketDraft } from '@/lib/salePacketDraft';
 import { buildSaleHold } from '@/lib/saleTrustEngine';
-import { openFacebookShareDialog } from '@/lib/facebookSharing';
-import { buildBadgeSnippet, buildShareText } from '@/lib/verificationBadge';
-import { realWorkspaceName } from '@/lib/workspaceIdentity';
+import { PacketRelease } from './ReviewedPacket';
+import { assessSaleRequirements, checkStatuses, deadlineLabels, meetsRule } from '@/lib/saleRequirements';
 import { computeHorseEconomics } from '@/lib/businessIntelligence';
 import { CURRENT_COGGINS_DAYS, hasCurrentReadyDocument } from '@/lib/documentCurrency';
 import { formatCompactCurrency } from '@/lib/format';
@@ -62,7 +61,7 @@ function packetIdentityKey() {
   ]);
 }
 
-const STEPS = ['Horse', 'Release gate', 'Documents', 'Buyer', 'Generate'] as const;
+const STEPS = ['Horse', 'Checks', 'Files', 'Buyer', 'Review'] as const;
 
 type BuyerPacketForm = {
   buyerName: string;
@@ -158,7 +157,7 @@ export function SalePacketWizard({
     sealCode?: string;
     sealedAt?: string;
     sealAnchor?: 'local' | 'server';
-    verifyUrl?: string;
+    issuedPacketId?: string;
   } | null>(null);
   const buyerForm = useForm<BuyerPacketForm>({
     defaultValues: { buyerName: '', buyerEmail: '', watermark: '' },
@@ -191,7 +190,7 @@ export function SalePacketWizard({
   }, [open, initialHorseId, draftScope, buyerForm]);
 
   const effectiveHorseId = horseId || initialHorseId || '';
-  const horse = horses.find((item) => item.id === effectiveHorseId);
+  const horse = horses.find((item) => item.id === effectiveHorseId && !item.archive);
 
   const economics = useMemo(
     () => (horse ? computeHorseEconomics(horse, expenseReceipts) : null),
@@ -210,10 +209,17 @@ export function SalePacketWizard({
   const ownershipBlockers = (saleHold?.reasons ?? []).filter((reason) =>
     /ownership|transfer|registry|legal.owner/i.test(reason),
   );
-  const cogginsBlocked = !hasCurrentReadyDocument(
-    documents.filter((document) => document.horseId === effectiveHorseId && document.type === 'Coggins'),
-    CURRENT_COGGINS_DAYS,
-  );
+  const rules = horse ? assessSaleRequirements(horse, documents) : null;
+  const saleCoggins = rules?.sale.find((check) => check.type === 'Coggins');
+  // A pickup-only requirement (or an explicitly omitted one) cannot
+  // silently become a 365-day sale blocker. The legacy prompt applies only
+  // when no sale terms have been entered, and never establishes eligibility.
+  const cogginsBlocked = horse?.sale?.requirements
+    ? Boolean(saleCoggins && !meetsRule(saleCoggins))
+    : !hasCurrentReadyDocument(
+        documents.filter((document) => document.horseId === effectiveHorseId && document.type === 'Coggins'),
+        CURRENT_COGGINS_DAYS,
+      );
   const careHold = horse?.status === 'Medical Review';
   /*
    * Buyer-safe types only, which is both what gets offered and what gets
@@ -269,45 +275,6 @@ export function SalePacketWizard({
     navigate(`${to}${to.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(returnTo)}`);
   };
 
-  const copyToClipboard = async (text: string, successMessage: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      pushToast({ message: successMessage, tone: 'success' });
-    } catch {
-      pushToast({ title: 'Copy failed', message: 'Select and copy it manually.', tone: 'warning' });
-    }
-  };
-
-  // Native share sheet when the browser offers one (phones), else Facebook if
-  // configured, else copy the link. The share text is honest — verified/unaltered,
-  // never an appraisal. The ranch prefix is omitted when the workspace never
-  // set a real name: buildShareText already supports the unprefixed form, and
-  // a quick-start placeholder (My Ranch LLC, Main Ranch) is not the seller.
-  const shareVerification = async (verifyUrl: string, sealCode?: string) => {
-    if (!verifyUrl) return;
-    const text = buildShareText(
-      horse?.name ?? '',
-      sealCode,
-      realWorkspaceName(workspaceProfile.businessName) || realWorkspaceName(workspaceProfile.ranchName),
-    );
-    const nav =
-      typeof navigator !== 'undefined'
-        ? (navigator as Navigator & { share?: (data: ShareData) => Promise<void> })
-        : undefined;
-    if (nav?.share) {
-      try {
-        await nav.share({ title: 'Verified by XBAR', text, url: verifyUrl });
-        return;
-      } catch {
-        // User dismissed the share sheet, or it failed — fall through to alternatives.
-      }
-    }
-    const fb = openFacebookShareDialog(`/verify/${generated?.packetId ?? ''}`);
-    if (fb.ok) return;
-    await copyToClipboard(verifyUrl, 'Verification link copied — share it with your buyer');
-  };
-
   const stepBlockReason =
     step === 0 && !horse
       ? 'Select a horse to continue.'
@@ -361,7 +328,7 @@ export function SalePacketWizard({
       const auth = { workspaceId, accessToken: session?.access_token ?? '' };
       let downloadUrl: string | undefined;
       let serverSeal: RemoteSalePacketSeal | undefined;
-      let verifyUrl: string | undefined;
+      let issuedPacketId: string | undefined;
       let localPacket: LocalSalePacket | undefined;
       let localSeal: SaleCredentialSeal | undefined;
       let localFileKey: string | undefined;
@@ -382,7 +349,6 @@ export function SalePacketWizard({
         const remote = await createSalePacketRemote(auth, {
           horseId: horse.id,
           buyerName: buyerName.trim() || undefined,
-          buyerEmail: buyerEmail.trim() || undefined,
           watermarkText: effectiveWatermark,
           documentIds: docSelection,
         });
@@ -393,7 +359,7 @@ export function SalePacketWizard({
         }
         downloadUrl = remote.downloadUrl;
         serverSeal = remote.seal;
-        verifyUrl = remote.verifyUrl;
+        issuedPacketId = remote.packetId;
         remoteUnavailable = remote.unavailableDocuments ?? [];
       } else {
         /*
@@ -534,7 +500,7 @@ export function SalePacketWizard({
         sealCode: build.packet.credential?.sealCode,
         sealedAt: build.packet.credential?.sealedAt,
         sealAnchor: build.packet.credential?.anchor,
-        verifyUrl,
+        issuedPacketId,
       });
 
       // Three genuinely different outcomes, said plainly. The old copy had two,
@@ -611,35 +577,22 @@ export function SalePacketWizard({
         if (!nextOpen && !isGenerating) close();
       }}
     >
-      <DialogContent className="confirm-dialog" style={{ width: 'min(640px, 100%)' }}>
+      <DialogContent className="confirm-dialog packet-builder">
         <DialogHeader>
           <DialogTitle className="confirm-dialog__title">Sale packet generator</DialogTitle>
-          <DialogDescription>
-            Build a buyer packet, open Buyer follow-up, and keep the sale organized.
-          </DialogDescription>
+          <DialogDescription>Build privately. Preview before sharing.</DialogDescription>
         </DialogHeader>
-        <div style={{ display: 'flex', gap: 6, marginTop: 12 }} aria-label={`Step ${step + 1} of ${STEPS.length}`}>
-          {STEPS.map((label, index) => (
-            <div key={label} style={{ flex: 1 }}>
-              <div
-                style={{ height: 4, borderRadius: 2, background: index <= step ? '#18a8ff' : 'rgba(96,124,154,0.3)' }}
-              />
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: '0.1em',
-                  textTransform: 'uppercase',
-                  color: index === step ? '#1466d8' : '#8aa0b8',
-                }}
-              >
+        {!generated && (
+          <ol className="packet-builder__steps" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+            {STEPS.map((label, index) => (
+              <li key={label} aria-current={index === step ? 'step' : undefined} data-reached={index <= step}>
                 {label}
-              </span>
-            </div>
-          ))}
-        </div>
+              </li>
+            ))}
+          </ol>
+        )}
 
-        <div style={{ marginTop: 16, minHeight: 220 }}>
+        <div className="packet-builder__body">
           {step === 0 && (
             <div className="confirm-dialog__acks">
               <Select
@@ -649,6 +602,9 @@ export function SalePacketWizard({
                   generation.current.busy = false;
                   setIsGenerating(false);
                   setHorseId(value);
+                  buyerForm.reset({ buyerName: '', buyerEmail: '', watermark: '' });
+                  setGenerated(null);
+                  setGenerationFailure(null);
                   setSelectedDocIds(null);
                   setCogginsDisclosed(false);
                 }}
@@ -658,10 +614,7 @@ export function SalePacketWizard({
                 </SelectTrigger>
                 <SelectContent>
                   {horses
-                    .filter(
-                      (item) =>
-                        (item.sale?.askPrice ?? 0) > 0 || item.status === 'Sale Prep' || item.id === effectiveHorseId,
-                    )
+                    .filter((item) => !item.archive)
                     .map((item) => (
                       <SelectItem key={item.id} value={item.id}>
                         {item.name} ·{' '}
@@ -682,6 +635,34 @@ export function SalePacketWizard({
 
           {step === 1 && horse && (
             <div>
+              {rules?.error ? (
+                <div className="packet-builder__notice">
+                  <span>Sale and pickup dates unchecked</span>
+                  <button
+                    type="button"
+                    className="xs-btn"
+                    onClick={() => goToRepair('/horses/' + encodeURIComponent(horse.id))}
+                  >
+                    Check sale rules
+                  </button>
+                </div>
+              ) : (
+                (['sale', 'pickup'] as const).map((stage) =>
+                  rules?.[stage].length ? (
+                    <div key={stage}>
+                      <strong>
+                        {deadlineLabels[stage]} · {rules[stage][0]?.deadline}
+                      </strong>
+                      {rules[stage].map((check) => (
+                        <p key={check.type}>
+                          {check.type} · {checkStatuses[check.status]} · {check.detail}{' '}
+                          {check.cutoff && 'Collection on or after ' + check.cutoff + '.'}
+                        </p>
+                      ))}
+                    </div>
+                  ) : null,
+                )
+              )}
               {ownershipBlockers.length > 0 ? (
                 <>
                   <p className="confirm-dialog__hint" style={{ color: 'var(--xbar-danger)', marginTop: 0 }}>
@@ -715,14 +696,9 @@ export function SalePacketWizard({
                       ))}
                     </ul>
                   </details>
-                  <p className="confirm-dialog__hint">
-                    Your packet details stay saved while you fix these. Return here when ready.
-                  </p>
                 </>
               ) : (
-                <p style={{ fontSize: 14, color: '#303842', marginTop: 0 }}>
-                  Ownership source review is complete. Review any buyer disclosures before continuing.
-                </p>
+                <p>Ownership checks complete. Review buyer disclosures below.</p>
               )}
               {(cogginsBlocked || careHold) && ownershipBlockers.length === 0 && (
                 <div className="confirm-dialog__acks" style={{ marginTop: 8 }}>
@@ -733,11 +709,12 @@ export function SalePacketWizard({
                       onCheckedChange={(value) => setCogginsDisclosed(Boolean(value))}
                     />
                     <span>
-                      {cogginsBlocked && careHold
-                        ? 'No current Coggins is on file and this horse is under active medical review. I will disclose both to the buyer.'
-                        : careHold
-                          ? `${horse.name} is under active medical review. I will disclose the care hold to the buyer.`
-                          : 'No current Coggins is on file. I will disclose this to the buyer in the packet.'}
+                      {cogginsBlocked &&
+                        (saleCoggins
+                          ? `Coggins for the sale on ${saleCoggins.deadline} still needs attention. `
+                          : 'No current Coggins is confirmed under the existing 365-day check. Confirm the sale terms. ')}
+                      {careHold && `${horse.name} is under active medical review. `}I will disclose this to the buyer
+                      separately before sharing.
                       {cogginsBlocked && (
                         <>
                           {' '}
@@ -775,9 +752,9 @@ export function SalePacketWizard({
                 </div>
               )}
               {economics && (
-                <div className="confirm-dialog__proof" style={{ marginTop: 14 }}>
-                  <strong>Pricing:</strong> cost to date {formatCompactCurrency(economics.costToDate)} · recorded
-                  monthly avg{' '}
+                <details className="confirm-dialog__proof">
+                  <summary>Pricing and costs</summary>Cost to date {formatCompactCurrency(economics.costToDate)} ·
+                  recorded monthly avg{' '}
                   {economics.monthlyBurn === null ? 'Unknown' : formatCompactCurrency(economics.monthlyBurn)}/mo ·
                   break-even{' '}
                   {economics.breakEvenPrice === null ? 'Unknown' : formatCompactCurrency(economics.breakEvenPrice)} ·{' '}
@@ -799,7 +776,7 @@ export function SalePacketWizard({
                   ) : (
                     ' · set an asking price on the horse record'
                   )}
-                </div>
+                </details>
               )}
             </div>
           )}
@@ -829,7 +806,7 @@ export function SalePacketWizard({
                 </div>
               )}
               {readyDocs.length === 0 && (
-                <p style={{ fontSize: 14, color: '#303842' }}>
+                <p style={{ fontSize: 14, color: 'var(--xbar-gunmetal)' }}>
                   No approved documents for this horse yet.{' '}
                   <button
                     type="button"
@@ -910,7 +887,7 @@ export function SalePacketWizard({
                       <FormControl>
                         <Input {...field} type="email" placeholder="buyer@example.com" />
                       </FormControl>
-                      <FormDescription>Optional. Used for packet attribution and follow-up.</FormDescription>
+                      <FormDescription>Optional. No email until you approve delivery.</FormDescription>
                     </FormItem>
                   )}
                 />
@@ -923,7 +900,7 @@ export function SalePacketWizard({
                       <FormControl>
                         <Input {...field} placeholder={defaultWatermark} />
                       </FormControl>
-                      <FormDescription>Stamped on every released page.</FormDescription>
+                      <FormDescription>Shown on your private master.</FormDescription>
                     </FormItem>
                   )}
                 />
@@ -964,6 +941,7 @@ export function SalePacketWizard({
                     </div>
                   );
                 })()}
+              <p>Originals stay in your private master. You choose what buyers see next.</p>
               <ul className="confirm-dialog__consequences">
                 <li>
                   {docSelection.length} approved document{docSelection.length === 1 ? '' : 's'} bundled for {horse.name}
@@ -991,72 +969,22 @@ export function SalePacketWizard({
 
           {step === 4 && generated && horse && (
             <div>
-              <p style={{ fontSize: 14, fontWeight: 700, color: '#1466d8', marginTop: 0 }}>
-                Packet ready. Next money action:
-              </p>
-              {generated.sealCode && (
-                <div
-                  style={{
-                    border: '1px solid var(--xbar-border, #d8dee6)',
-                    borderRadius: 8,
-                    padding: '10px 12px',
-                    margin: '0 0 12px',
-                    background: 'var(--xbar-surface-muted, #f7fafc)',
-                  }}
-                >
-                  <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, letterSpacing: '0.08em' }}>
-                    {generated.sealCode}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--xbar-text-muted, #526273)', marginTop: 2 }}>
-                    {generated.sealAnchor === 'server'
-                      ? 'Verifiable seal — sealed by XBAR from your records and stored on our servers, so it is tamper-proof. Give this code to your buyer to verify against XBAR.'
-                      : 'Verifiable seal — fingerprints every fact in this packet. Give this code to your buyer; if the packet is ever altered, the seal no longer matches. (Sign in to the cloud to have XBAR anchor it server-side.)'}
-                  </div>
-                  {generated.verifyUrl && (
-                    <div style={{ marginTop: 10 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-                        Share this verification — every buyer who taps it lands on your sealed record:
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        <a
-                          className="button button--ghost button--compact"
-                          href={generated.verifyUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Open verify page
-                        </a>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() => void copyToClipboard(generated.verifyUrl ?? '', 'Verification link copied')}
-                        >
-                          Copy link
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() =>
-                            void copyToClipboard(
-                              buildBadgeSnippet(generated.verifyUrl ?? '', generated.sealCode ?? ''),
-                              'Badge code copied — paste it into your listing',
-                            )
-                          }
-                        >
-                          Copy “Verified by XBAR” badge
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() => void shareVerification(generated.verifyUrl ?? '', generated.sealCode)}
-                        >
-                          Share…
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {generated.downloadUrl || generated.localFileKey ? (
+                <p>Private master prepared for {horse.name}. Keep originals and personal details private.</p>
+              ) : (
+                <p role="alert">No master file was saved. Check storage before trying again.</p>
               )}
+              {generated.issuedPacketId && session && workspaceId ? (
+                <PacketRelease
+                  key={draftScope + generated.issuedPacketId}
+                  auth={{ workspaceId, accessToken: session.access_token }}
+                  packetId={generated.issuedPacketId}
+                  buyerEmail={buyerEmail.trim()}
+                />
+              ) : (
+                <p>Private buyer links require a saved cloud packet.</p>
+              )}
+              {generated.sealCode && <p>Seller record · {generated.sealCode}</p>}
               <div className="confirm-dialog__acks">
                 {generated.downloadUrl ? (
                   <a
@@ -1065,7 +993,7 @@ export function SalePacketWizard({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Download packet PDF
+                    Download private master PDF
                   </a>
                 ) : generated.localFileKey ? (
                   // Not an <a href>: the packet lives in this device's vault,
@@ -1093,7 +1021,7 @@ export function SalePacketWizard({
                     navigate('/shared-access');
                   }}
                 >
-                  Open Listings sharing for {horse.name}
+                  Manage listing for {horse.name}
                 </button>
                 <button
                   className="button button--ghost button--compact"
@@ -1131,16 +1059,16 @@ export function SalePacketWizard({
                   className="button button--ghost button--compact"
                   type="button"
                   onClick={() => {
-                    logBuyerRoomEvent({
+                    const result = logBuyerRoomEvent({
                       horseId: horse.id,
                       kind: 'packet-viewed',
                       actor: buyerName.trim() || 'Buyer',
                       packetId: generated.packetId,
                     });
                     pushToast({
-                      title: 'Buyer view logged',
-                      message: 'Buyer follow-up now shows the packet was viewed.',
-                      tone: 'success',
+                      title: result.ok ? 'Buyer view logged' : 'Buyer view not logged',
+                      message: result.message,
+                      tone: result.ok ? 'success' : 'error',
                     });
                   }}
                 >

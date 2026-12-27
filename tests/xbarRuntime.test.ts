@@ -96,3 +96,21 @@ test('compareTimestampDesc keeps same-format order and sorts blanks last', () =>
   assert.ok(compareTimestampDesc('', a) > 0, 'a blank sorts last');
   assert.equal(compareTimestampDesc(a, a), 0, 'equal stamps tie');
 });
+
+test('clinical dates keep labeled events distinct, including alternate form labels', () => {
+  const read = (previewText: string, inferredType: 'Coggins' | 'Vet Record' = 'Coggins') =>
+    extractDocumentEntities({ fileName: 'scan.pdf', previewText, inferredType });
+  const parsed = read('Coggins\nDate collected: 12/15/2026\nDate tested: 12/17/2026\nDate issued: 12/18/2026');
+  assert.equal(parsed.collectionDate, '2026-12-15');
+  assert.equal(parsed.testDate, '2026-12-17');
+  assert.equal(parsed.issueDate, '2026-12-18');
+  assert.equal(read('Coggins\nSample collected on: 12/15/2026').collectionDate, '2026-12-15');
+  assert.equal(
+    read('Certificate of Veterinary Inspection\nRabies vaccination expires 12/15/2027', 'Vet Record').expirationDate,
+    undefined,
+  );
+  assert.equal(
+    read('Certificate of Veterinary Inspection\nCVI valid through 12/15/2027', 'Vet Record').expirationDate,
+    '2027-12-15',
+  );
+});

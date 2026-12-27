@@ -1,9 +1,9 @@
 import { HorseDocuments } from '@/components/HorseDocuments';
 import { HorsePhotoGallery } from '@/components/HorsePhotoGallery';
 import { horseAgeLabel } from '@/lib/horseDocumentActions';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Camera, Copy, FileText, HeartPulse, Move, Pencil, Plus, Upload } from 'lucide-react';
 import { HorsesIcon } from '@/components/icons';
 import { ActionButton, Card, StatusChip } from '@/components/saas';
@@ -29,6 +29,7 @@ import { SaleReadinessCard } from '@/components/SaleReadinessCard';
 import { HorsePhotoSourceDialog } from '@/components/HorsePhotoSourceDialog';
 import { useHorsePhotoSelection } from '@/hooks/useHorsePhotoSelection';
 import type { PhotoSelectionTicket } from '@/lib/photoSelection';
+import './horsePassport.css';
 import { useHorseArchiveActions } from '@/hooks/useHorseArchiveActions';
 
 // Stagger index for the motion system; the CSS var drives each child's delay.
@@ -43,13 +44,13 @@ const MONEY_STATUS: Record<AnimalFinancialStatus, { chip: ChipTone; label: strin
 
 const TABS = [
   'Overview',
-  'Health',
   'Documents',
+  'Ready to Sell',
+  'Health',
   'Ownership',
   'Breeding',
   'Location',
   'Tasks',
-  'Ready to Sell',
   'Buyers',
   'Timeline',
 ] as const;
@@ -81,12 +82,27 @@ export default function AnimalProfile() {
   // feature; the per-animal money panel below respects the same gate as the Money
   // view so it never leaks a paid entitlement.
   const profitGate = profitIntelligenceGate(subscription);
-  const [tab, setTab] = useState<string>('Overview');
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find((item) => item === params.get('tab')) ?? 'Overview';
+  const saleTab = useRef<HTMLButtonElement>(null);
+  const setTab = (nextTab: string) => {
+    const next = new URLSearchParams(params);
+    if (nextTab === 'Overview') next.delete('tab');
+    else next.set('tab', nextTab);
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoSelection = useHorsePhotoSelection(id);
   const photoOpenerRef = useRef<HTMLElement | null>(null);
   const photoUploadPending = useRef(false);
   const animal = useHorseRecord(id);
+  const horseLoaded = Boolean(animal);
+  useEffect(() => {
+    if (tab === 'Ready to Sell' && saleTab.current) {
+      saleTab.current.focus({ preventScroll: true });
+      saleTab.current.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+  }, [tab, id, horseLoaded]);
 
   // This animal's honest money picture, straight from the shared engine (same
   // rules as the Dashboard money band and the Money view), so profit is only ever
@@ -128,7 +144,15 @@ export default function AnimalProfile() {
   async function onPhotoSelected(files: File[], ticket: PhotoSelectionTicket) {
     if (!files.length || photoUploadPending.current) return;
     const targetHorseId = photoSelection.consume(ticket);
-    if (!targetHorseId) return;
+    if (!targetHorseId) {
+      pushToast({
+        title: 'Photo not added',
+        message:
+          'The horse, ranch, or account changed while the file picker was open. Reopen Add Photo on the intended horse and select the file again.',
+        tone: 'warning',
+      });
+      return;
+    }
     photoUploadPending.current = true;
     setUploadingPhoto(true);
     try {
@@ -145,9 +169,9 @@ export default function AnimalProfile() {
         makePrimary: true,
       });
       pushToast({
-        title: result.ok ? 'Photo added' : 'Upload failed',
+        title: result.ok ? (result.warning ? 'Photo upload needs attention' : 'Photo added') : 'Upload failed',
         message: result.message,
-        tone: result.ok ? 'success' : 'error',
+        tone: result.ok ? (result.warning ? 'warning' : 'success') : 'error',
       });
     } catch {
       pushToast({ title: 'Upload failed', message: 'The photo could not be uploaded. Try again.', tone: 'error' });
@@ -211,7 +235,7 @@ export default function AnimalProfile() {
         document.state !== 'Archived',
     ),
   );
-  const packetReady = saleReadiness?.proofPacketReady ?? false;
+  const saleChecks = saleReadiness?.requirements;
   const identity = identityCompleteness(animal);
   const identityTone: Tone = identity.percent >= 90 ? 'success' : identity.percent >= 60 ? 'info' : 'warning';
   // Every identity gap except a Photo is filled from the Edit Horse drawer; a
@@ -228,9 +252,22 @@ export default function AnimalProfile() {
 
   return (
     <>
-      <button type="button" className="xs-back" onClick={() => navigate('/horses')}>
-        <ArrowLeft size={14} /> Horses
-      </button>
+      <div className="hp-toolbar">
+        <button type="button" className="xs-back" onClick={() => navigate('/horses')}>
+          <ArrowLeft size={17} /> Horses
+        </button>
+        {!animal.archive && hasRoleCapability(currentRole, 'editHorse') && (
+          <button
+            type="button"
+            className="hp-archive"
+            aria-label="Archive from roster"
+            title="Archive from roster"
+            onClick={() => handleArchive(animal.id)}
+          >
+            <Archive size={17} aria-hidden="true" /> Archive
+          </button>
+        )}
+      </div>
 
       {animal.archive ? (
         <div className="panel" role="status">
@@ -241,7 +278,7 @@ export default function AnimalProfile() {
         </div>
       ) : null}
 
-      <div className="xs-objhead">
+      <div className={photoUrl ? 'xs-objhead hp-record hp-with-photo' : 'xs-objhead hp-record'}>
         <div className="xs-objhead__id">
           {canUploadMedia ? (
             <button
@@ -282,7 +319,7 @@ export default function AnimalProfile() {
             />
           ) : null}
           <div>
-            <div className="xs-objhead__name">{animal.name}</div>
+            <h1 className="xs-objhead__name">{animal.name}</h1>
             <div className="xs-objhead__meta">
               {animal.breed || 'Horse'} · {animal.sex} · {horseAgeLabel(animal)} · {location}
             </div>
@@ -299,75 +336,73 @@ export default function AnimalProfile() {
             <div className="xs-objhead__chips">
               <StatusChip tone={STATUS_TONE[animal.status] ?? 'neutral'}>{animal.status}</StatusChip>
               {forSale ? (
-                <StatusChip tone={packetReady ? 'success' : 'warning'}>
-                  {packetReady ? 'Ready to sell' : 'Getting ready'}
+                <StatusChip tone={saleChecks?.summary === 'Rules met' ? 'success' : 'warning'}>
+                  {saleChecks?.summary ?? 'Set rules'}
                 </StatusChip>
               ) : (
-                <span className="xs-chip xs-chip--neutral">Not for sale</span>
+                <span className="xs-chip xs-chip--neutral">Not listed</span>
               )}
-              <StatusChip tone={identityTone}>Passport {identity.percent}%</StatusChip>
             </div>
           </div>
         </div>
         <div className="xs-objhead__actions">
-          {!animal.archive && hasRoleCapability(currentRole, 'editHorse') ? (
-            <ActionButton size="sm" icon={<Archive size={14} />} onClick={() => handleArchive(animal.id)}>
-              Archive from roster
+          <div className="hp-record-actions">
+            <ActionButton
+              size="sm"
+              icon={<Upload size={14} />}
+              onClick={() =>
+                navigate(`/documents?${new URLSearchParams({ horse: animal.id, from: 'profile', upload: '1' })}`)
+              }
+            >
+              Upload Doc
             </ActionButton>
-          ) : null}
-          <ActionButton
-            size="sm"
-            icon={<Pencil size={14} />}
-            onClick={() => openQuickCreate({ action: 'Edit Horse', horseId: animal.id })}
-          >
-            Edit details
-          </ActionButton>
-          <ActionButton
-            size="sm"
-            icon={<Move size={14} />}
-            onClick={() => openQuickCreate({ action: 'Move Horse', horseId: animal.id })}
-          >
-            Move
-          </ActionButton>
-          <ActionButton
-            size="sm"
-            icon={<HeartPulse size={14} />}
-            onClick={() => openQuickCreate({ action: 'Add Health Record', horseId: animal.id })}
-          >
-            Add Health
-          </ActionButton>
-          <ActionButton
-            size="sm"
-            icon={<Upload size={14} />}
-            onClick={() =>
-              navigate(`/documents?${new URLSearchParams({ horse: animal.id, from: 'profile', upload: '1' })}`)
-            }
-          >
-            Upload Doc
-          </ActionButton>
-          {canUploadMedia && !photoUrl ? (
-            <ActionButton size="sm" icon={<Camera size={14} />} onClick={openPhotoSource} disabled={uploadingPhoto}>
-              {uploadingPhoto ? 'Uploading…' : 'Add Photo'}
+            <ActionButton
+              size="sm"
+              variant="primary"
+              icon={<FileText size={14} />}
+              onClick={() => navigate(`/sale-packets?${new URLSearchParams({ horse: animal.id })}`)}
+            >
+              Build Sale Packet
             </ActionButton>
-          ) : null}
-          <ActionButton
-            size="sm"
-            variant="primary"
-            icon={<FileText size={14} />}
-            onClick={() => navigate(`/sale-packets?${new URLSearchParams({ horse: animal.id })}`)}
-          >
-            Build Sale Packet
-          </ActionButton>
+          </div>
+          <div className="hp-management">
+            <ActionButton
+              size="sm"
+              icon={<Pencil size={14} />}
+              onClick={() => openQuickCreate({ action: 'Edit Horse', horseId: animal.id })}
+            >
+              Edit details
+            </ActionButton>
+            <ActionButton
+              size="sm"
+              icon={<Move size={14} />}
+              onClick={() => openQuickCreate({ action: 'Move Horse', horseId: animal.id })}
+            >
+              Move
+            </ActionButton>
+            <ActionButton
+              size="sm"
+              icon={<HeartPulse size={14} />}
+              onClick={() => openQuickCreate({ action: 'Add Health Record', horseId: animal.id })}
+            >
+              Add Health
+            </ActionButton>
+            {canUploadMedia && !photoUrl ? (
+              <ActionButton size="sm" icon={<Camera size={14} />} onClick={openPhotoSource} disabled={uploadingPhoto}>
+                {uploadingPhoto ? 'Uploading…' : 'Add Photo'}
+              </ActionButton>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      <HorsePhotoGallery key={animal.id} horse={animal} onAdd={openPhotoSource} uploading={uploadingPhoto} />
-
-      <div className="xs-tabbar">
+      <div className="xs-tabbar hp-tabs">
         {TABS.map((t) => (
           <button
             key={t}
+            ref={t === 'Ready to Sell' ? saleTab : undefined}
             type="button"
+            aria-pressed={tab === t}
             className={`xs-tabbar__tab${tab === t ? ' xs-tabbar__tab--active' : ''}`}
             onClick={() => setTab(t)}
           >
@@ -385,6 +420,9 @@ export default function AnimalProfile() {
               onAddPhoto={canUploadMedia ? openPhotoSource : undefined}
             />
           ) : null}
+          {animal.gallery.length > 0 && (
+            <HorsePhotoGallery key={animal.id} horse={animal} onAdd={openPhotoSource} uploading={uploadingPhoto} />
+          )}
           <div className="xs-grid-2">
             <Card title="Identity">
               <dl className="xs-kv">
@@ -433,7 +471,6 @@ export default function AnimalProfile() {
             </Card>
             <Card title="What to do next">
               <div className="xs-nba">
-                <div className="xs-nba__label">Suggested next step</div>
                 <div className="xs-nba__title">
                   {saleReadiness
                     ? readinessNextStep(saleReadiness, animal.name)
@@ -449,12 +486,12 @@ export default function AnimalProfile() {
                     <StatusChip tone={identityTone}>{identity.percent}%</StatusChip>
                   </div>
                   <p className="xs-muted" style={{ fontSize: 12.5, margin: '4px 0 0' }}>
-                    Add to complete the buyer-ready passport: {identity.missing.join(', ')}.
+                    Missing {identity.missing.join(', ')}.
                   </p>
                 </div>
               ) : (
                 <p className="xs-muted" style={{ fontSize: 12.5, marginTop: 10 }}>
-                  Passport identity is complete — every core field is on file.
+                  All identity fields are on file.
                 </p>
               )}
               <div className="xs-toolbar" style={{ marginTop: 12 }}>

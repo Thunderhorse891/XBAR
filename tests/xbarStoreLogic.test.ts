@@ -452,6 +452,20 @@ const INTAKE_IDENTITY_CASES = [
     horseId: undefined,
   },
   {
+    name: 'a labeled short alphanumeric registration blocks a wrong same-name match',
+    horses: [identityHorse('wrong', 'COPPER CANYON', 'QA8888')],
+    text: 'Registered Name: COPPER CANYON\nRegistration Number: QA1234',
+    horseName: 'COPPER CANYON',
+    horseId: undefined,
+  },
+  {
+    name: 'a short labeled registration distinguishes two same-name horses',
+    horses: [identityHorse('wrong', 'COPPER CANYON', 'QA8888'), identityHorse('right', 'COPPER CANYON', 'QA1234')],
+    text: 'Registered Name: COPPER CANYON\nRegistration Number: QA1234',
+    horseName: 'COPPER CANYON',
+    horseId: 'right',
+  },
+  {
     name: 'a shared name with conflicting registration stays unassigned',
     horses: [identityHorse('wrong', 'BLUE MOON', '7654321')],
     text: 'Registered Name: BLUE MOON\nRegistration Number: 1234567',
@@ -548,7 +562,7 @@ test('document identity: manually selected conflicting horse stays in review wit
     horses: [horse],
     existingDocuments: [],
   });
-  assert.equal(record.horseId, horse.id, 'honor the explicit assignment without claiming the identities agree');
+  assert.equal(record.horseId, undefined, 'an upload selection cannot attach contradictory evidence before review');
   assert.equal(record.state, 'Needs Review');
   assert.equal(record.entities.horseName, 'BLUE MOON');
   assert.equal(record.entities.registrationNumber, '1234567');

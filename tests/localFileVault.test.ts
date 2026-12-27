@@ -3,6 +3,10 @@ import test from 'node:test';
 
 import {
   type LocalFileEntry,
+  adoptVaultEntries,
+  exportLocalFiles,
+  importLocalFiles,
+  finishPendingDocument,
   LocalFileVaultError,
   deleteLocalFile,
   isLocalFileVaultAvailable,
@@ -49,6 +53,72 @@ async function storeLegacyEntry(entry: LocalFileEntry) {
  * write failure is raised rather than swallowed, and that orphaned files are
  * reclaimed. The alternative was testing none of it.
  */
+
+test('WebKit Blob refusal preserves a pending phone upload, its owner and exact bytes', async () => {
+  const restore = installFakeIndexedDb({ rejectBlobs: true });
+  try {
+    const bytes = new Uint8Array([0, 255, 128, 1, 0, 10]);
+    const file = new File([bytes], 'phone.heic', { type: 'image/heic' });
+    const pendingUpload = {
+      userId: 'seller',
+      documentId: 'd1',
+      horseId: 'h1',
+      source: 'Manual Upload' as const,
+      uploadedBy: 'seller',
+    };
+    const key = await storeLocalFile(file, file.name, undefined, TEST_WORKSPACE, { pendingUpload });
+    const entry = await readLocalFile(key);
+    assert.ok(entry);
+    assert.equal(entry.blob.type, file.type);
+    assert.deepEqual(new Uint8Array(await entry.blob.arrayBuffer()), bytes);
+    const { blob, ...summary } = entry;
+    assert.equal(blob.size, bytes.length);
+    assert.deepEqual(await listLocalFiles(), [summary]);
+    assert.deepEqual(summary.pendingUpload, pendingUpload);
+    await finishPendingDocument(key, TEST_WORKSPACE, 'other-seller', 'd1');
+    assert.equal(await localFileVaultBytes(), bytes.length);
+    await finishPendingDocument(key, TEST_WORKSPACE, 'seller', 'd1');
+    assert.equal(await readLocalFile(key), null);
+  } finally {
+    restore();
+  }
+});
+
+test('WebKit Blob refusal keeps staged restores distinct and reopens adopted originals', async () => {
+  const restore = installFakeIndexedDb({ rejectBlobs: true });
+  try {
+    const result = await importLocalFiles(
+      [
+        {
+          key: 'old',
+          name: 'sale.pdf',
+          data: 'AP+A',
+          type: 'application/pdf',
+          size: 3,
+          storedAt: new Date().toISOString(),
+        },
+      ],
+      { workspaceId: 'local', freshKeys: true },
+    );
+    assert.equal(result.restored, 1);
+    const key = result.remapped.old;
+    assert.ok(key && key !== 'old');
+    assert.deepEqual(await adoptVaultEntries([key], 'local', TEST_WORKSPACE), { adopted: 1, failed: [] });
+    assert.equal((await exportLocalFiles([key], 'local')).files.length, 0);
+    assert.equal((await exportLocalFiles([key], TEST_WORKSPACE)).files[0].data, 'AP+A');
+  } finally {
+    restore();
+  }
+});
+
+test('a rejected commit after WebKit Blob refusal never returns a usable key', async () => {
+  const restore = installFakeIndexedDb({ rejectBlobs: true, abortOnCommit: true });
+  try {
+    await assert.rejects(storeLocalFile(new Blob(['scan']), 'paper.pdf', undefined, TEST_WORKSPACE), /ran out of room/);
+  } finally {
+    restore();
+  }
+});
 
 test('a stored file comes back out with its bytes intact', async () => {
   const restore = installFakeIndexedDb();

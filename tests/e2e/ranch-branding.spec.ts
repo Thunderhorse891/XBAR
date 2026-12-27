@@ -150,7 +150,7 @@ test('cancel, newer picks, and navigation invalidate older logo reads', async ({
   // Horses is lazy-loaded. A click/URL change can leave Settings mounted under
   // Suspense; prove the destination committed before completing the old read.
   await expect(page).toHaveURL(/\/app\/horses$/);
-  await expect(page.getByRole('heading', { name: 'Build your first sale-ready horse record.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with a name or a document.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
   await releaseLogoReads(page);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
@@ -402,7 +402,7 @@ test('freshly mounted Settings controls work after StrictMode effect replay and 
   expect((await savedProfile(page)).contactPhone).toBe('555-0141');
 
   await page.getByRole('link', { name: 'Horses', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Build your first sale-ready horse record.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start with a name or a document.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();

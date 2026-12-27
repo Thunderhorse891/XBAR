@@ -1,3 +1,4 @@
+import './catalogEntry.css';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { XbarMark } from '@/components/BrandMark';
@@ -157,7 +158,7 @@ export default function ResetPassword() {
   };
 
   return (
-    <main className="clean-entry-shell clean-entry-shell--brand-auth">
+    <main className="clean-entry-shell clean-entry-shell--brand-auth catalog-reset">
       <section className="clean-login-layout" aria-label="Choose a new XBAR password">
         <section className="clean-auth-card clean-auth-card--login">
           <a className="clean-brand clean-brand--login" href="/" aria-label="XBAR home">

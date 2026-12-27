@@ -1,0 +1,165 @@
+/* Shared surfaces for the seller workspace, including full-screen account routes. */
+:root {
+  --seller-paper: color-mix(in srgb, var(--xbar-warm-white) 62%, var(--xbar-white));
+  --seller-line: color-mix(in srgb, var(--xbar-steel) 18%, transparent);
+  --seller-highlight: color-mix(in srgb, var(--xbar-ice) 22%, var(--xbar-white));
+  --seller-action: color-mix(in srgb, var(--xbar-blue) 70%, var(--xbar-gunmetal));
+}
+body .xs-shell,
+body .xs-shell .xs-main,
+body .xs-shell .xs-page {
+  background: var(--seller-paper);
+}
+body .xs-shell .xs-page {
+  gap: clamp(14px, 2.2vw, 26px);
+}
+.xs-shell .xs-sidebar {
+  border-right: none;
+}
+.xs-shell .xs-brand {
+  padding-block: 12px;
+  justify-content: flex-start;
+}
+.xs-shell .xs-brand .xs-brand__signature,
+.xs-mobile-brand .xbar-signature,
+.catalog-entry .xbar-signature,
+.catalog-setup .xbar-signature {
+  filter: brightness(1.55);
+  border-radius: 9px;
+}
+.xs-shell .xs-nav__item {
+  border-radius: 10px;
+}
+.xs-shell .xs-nav__item--active {
+  background: var(--xbar-gunmetal);
+  box-shadow: inset 3px 0 var(--xbar-ice);
+}
+.xs-shell .xs-topbar {
+  background: var(--xbar-white);
+  border-bottom: 1px solid var(--seller-line);
+  box-shadow: none;
+}
+.xs-shell .xs-topbar .xs-btn--primary {
+  background: var(--accent-ink);
+  border-color: transparent;
+  color: var(--xbar-white);
+  border-radius: 12px;
+  gap: 5px;
+}
+.xs-shell .xs-topbar .xs-avatar {
+  background: var(--seller-highlight);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.xs-shell .xs-topbar :is(.xs-iconbtn, .xs-search) {
+  border-radius: 12px;
+  box-shadow: none;
+}
+.xs-shell .xs-page :is(.xs-card, .xs-panel, .xs-table-wrap) {
+  border-radius: 15px;
+  box-shadow: 0 2px 6px rgba(23, 27, 32, 0.025);
+  border-color: var(--seller-line);
+}
+.xs-shell .xs-page .xs-btn {
+  border-radius: 11px;
+  min-height: 44px;
+  font-weight: 620;
+}
+.xs-shell .xs-page .xs-btn--primary {
+  background: var(--accent-ink);
+  color: var(--xbar-white);
+}
+.xs-shell .xs-page :is(.xs-btn--primary:hover, .xs-btn--primary:focus-visible) {
+  background: var(--seller-action);
+}
+.xs-shell .xs-page .xs-pagehead__title {
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+.xs-shell .xs-page .xs-pagehead__subtitle {
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 64ch;
+}
+.xs-shell .xs-page :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) {
+  border-radius: 10px;
+}
+@media (max-width: 768px) {
+  .xs-shell .xs-topbar {
+    min-height: 60px;
+    padding: calc(env(safe-area-inset-top) + 7px) 14px 7px;
+    gap: 6px;
+  }
+  .xs-shell .xs-topbar .xs-iconbtn,
+  .xs-shell .xs-topbar .xs-search {
+    background: transparent;
+    color: var(--accent-ink);
+    border: none;
+  }
+  .xs-shell .xs-topbar .xs-btn--primary {
+    min-height: 42px;
+    padding-inline: 13px;
+  }
+  .xs-shell .xs-topbar .xs-mobile-brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .xs-shell .xs-topbar .xs-mobile-brand svg {
+    width: 72px;
+    height: 41px;
+  }
+  .xs-shell .xs-topbar > .xs-topbar__left {
+    gap: 4px;
+  }
+  .xs-shell .xs-page {
+    padding-inline: max(16px, env(safe-area-inset-left));
+    padding-top: 18px;
+  }
+  .xs-shell .xs-mobilebar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--seller-line);
+    box-shadow: 0 -6px 30px rgba(23, 27, 32, 0.045);
+    background: var(--xbar-white);
+    padding: 6px 7px calc(7px + env(safe-area-inset-bottom));
+    border-radius: 0;
+    height: auto;
+    gap: 3px;
+  }
+  .xs-shell .xs-mobilebar .xs-mobilebar__btn {
+    min-height: 54px;
+    gap: 4px;
+    font-size: 11px;
+    letter-spacing: -0.015em;
+    border-radius: 14px;
+    color: var(--xbar-steel);
+    font-weight: 550;
+  }
+  .xs-shell .xs-mobilebar .xs-mobilebar__btn--active {
+    color: var(--seller-action);
+    background: var(--seller-highlight);
+    font-weight: 720;
+  }
+  .xs-shell .xs-page :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) {
+    font-size: 16px;
+  }
+}
+@media (max-width: 359px) {
+  .xs-shell .xs-topbar {
+    padding-inline: 7px;
+  }
+  .xs-shell .xs-topbar .xs-mobile-brand svg {
+    width: 54px;
+    height: 31px;
+  }
+  .xs-shell .xs-topbar .xs-btn--primary {
+    padding-inline: 9px;
+  }
+  .xs-shell .xs-page {
+    padding: 12px 11px calc(94px + env(safe-area-inset-bottom));
+  }
+}

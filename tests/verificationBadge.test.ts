@@ -81,8 +81,8 @@ test('the share caption omits a quick-start placeholder ranch name', async () =>
   const { join } = await import('node:path');
   const wizardSrc = readFileSync(join(process.cwd(), 'src/components/SalePacketWizard.tsx'), 'utf8');
   assert.ok(
-    /realWorkspaceName\(workspaceProfile\.businessName\)/.test(wizardSrc),
-    'the wizard must filter the business name through realWorkspaceName',
+    !wizardSrc.includes('buildShareText(') && !wizardSrc.includes('openFacebookShareDialog('),
+    'a private master must never trigger an unreviewed social share caption',
   );
   assert.ok(
     !/workspaceProfile\.businessName \|\| workspaceProfile\.ranchName/.test(wizardSrc),

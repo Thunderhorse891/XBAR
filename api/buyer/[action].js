@@ -2,6 +2,7 @@ import { sendJson } from '../_lib/http.js';
 import inquiriesHandler from '../_lib/buyer-inquiries.js';
 import responsesHandler from '../_lib/buyer-responses.js';
 import verifyHandler from '../_lib/buyer-verify.js';
+import approvedPacketHandler from '../_lib/approved-packet.js';
 import mediaHandler from '../_lib/buyer-media.js';
 
 /*
@@ -27,6 +28,7 @@ function resolveAction(req) {
 
 export default async function handler(req, res) {
   const action = resolveAction(req);
+  if (action === 'packet') return approvedPacketHandler(req, res);
   if (action === 'inquiries') {
     return inquiriesHandler(req, res);
   }

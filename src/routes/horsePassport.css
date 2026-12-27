@@ -1,0 +1,156 @@
+.hp-toolbar,
+.hp-toolbar .xs-back,
+.hp-archive {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hp-toolbar .xs-back,
+.hp-archive {
+  margin: 0;
+  min-height: 44px;
+  background: none;
+  border: none;
+  color: var(--xbar-text-muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hp-toolbar .xs-back:hover,
+.hp-archive:hover {
+  color: var(--xbar-text);
+}
+.xs-objhead.hp-record {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 16px;
+  background: var(--xbar-white);
+  padding: clamp(14px, 2.2vw, 28px);
+}
+.hp-record .xs-objhead__id {
+  align-items: center;
+  gap: clamp(12px, 2.6vw, 28px);
+}
+.hp-record .xs-objhead__avatar {
+  width: clamp(94px, 23vw, 168px);
+  height: auto;
+  aspect-ratio: 4/5;
+  background: linear-gradient(145deg, var(--xbar-warm-white), var(--xbar-silver));
+  border-radius: 14px;
+  color: var(--accent-ink);
+}
+.hp-record .xs-objhead__avatar-cam {
+  width: 32px;
+  height: 32px;
+  right: 6px;
+  bottom: 6px;
+}
+.hp-record .xs-objhead__avatar-cam svg {
+  width: 17px;
+  height: 17px;
+}
+.hp-record .xs-objhead__name {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.5vw, 2.45rem);
+  letter-spacing: -0.03em;
+}
+.hp-record .xs-objhead__meta {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hp-record .xs-passport-id {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 40px;
+  background: none;
+}
+.hp-record .xs-passport-id__label {
+  font-size: 0.69rem;
+}
+.hp-record .xs-objhead__chips {
+  margin-top: 3px;
+  gap: 6px;
+}
+.hp-record .xs-objhead__actions {
+  display: grid;
+  gap: 10px;
+}
+.hp-management,
+.hp-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hp-record-actions .xs-btn,
+.hp-management .xs-btn {
+  flex: 1 1 auto;
+  padding: 8px;
+  border-radius: 10px;
+  min-height: 46px;
+  height: auto;
+  font-size: 0.875rem;
+}
+.hp-management .xs-btn {
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent-ink);
+}
+.hp-management .xs-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.hp-management .xs-btn:hover {
+  background: var(--xbar-warm-white);
+}
+.hp-record-actions .xs-btn:not(.xs-btn--primary) {
+  background: var(--xbar-info-soft);
+  color: var(--accent-ink);
+}
+.hp-tabs .xs-tabbar__tab {
+  scroll-margin-block-start: 96px;
+  font-size: 0.9375rem;
+  min-height: 48px;
+  flex: none;
+}
+@media (min-width: 70rem) {
+  .xs-objhead.hp-record {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 36%);
+    align-items: center;
+  }
+}
+@media (max-width: 40rem) {
+  .hp-record.hp-with-photo .xs-objhead__id {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hp-record.hp-with-photo .xs-objhead__avatar {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+  .hp-record .xs-passport-id__label {
+    display: none;
+  }
+  .hp-record .hp-management .xs-btn {
+    padding-inline: 3px;
+  }
+  .hp-record .xs-objhead__actions {
+    gap: 4px;
+  }
+  .xs-objhead.hp-record {
+    gap: 14px;
+  }
+  .hp-record .xs-objhead__id > div {
+    min-width: 0;
+  }
+}

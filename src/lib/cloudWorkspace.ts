@@ -8,6 +8,7 @@ import {
   explainUnopenableCloudDocument,
   isWorkspaceStorageKey,
 } from '@/lib/documentStoragePath';
+import { hasRoleCapability } from '@/lib/permissions';
 import { createId, todayStamp } from '@/lib/xbarRuntime';
 import { WORKSPACE_SCHEMA_VERSION, restorePersistedState, selectPersistedState } from '@/store/xbarStoreHelpers';
 import { intakeIdentityChanged, type IntakeIdentity } from '@/store/xbarStoreLogic';
@@ -1998,7 +1999,7 @@ export async function uploadMediaAssetToCloud(params: { file: File; horseId: str
   if (!path) {
     return null;
   }
-  const { error } = await client.storage.from(supabaseConfig.mediaBucket).upload(path, params.file, {
+  const { data, error } = await client.storage.from(supabaseConfig.mediaBucket).upload(path, params.file, {
     upsert: false,
     contentType: params.file.type || undefined,
   });
@@ -2006,6 +2007,7 @@ export async function uploadMediaAssetToCloud(params: { file: File; horseId: str
   if (error) {
     throw error;
   }
+  if (data?.path !== path) throw new Error('Photo storage did not confirm the original file.');
 
   // The horse-media bucket is private, so there is deliberately no public URL
   // here. Callers persist `storagePath` and every render resolves a
@@ -2075,6 +2077,10 @@ export async function getHorseMediaSignedUrl(
  * customer still has rather than one nobody can open.
  */
 export async function uploadDocumentAssetToCloud(params: {
+  /** A staged document uses the same immutable key even if the upload response is lost. */
+  documentId?: string;
+  reconcile?: boolean;
+  onChecking?: () => void;
   file: File;
   horseId?: string;
   /*
@@ -2107,7 +2113,12 @@ export async function uploadDocumentAssetToCloud(params: {
     return null;
   }
 
-  const accessProfile = await loadWorkspaceAccessProfile(session);
+  const accessProfile = await loadWorkspaceAccessProfile(session, params.documentId ? { forEntitlements: true } : {});
+  if (
+    params.documentId &&
+    (!params.expectedIdentity || !hasRoleCapability(accessProfile.workspaceRole, 'uploadDocuments'))
+  )
+    return null;
   if (
     params.expectedIdentity &&
     intakeIdentityChanged(params.expectedIdentity, {
@@ -2121,20 +2132,61 @@ export async function uploadDocumentAssetToCloud(params: {
   const path = buildDocumentStoragePath({
     workspaceId: accessProfile.workspaceId,
     horseId: params.horseId,
-    objectId: createId('document'),
+    objectId: params.documentId ?? createId('document'),
     originalFileName: params.file.name,
   });
   if (!path) {
     return null;
   }
 
-  const { error } = await client.storage.from(supabaseConfig.documentBucket).upload(path, params.file, {
+  // Read through Storage with the current session, never through the local vault,
+  // a thumbnail or a cached signed URL. Compare small slices to bound phone memory.
+  const verify = async (): Promise<'verified' | 'missing' | 'unconfirmed'> => {
+    if ((await getActiveSession())?.user.id !== session.user.id) return 'unconfirmed';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const { data, error } = await client.storage
+        .from(supabaseConfig.documentBucket)
+        .download(path, {}, { cache: 'no-store', signal: controller.signal });
+      if (error) {
+        const status = String((error as { statusCode?: unknown }).statusCode ?? '');
+        return status === '404' || (status === '400' && /object not found/i.test(error.message))
+          ? 'missing'
+          : 'unconfirmed';
+      }
+      if (!data || !data.size || data.size !== params.file.size) return 'unconfirmed';
+      const chunk = 256 * 1024;
+      for (let offset = 0; offset < data.size; offset += chunk) {
+        const original = new Uint8Array(await params.file.slice(offset, offset + chunk).arrayBuffer());
+        const retrieved = new Uint8Array(await data.slice(offset, offset + chunk).arrayBuffer());
+        if (original.length !== retrieved.length || original.some((value, index) => value !== retrieved[index]))
+          return 'unconfirmed';
+      }
+      return (await getActiveSession())?.user.id === session.user.id ? 'verified' : 'unconfirmed';
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  if (params.reconcile) {
+    const status = await verify();
+    if (status === 'verified') return { storagePath: path };
+    // A timeout, permission error or different file is not proof of absence.
+    if (status !== 'missing' || (await getActiveSession())?.user.id !== session.user.id) return null;
+  }
+  const { data, error } = await client.storage.from(supabaseConfig.documentBucket).upload(path, params.file, {
     upsert: false,
     contentType: params.file.type || undefined,
   });
 
   if (error) {
     throw error;
+  }
+  if (data?.path !== path) throw new Error('Document storage did not confirm the original file.');
+
+  if (params.documentId) {
+    params.onChecking?.();
+    if ((await verify()) !== 'verified') return null;
   }
 
   return {
@@ -2174,6 +2226,94 @@ export async function loadWorkspaceStorageBytes(): Promise<number> {
     throw new Error('Cloud storage usage returned an invalid value.');
   }
   return bytes;
+}
+
+export type UploadedRecordReference = { id: string; storagePath: string };
+
+/** Read the exact references ordinary autosave must persist. Never performs a
+ * second write, adopts another ranch, or accepts a recovery snapshot as proof. */
+export async function confirmUploadedRecordReferences(params: {
+  identity: IntakeIdentity;
+  kind: 'documents' | 'photos';
+  records: UploadedRecordReference[];
+}): Promise<boolean> {
+  const { identity, kind, records } = params;
+  if (!identity.userId || !isWorkspaceStorageKey(identity.workspaceId) || !records.length) return false;
+  if (records.some((record) => !record.id || !record.storagePath.startsWith(`${identity.workspaceId.toLowerCase()}/`)))
+    return false;
+  const client = getSupabaseClient();
+  if (!client) return false;
+  const timeout = new AbortController();
+  let expire: (value: false) => void = () => {};
+  const expired = new Promise<false>((resolve) => {
+    expire = resolve;
+  });
+  const timer = setTimeout(() => {
+    timeout.abort();
+    expire(false);
+  }, 5000);
+  try {
+    const read = async () => {
+      const session = await getActiveSession();
+      if (session?.user.id !== identity.userId) return false;
+      const access = await loadWorkspaceAccessProfile(session, { forEntitlements: true });
+      if (access.lookupFailed || access.workspaceId !== identity.workspaceId) return false;
+      const table = kind === 'documents' ? 'documents' : 'horses';
+      const idColumn = kind === 'documents' ? 'document_id' : 'horse_id';
+      for (let start = 0; start < records.length; start += 50) {
+        const expected = records.slice(start, start + 50);
+        const { data, error } = await client
+          .from(table)
+          .select(`${idColumn}, payload`)
+          .eq('workspace_id', identity.workspaceId)
+          .in(idColumn, [...new Set(expected.map((record) => record.id))])
+          .abortSignal(timeout.signal);
+        if (error || !Array.isArray(data)) return false;
+        if (
+          !expected.every((record) =>
+            data.some((row) => {
+              const values: Record<string, unknown> = row;
+              if (values[idColumn] !== record.id || !isRecord(values.payload)) return false;
+              if (kind === 'documents') return values.payload.storagePath === record.storagePath;
+              return (
+                Array.isArray(values.payload.gallery) &&
+                values.payload.gallery.some(
+                  (asset: unknown) =>
+                    isRecord(asset) && asset.storagePath === record.storagePath && asset.status !== 'Archived',
+                )
+              );
+            }),
+          )
+        )
+          return false;
+      }
+      return (await getActiveSession())?.user.id === identity.userId;
+    };
+    return await Promise.race([read(), expired]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Give ordinary autosave its debounce window, then distinguish verified rows
+ * from pending work. Retrying this read cannot re-upload or duplicate bytes. */
+export async function waitForUploadedRecordReferences(params: Parameters<typeof confirmUploadedRecordReferences>[0]) {
+  try {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 1600));
+      if (await confirmUploadedRecordReferences(params)) return true;
+      // Each bounded confirmation verifies account/ranch access itself. An
+      // extra auth read here can stall outside that deadline and never return
+      // the pending result for records and originals already retained.
+    }
+    return false;
+  } catch {
+    // The file/reference is already retained. A failed confirmation must not
+    // turn it into a failed intake that invites uploading the bytes twice.
+    return false;
+  }
 }
 
 /**

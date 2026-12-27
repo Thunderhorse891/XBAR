@@ -15,7 +15,6 @@ const load = (relPath: string) => import(pathToFileURL(path.join(repoRoot, relPa
 type MarketingPlan = {
   tier: string;
   monthlyRate: number;
-  annualRate: number;
   fit: string;
   features: string[];
   limits: Record<string, number>;
@@ -34,18 +33,17 @@ test('published pricing exactly matches the tier configuration the app enforces'
     marketingPlans: MarketingPlan[];
   };
 
-  const tiers = Object.keys(subscriptionTierConfig);
+  const tiers = ['Professional', 'Ranch Ops'];
   assert.deepEqual(
     marketingPlans.map((plan) => plan.tier),
     tiers,
-    'marketing must publish every tier, in the same order',
+    'marketing must publish the public pair in the same order',
   );
 
   for (const plan of marketingPlans) {
     const config = subscriptionTierConfig[plan.tier as keyof typeof subscriptionTierConfig];
     assert.ok(config, `unknown marketing tier ${plan.tier}`);
     assert.equal(plan.monthlyRate, config.monthlyRate, `${plan.tier} price drifted from the app`);
-    assert.equal(plan.annualRate, config.annualRate, `${plan.tier} annual price drifted from the app`);
     assert.deepEqual(plan.features, config.featureFlags, `${plan.tier} feature list drifted from the app`);
     assert.deepEqual(plan.limits, config.limits, `${plan.tier} limits drifted from the app`);
   }
@@ -253,25 +251,24 @@ test('the homepage retains approved artwork, accurate prices, and static signup 
   );
 });
 
-test('public pricing publishes approved monthly and annual totals without promising checkout readiness', async () => {
+test('public pricing publishes only the approved USD monthly rates', async () => {
   const { marketingPages } = (await load('scripts/marketing/pages.mjs')) as { marketingPages: MarketingPage[] };
-  const { marketingPlans } = (await load('scripts/marketing/pricing-data.mjs')) as { marketingPlans: MarketingPlan[] };
-  const pricing = marketingPages.find((page) => page.path === '/pricing')!;
-  assert.match(pricing.body, /Review the billing options available to your workspace inside XBAR/);
-  assert.match(pricing.body, /Annual prices are the total billed each year/);
-  assert.doesNotMatch(
-    pricing.body,
-    /Annual billing is not currently offered|Monthly billing is available|2 months free/,
-  );
-  for (const plan of marketingPlans) {
-    const amount = plan.annualRate.toLocaleString('en-US');
-    assert.ok(pricing.body.includes(`$${plan.monthlyRate}<small>/month</small>`), `${plan.tier}: monthly card price`);
-    assert.ok(pricing.body.includes(`$${amount}/year, billed annually`), `${plan.tier}: annual card total`);
-    assert.ok(pricing.body.includes(`<td>$${amount}/year</td>`), `${plan.tier}: annual comparison total`);
+  const pricing = marketingPages.find((page) => page.path === '/pricing');
+  assert.ok(pricing);
+  assert.match(pricing.body, /Free · \$0\/month/);
+  assert.match(pricing.body, /No card required/);
+  assert.match(pricing.body, /href="\/app\/login\?mode=signup"[^>]*>Start free<\/a>/);
+  assert.match(pricing.body, /Planned new subscriptions are monthly, in USD per workspace/);
+  assert.match(pricing.body, /Existing subscriptions keep their current terms/);
+  for (const [tier, rate] of [
+    ['Professional', '19.99'],
+    ['Ranch Ops', '49.99'],
+  ]) {
+    assert.ok(pricing.body.includes(`$${rate}<small>/month</small>`), `${tier}: advertised price`);
+    assert.ok(pricing.body.includes(`<td>$${rate}</td>`), `${tier}: comparison price`);
   }
-  assert.doesNotMatch(pricing.body, /before cloud sync is configured|before enabling cloud services/);
+  assert.doesNotMatch(pricing.body, /billed annually|Annual price|Choose Starter|Choose Enterprise|[0-9] GB/);
 });
-
 test('the ungated tour distinguishes example screens from account signup', async () => {
   const { marketingPages } = (await load('scripts/marketing/pages.mjs')) as { marketingPages: MarketingPage[] };
   const demo = marketingPages.find((page) => page.path === '/demo')!;
@@ -485,5 +482,109 @@ test('all public routes show the complete original B artwork without traced subs
       assert.match(svg, /preserveAspectRatio="xMidYMid meet"/);
       assert.doesNotMatch(svg, /<path\b|<text\b|xbar-signature__trace/);
     }
+  }
+});
+
+test('public pages do not promise an unverified purchase or attach a paid plan to generic signup', async () => {
+  const { marketingPages } = (await load('scripts/marketing/pages.mjs')) as { marketingPages: MarketingPage[] };
+  for (const page of marketingPages) {
+    assert.doesNotMatch(
+      page.body,
+      /href="[^" ]*(?:&amp;|&)plan=/,
+      `${page.path}: public signup must not imply a purchase`,
+    );
+    assert.doesNotMatch(
+      page.body,
+      />Choose (?:Professional|Ranch Ops)</,
+      `${page.path}: no unverified purchase action`,
+    );
+  }
+  const pricing = marketingPages.find((page) => page.path === '/pricing')!;
+  assert.match(pricing.body, /Paid upgrades are not available yet/);
+  assert.doesNotMatch(
+    pricing.body,
+    /set up your workspace without a card|completes the plan change through secure Stripe checkout/,
+  );
+});
+
+test('only both verified live prices permit a neutral sign-in message on public pages', async () => {
+  const { hasVerifiedCatalog } = await load('scripts/marketing/checkout-availability.mjs');
+  const { buildMarketingPages } = await load('scripts/marketing/pages.mjs');
+  const { renderPage } = await load('scripts/marketing/render.mjs');
+  const env = {
+    VERCEL_ENV: 'production',
+    VITE_MANAGED_BILLING_ENABLED: 'true',
+    MANAGED_BILLING_ENABLED: 'true',
+    STRIPE_SECRET_KEY: 'sk_live_placeholder',
+    STRIPE_ACCOUNT_ID: 'acct_sample',
+    STRIPE_WEBHOOK_SECRET: 'whsec_sample',
+    STRIPE_PRICE_ID_PROFESSIONAL: 'price_professional',
+    STRIPE_PRICE_ID_RANCH_OPS: 'price_ops',
+    VITE_SUPABASE_URL: 'https://qa.example.test',
+    VITE_SUPABASE_ANON_KEY: 'fake-anon',
+    SUPABASE_SERVICE_ROLE_KEY: 'fake-service',
+  };
+  let connections = 0;
+  function fakeStripe(amount = 4999, account = env.STRIPE_ACCOUNT_ID, charges = true) {
+    return () => {
+      connections++;
+      return {
+        accounts: { retrieve: async () => ({ id: account, charges_enabled: charges }) },
+        prices: {
+          retrieve: async (id: string) => ({
+            id,
+            active: true,
+            livemode: true,
+            type: 'recurring',
+            billing_scheme: 'per_unit',
+            currency: 'usd',
+            unit_amount: id === 'price_professional' ? 1999 : amount,
+            recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+            product: { active: true },
+          }),
+        },
+      };
+    };
+  }
+
+  for (const override of [
+    { VERCEL_ENV: 'preview' },
+    { STRIPE_SECRET_KEY: 'sk_test_dummy' },
+    { STRIPE_WEBHOOK_SECRET: '' },
+    { STRIPE_ACCOUNT_ID: '' },
+    { VITE_MANAGED_BILLING_ENABLED: 'false' },
+    { MANAGED_BILLING_ENABLED: 'false' },
+    { STRIPE_PRICE_ID_RANCH_OPS: 'price_professional' },
+    { SUPABASE_URL: 'https://different.example.test' },
+    { SUPABASE_SERVICE_ROLE_KEY: '' },
+  ])
+    assert.equal(await hasVerifiedCatalog({ ...env, ...override }, fakeStripe()), false);
+  assert.equal(connections, 0);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(7900)), false);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(4999, 'acct_other')), false);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(4999, 'acct_sample', false)), false);
+  assert.equal(
+    await hasVerifiedCatalog(env, () => {
+      throw new Error('offline');
+    }),
+    false,
+  );
+  const verified = await hasVerifiedCatalog(env, fakeStripe());
+  assert.equal(verified, true);
+
+  for (const ready of [false, verified]) {
+    const pages: MarketingPage[] = buildMarketingPages(ready);
+    const pricing = pages.find((page) => page.path === '/pricing')!;
+    const home = pages.find((page) => page.path === '/')!;
+    const message = ready ? 'Sign in to check upgrade availability.' : 'Paid upgrades are not available yet.';
+    assert.ok(pricing.description.includes(message));
+    assert.ok(home.body.includes(message));
+    assert.ok(pricing.body.includes('5 horses and 250 documents'));
+    assert.ok(pricing.body.includes('Sale packet exports and private buyer links require Professional or higher.'));
+    assert.equal(pricing.body.split(message).length - 1, 2, 'callout and FAQ agree');
+    const html = renderPage(pricing);
+    assert.ok(html.includes('"text":"' + message), 'structured FAQ agrees');
+    assert.doesNotMatch(html, /sk_live_|whsec_|acct_sample|price_professional|price_ops|fake-service/);
+    if (ready) assert.doesNotMatch(html + home.body, /Paid upgrades are not available yet|planned new subscriptions/i);
   }
 });

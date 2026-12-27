@@ -20,15 +20,29 @@ test('a document the cloud did not take is stored on this device', async () => {
     /const localFileUrl = undefined;/,
     'the dead local-file assignment must not return — it stored nothing while claiming to',
   );
+  const intake = source.slice(source.indexOf('createDocumentIntake:'), source.indexOf('reviewDocument:'));
+  const transfer = intake.indexOf('uploadedAsset = await uploadDocumentAssetToCloud(');
+  assert.ok(transfer > 0, 'the intake must attempt a cloud transfer');
+  const staging = intake.slice(0, transfer);
   assert.match(
-    source,
-    /if \(!uploadedAsset\) \{\s*try \{\s*localFileKey = await storeLocalFile\(file, file\.name, file\.type, vaultOwnerId\(\)\)/,
-    'a document the cloud declined must have its bytes written to the on-device vault, tagged with the workspace that owns it',
+    staging,
+    /const intakeOwner = vaultOwnerId\(\);[\s\S]*const staged = await Promise\.all\(\s*fileList\.map\(/,
+    'the entire batch must be staged under its original owner before the first cloud transfer',
   );
   assert.match(
-    source,
-    /localFileKey,\s*\n\s*storagePath: uploadedAsset\?\.storagePath,/,
-    'the record must carry the vault key',
+    staging,
+    /userId: intakeIdentity\.userId,\s*documentId: progress\[index\]\.id,[\s\S]*const localFileKey = await storeLocalFile\(\s*file,\s*file\.name,\s*file\.type,\s*intakeOwner,\s*\{\s*pendingUpload\s*\},?\s*\);[\s\S]*return localFileKey;/,
+    'the vault must persist the original bytes, workspace, user and stable retry ID together',
+  );
+  assert.match(
+    intake.slice(transfer),
+    /const localFileKey = uploadedAsset \? undefined : staged\[index\];[\s\S]*localFileKey,\s*storagePath: uploadedAsset\?\.storagePath,/,
+    'a declined or unconfirmed upload must keep the matching vault key on the document',
+  );
+  assert.match(
+    intake.slice(transfer),
+    /if \(referencesConfirmed\) \{[\s\S]*const key = staged\[index\];\s*if \(!document\.storagePath \|\| !key\) return;[\s\S]*await finishPendingDocument\(key, intakeOwner, intakeIdentity\.userId, document\.id\)/,
+    'only a document with a confirmed cloud record and storage path can retire its staged copy',
   );
 });
 
@@ -357,35 +371,19 @@ test('the packet summary does not claim a tab that never opened', async () => {
 });
 
 test('a refused file-vault purge is not reported as a completed deletion', async () => {
-  const source = await readFile('src/routes/Settings.tsx', 'utf8');
-
-  /*
-   * The capture has to precede both state-clearing steps. `deleteAccount`
-   * clears the cloud workspace id and `resetWorkspace` erases the records, so
-   * reading either afterwards answered for a workspace that no longer existed:
-   * every cloud deletion purged as 'local' with an empty key list, leaving the
-   * deleted account's files behind and deleting the local-only workspace's
-   * instead.
-   */
-  const capture = source.indexOf('const departingWorkspaceId = vaultOwnerId();');
-  const del = source.indexOf('await deleteAccount(deleteConfirm)');
+  const source = await readFile('src/components/AccountDeletionPanel.tsx', 'utf8');
+  const capture = source.indexOf('const departingOwner =');
+  const del = source.indexOf('await cloud.deleteAccount(email, accountId)');
   const reset = source.indexOf('resetWorkspace();');
-  assert.ok(capture > -1, 'the departing workspace must be captured');
-  assert.ok(capture < del, 'before the account is deleted');
-  assert.ok(capture < reset, 'and before the workspace is reset');
-
-  // Scoped to this workspace now: the vault is origin-wide, so dropping the
-  // database would take a second account's documents with it.
-  assert.match(
-    source,
-    /const \{ cleared \} = await clearLocalFileVault\(departingWorkspaceId, departingKeys\);/,
-    'the purge result must be read, and scoped to the workspace captured BEFORE deletion cleared it',
+  assert.ok(
+    capture > -1 && del > capture && reset > del,
+    'capture the original owner before awaiting deletion and reset',
   );
-  assert.match(
-    source,
-    /cleared \? 'Account deleted' : 'Account deleted — files still on this device'/,
-    'files left on the device must not be described as permanently deleted',
-  );
+  assert.match(source, /readRecordsOwner\(\) === departingOwner/);
+  assert.match(source, /if \(safeToClearActive && durableSnapshot\) \{/);
+  assert.match(source, /snapshotCleared &&\s+accountFiles\.cleared &&\s+workspaceFiles\.cleared/);
+  assert.match(source, /cleared \? 'Account deleted' : 'Account deleted; device cleanup needs attention'/);
+  assert.doesNotMatch(source, /persist\.clearStorage/);
 });
 
 test('a throwing file lookup becomes a result, not an escaping rejection', async () => {

@@ -592,7 +592,7 @@ p.intro {
 .plans {
   display: grid;
   gap: 20px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
 }
 .plan {
@@ -669,7 +669,6 @@ p.intro {
 
 table.limits {
   width: 100%;
-  min-width: 640px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 14.5px;
@@ -917,9 +916,6 @@ table.limits tbody th {
   .steps li::after {
     display: none;
   }
-  .plans {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .site-footer .wrap {
     grid-template-columns: 1fr 1fr;
   }
@@ -928,6 +924,10 @@ table.limits tbody th {
   }
 }
 @media (max-width: 620px) {
+  table.limits th,
+  table.limits td {
+    padding: 12px 6px;
+  }
   .grid--2,
   .grid--3,
   .grid--4,

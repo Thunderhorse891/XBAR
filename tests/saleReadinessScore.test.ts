@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
-  PROOF_PACKET_THRESHOLD,
   READINESS_ACTION_CAPABILITY,
   buildSaleReadinessScore,
   readinessHeadline,
   readinessNextStep,
 } from '../src/lib/saleReadinessScore.js';
 import { ownershipDocumentReviewKey } from '../src/lib/ownershipDocumentReview.js';
+import { buildSaleHold } from '../src/lib/saleTrustEngine.js';
 import { hasRoleCapability } from '../src/lib/permissions.js';
 import { hasActiveListing } from '../src/lib/xbarPhaseTwo.js';
 import {
@@ -183,7 +183,7 @@ test('each gap names the score it reaches — "Add a current Coggins to reach 85
     ],
   );
   assert.equal(readiness.proofPacketReady, false);
-  assert.equal(readiness.proofPacketBlocker, `Reach ${PROOF_PACKET_THRESHOLD} to generate a proof packet.`);
+  assert.equal(readiness.proofPacketBlocker, 'Packet preparation: Add a current Coggins.');
 });
 
 test('a stale Coggins is a renewal and one in review is an approval, not a fresh upload', () => {
@@ -272,7 +272,7 @@ test('the proof packet follows the release gate the generated packet prints', ()
     documents: [transferFile()],
   });
   assert.equal(low.proofPacketReady, false);
-  assert.match(low.proofPacketBlocker ?? '', /Reach 85/);
+  assert.equal(low.proofPacketBlocker, 'Packet preparation: Add a current Coggins.');
 
   assert.equal(complete().proofPacketReady, true);
 });
@@ -383,54 +383,49 @@ test('each ownership action claims only what its own step earns', () => {
   assert.equal(capped.action?.gain, 3);
 });
 
-test('every roster readiness figure is the computed score, and a private listing says what to set', async () => {
+test('every roster rules label is computed for that horse, and a private listing says what to set', async () => {
   // Horses.tsx and the release gate sit behind the Vite alias, so their call
   // sites are pinned from source.
   const horses = await readFile('src/routes/Horses.tsx', 'utf8');
   assert.doesNotMatch(horses, /packet\.score/, 'no roster view reads the older packet-completeness score');
   assert.ok((horses.match(/saleReadinessById\.get\(horse\.id\)/g) ?? []).length >= 3, 'table, cards and quick review');
 
+  assert.match(horses, /assessSaleRequirements\(horse, documents\)/);
+  assert.doesNotMatch(horses, /formatPercent\(readiness|horse\.readiness\.packetStatus/);
   const gate = await readFile('src/lib/buyerPacketReleaseGate.ts', 'utf8');
   assert.match(gate, /buyerProfileStatus === 'Private'\) \{\s*blockers\.push\(PRIVATE_LISTING_BLOCKER\)/);
   assert.match(gate, /PRIVATE_LISTING_BLOCKER =\s*'Listing: [^']*asking price[^']*'/);
 });
 
-test('the profile suggests the next step from the computed score, never the stored blockers', async () => {
-  const fresh = complete({ documents: [], horse: cared([]), ownershipRecord: undefined });
-  const top = fresh.topActions[0]!;
-  assert.equal(readinessNextStep(fresh, 'COPPER CANYON'), `${top.label} to reach ${top.reach}`);
-
-  const blocked = complete({ releaseGate: { allowed: false, nextAction: 'Health cert: Attach one.' } });
-  assert.equal(readinessNextStep(blocked, 'COPPER CANYON'), 'Release gate: Health cert: Attach one.');
-
-  const ready = complete();
-  assert.equal(readinessNextStep(ready, 'COPPER CANYON'), "Generate COPPER CANYON's proof packet");
-
-  // The stored blockers are seeded at creation and never cleared, so a
-  // complete horse would still read "Registration not verified".
+test('seller instructions come from sale rules, independent of the packet threshold and release gate', async () => {
+  for (const readiness of [
+    complete(),
+    complete({ horse: cared([]) }),
+    complete({ releaseGate: { allowed: false, nextAction: 'Missing certificate' } }),
+  ]) {
+    assert.match(readinessNextStep(readiness, 'COPPER CANYON'), /Set sale rules/);
+    assert.equal(readinessHeadline(readiness).label, 'Paperwork unchecked');
+  }
+  const fresh = complete({
+    horse: makeHorse({ sale: { ...makeHorse().sale, requirements: saleRules } }),
+    documents: [],
+  });
+  assert.match(readinessNextStep(fresh, 'COPPER CANYON'), /Coggins.*Upload/);
+  assert.equal(readinessHeadline(fresh).label, 'Required before sale');
   const profile = await readFile('src/routes/AnimalProfile.tsx', 'utf8');
   assert.match(profile, /readinessNextStep\(saleReadiness, animal\.name\)/);
   assert.doesNotMatch(profile, /animal\.readiness\?\.blockers/);
 });
 
-test('"every record is in place" is said only when every record is', async () => {
-  // At 85 the packet can go out, but Care records at 0 of 15 is not "every record".
+test('seller card never describes a weighted packet score as complete sale paperwork', async () => {
   const noCare = complete({ horse: cared([]) });
   assert.equal(noCare.score, 85);
   assert.equal(noCare.proofPacketReady, true);
-  const headline = readinessHeadline(noCare);
-  assert.doesNotMatch(headline.title, /Every record/);
-  assert.equal(headline.label, 'Ready for a proof packet');
-  assert.match(headline.title, /Log a deworming and a dental float to reach 100/);
-
-  assert.deepEqual(readinessHeadline(complete()), {
-    label: 'Ready for buyers',
-    title: 'Every record a buyer checks is in place.',
-  });
-
+  assert.equal(readinessHeadline(noCare).label, 'Paperwork unchecked');
+  assert.equal(readinessHeadline(complete()).label, 'Paperwork unchecked');
   const card = await readFile('src/components/SaleReadinessCard.tsx', 'utf8');
   assert.match(card, /const headline = readinessHeadline\(readiness\);/);
-  assert.doesNotMatch(card, /Every record a buyer checks/);
+  assert.doesNotMatch(card, /Every record a buyer checks|readiness\.score|to reach|out of 100|sell faster/);
 });
 
 test('a readiness step the current role cannot finish is shown as such', async () => {
@@ -563,7 +558,12 @@ test('the Sale Packets page follows the computed verdict, with no second checkli
   assert.doesNotMatch(studio, /missing\.length/, 'nothing overrides the verdict with missing slots');
   assert.doesNotMatch(studio, /'Needs Review'/, 'a row is ready or blocked, as the gate says');
   assert.match(studio, /const state: 'Ready' \| 'Blocked' = score\.proofPacketReady \? 'Ready' : 'Blocked';/);
-  assert.match(studio, /const blockers = score\.proofPacketBlocker \? \[score\.proofPacketBlocker\] : \[\];/);
+  assert.match(studio, /const blocker = score\.proofPacketBlocker;/, 'the reason comes from the same computed verdict');
+  assert.match(
+    studio,
+    /<details className="packet-fixes">[\s\S]*?\{blocker && <p>\{blocker\}<\/p>\}/,
+    'expanding the fixes exposes the packet blocker, even with sale dates set',
+  );
 });
 
 test('a step waiting on a file still being read opens Documents where that file is shown', async () => {
@@ -637,4 +637,162 @@ test('each packet care repair preserves its record type through the medical form
     /useState<MedicalEventType>\(\s*\(\) =>[\s\S]*?medicalEventTypes\.find\(\(type\) => type === searchParams\.get\('type'\)\) \?\? 'Vet visit'/,
   );
   assert.match(medical, /type: eventType/);
+});
+
+const saleRules = {
+  saleDate: '2027-06-15',
+  pickupDate: '2027-06-18',
+  cogginsMonths: 6,
+  required: { Coggins: 'sale', 'Vet Record': 'pickup' },
+} as const;
+const collected = (collectionDate?: string, expirationDate?: string, fields: Partial<DocumentRecord> = {}) =>
+  doc('Coggins', {
+    localFileKey: 'source-1',
+    entities: {
+      collectionDate,
+      expirationDate,
+      testDate: '2026-12-17',
+      issueDate: '2026-12-18',
+      examDate: '2026-12-17',
+    },
+    ...fields,
+  });
+const assessment = (documents: DocumentRecord[], rules: NonNullable<HorseRecord['sale']['requirements']> = saleRules) =>
+  complete({
+    horse: makeHorse({ sale: { ...makeHorse().sale, requirements: rules } }),
+    documents,
+    now: new Date(2026, 11, 26, 12),
+  }).requirements;
+
+test('T3 — June 15 sale uses inclusive calendar-month collection cutoff and separates pickup', () => {
+  const onBoundary = assessment([collected('2026-12-15')]);
+  assert.equal(onBoundary.sale[0]?.status, 'meets');
+  assert.equal(onBoundary.sale[0]?.cutoff, '2026-12-15');
+  assert.equal(onBoundary.pickup[0]?.status, 'missing');
+  assert.equal(onBoundary.pickup[0]?.deadline, '2027-06-18');
+  assert.equal(onBoundary.sale.length, 1);
+  assert.equal(assessment([collected('2026-12-14')]).sale[0]?.status, 'too-old');
+  const old = collected('2026-11-15');
+  assert.equal(assessment([old]).sale[0]?.status, 'too-old');
+  assert.match(assessment([old]).sale[0]?.detail ?? '', /2026-11-15/);
+  assert.equal(assessment([old], { ...saleRules, cogginsMonths: 12 }).sale[0]?.status, 'meets');
+  assert.equal(assessment([old], { ...saleRules, saleDate: '2027-05-15' }).sale[0]?.status, 'meets');
+  const atPickup = assessment([collected('2026-12-15')], { ...saleRules, required: { Coggins: 'pickup' } });
+  assert.deepEqual(atPickup.sale, []);
+  assert.equal(atPickup.pickup[0]?.status, 'too-old');
+  assert.equal(atPickup.pickup[0]?.cutoff, '2026-12-18');
+});
+
+test('T3 — no implicit sale rules or substitution of exam, test, issue, upload or future dates', () => {
+  for (const day of [undefined, '2026-02-30', '2026-12-27', '12/16/2026', '2026-12-15Tgarbage']) {
+    assert.equal(assessment([collected(day)]).sale[0]?.status, 'unknown', String(day));
+  }
+  const unspecified = complete();
+  assert.deepEqual(unspecified.requirements.sale, []);
+  assert.match(readinessHeadline(unspecified).title, /sale rules/i);
+  for (const invalid of [
+    { cogginsMonths: undefined },
+    { saleDate: '2027-02-29' },
+    { pickupDate: '' },
+    { pickupDate: '2027-06-14' },
+    { warningDays: -1 },
+  ]) {
+    const result = assessment([collected('2026-12-15')], { ...saleRules, ...invalid });
+    assert.ok(result.error);
+    assert.deepEqual(result.sale, []);
+  }
+});
+
+test('T3 — document review, source and horse identity matter more than matching dates', () => {
+  for (const [fields, status] of [
+    [{ state: 'Queued' }, 'processing'],
+    [{ state: 'Needs Review' }, 'review'],
+    [{ state: 'Matched' }, 'review'],
+    [{ state: 'Archived' }, 'missing'],
+    [{ horseId: 'h2' }, 'missing'],
+    [{ localFileKey: undefined }, 'unavailable'],
+    [{ identityReviewRequired: true }, 'conflict'],
+    [{ batchReviewNote: 'Mixed PDF' }, 'conflict'],
+    [{ duplicateRisk: 'Possible Duplicate' }, 'review'],
+    [{ entities: { registrationNumber: '9999999', collectionDate: '2026-12-15' } }, 'conflict'],
+  ] as const) {
+    assert.equal(
+      assessment([collected('2026-12-15', undefined, fields)]).sale[0]?.status,
+      status,
+      JSON.stringify(fields),
+    );
+  }
+  const valid = collected('2026-12-16');
+  const older = collected('2026-12-14');
+  assert.equal(assessment([older, valid]).sale[0]?.documentId, valid.id);
+  assert.equal(assessment([valid, older]).sale[0]?.documentId, valid.id);
+  assert.equal(assessment([{ ...valid, state: 'Archived' }, older]).sale[0]?.status, 'too-old');
+});
+
+test('T3 — printed expiry, configured warnings and month-end cutoffs respect the relevant deadline', () => {
+  assert.equal(assessment([collected('2026-12-15', '2027-06-14')]).sale[0]?.status, 'expired');
+  assert.equal(assessment([collected('2026-12-15', '2027-06-15')]).sale[0]?.status, 'meets');
+  const near = collected('2026-12-15', '2027-06-18');
+  assert.equal(assessment([near], { ...saleRules, warningDays: 3 }).sale[0]?.status, 'expiring');
+  assert.equal(assessment([near], { ...saleRules, warningDays: 2 }).sale[0]?.status, 'meets');
+  assert.equal(
+    assessment([near], { ...saleRules, saleDate: '2027-08-31', pickupDate: '2027-09-01' }).sale[0]?.cutoff,
+    '2027-02-28',
+  );
+  assert.equal(
+    assessment([near], { ...saleRules, saleDate: '2028-08-31', pickupDate: '2028-09-01' }).sale[0]?.cutoff,
+    '2028-02-29',
+  );
+  const vet = doc('Vet Record', { localFileKey: 'vet', entities: { expirationDate: '2027-06-16' } });
+  assert.equal(assessment([vet]).pickup[0]?.status, 'expired');
+});
+
+test('T3 — stale seller corrections and date conflicts cannot establish collection', () => {
+  const stale = collected('2026-12-15', undefined, {
+    reviewedDates: { sourceKey: 'previous-original', values: { collectionDate: '2026-12-15' } },
+  });
+  assert.equal(assessment([stale]).sale[0]?.status, 'review');
+  const conflict = collected('2026-12-15');
+  conflict.entities.testDate = '2026-12-14';
+  assert.equal(assessment([conflict]).sale[0]?.status, 'conflict');
+});
+
+const saleHold = (requirements: HorseRecord['sale']['requirements'], documents: DocumentRecord[]) =>
+  buildSaleHold(
+    makeHorse({ alerts: [], sale: { ...makeHorse().sale, requirements } }),
+    [...ownershipSources(), ...documents],
+    ownership(4, 'Clear'),
+    new Date(2026, 11, 26, 12),
+  );
+
+test('sale hold uses the seller’s collection cutoff, even if the lab date meets the generic window', () => {
+  const tooOld = collected('2026-12-14');
+  const six = saleHold(saleRules, [tooOld]);
+  assert.equal(six.held, true);
+  assert.match(six.reasons.join(' '), /Coggins.*2026-12-15/);
+  assert.equal(saleHold({ ...saleRules, cogginsMonths: 12 }, [tooOld]).held, false);
+  assert.equal(saleHold(saleRules, [collected('2026-12-15')]).held, false);
+  assert.equal(saleHold(saleRules, [collected(undefined)]).held, true);
+  assert.equal(saleHold(saleRules, [collected('2026-12-15', '2027-06-14')]).held, true);
+});
+
+test('pickup documents and unrequested Coggins do not prevent a sale', () => {
+  const pickupOnly = { ...saleRules, required: { Coggins: 'pickup' } } as const;
+  assert.equal(saleHold(pickupOnly, []).held, false);
+  assert.equal(saleHold(pickupOnly, [collected('2026-12-14')]).held, false);
+  const vetOnly = { ...saleRules, required: { 'Vet Record': 'sale' } } as const;
+  assert.match(saleHold(vetOnly, []).reasons.join(' '), /Vet Record.*2027-06-15/);
+  assert.equal(saleHold(vetOnly, [doc('Vet Record', { localFileKey: 'vet' })]).held, false);
+});
+
+test('incomplete terms block the sale, while a legacy profile retains its original Coggins check', () => {
+  const recent = collected('2026-12-15');
+  for (const invalid of [{ saleDate: '' }, { cogginsMonths: undefined }, { required: {} }]) {
+    const result = saleHold({ ...saleRules, ...invalid }, [recent]);
+    assert.equal(result.held, true);
+    assert.match(result.reasons.join(' '), /sale rules/i);
+  }
+  assert.match(saleHold(saleRules, []).reasons.join(' '), /Coggins.*2027-06-15/);
+  assert.deepEqual(saleHold(undefined, []).reasons, ['Current Coggins is missing.']);
+  assert.equal(saleHold(undefined, [recent]).held, false);
 });

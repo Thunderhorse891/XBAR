@@ -120,11 +120,16 @@ test('no buyer-facing fallback names the platform when the ranch name is unset',
   assert.ok(handlerSrc.includes("|| 'A horse seller'"), 'unset business names fall back to a neutral "A horse seller"');
 });
 
-test('the verify link always prints an absolute URL', () => {
-  assert.ok(
-    /const appOrigin =[\s\S]*?'https:\/\/xbar\.app'/.test(handlerSrc),
-    'appOrigin must fall back to the canonical domain so the packet never prints a dead relative path',
-  );
+test('private masters print an absolute management link on the same trusted app origin as buyer links', async () => {
+  const { packetAppOrigin } = await import('../../api/sale-packets.js');
+  const production = 'https://xbar-horse-management-app.vercel.app';
+  assert.equal(packetAppOrigin({}), production);
+  assert.equal(packetAppOrigin({ PUBLIC_APP_URL: 'https://xbar.app' }), production);
+  assert.equal(packetAppOrigin({ VITE_PUBLIC_APP_URL: 'https://www.xbar.app/app' }), production);
+  assert.equal(packetAppOrigin({ PUBLIC_APP_URL: 'bad url' }), production);
+  assert.equal(packetAppOrigin({ PUBLIC_APP_URL: 'https://user:pass@other.example' }), production);
+  assert.ok(handlerSrc.includes('const appOrigin = packetAppOrigin();'));
+  assert.ok(handlerSrc.includes('${appOrigin}/app/sale-packets'));
 });
 
 test('the SendGrid request body uses the v3 API field names (behavioral)', async () => {

@@ -1,0 +1,503 @@
+.xs-home.ranch-home {
+  --home-gap: clamp(18px, 2.2vw, 30px);
+  display: grid;
+  gap: var(--home-gap);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+}
+.ranch-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: clamp(145px, 42vw, 234px);
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 46px);
+  color: var(--xbar-white);
+  background: var(--xbar-graphite);
+}
+.ranch-cover img,
+.ranch-cover::after {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: -1;
+}
+.ranch-cover img {
+  width: min(100%, 690px);
+  object-fit: cover;
+  object-position: 84% center;
+}
+.ranch-cover::after {
+  content: '';
+  width: min(100%, 700px);
+  background: linear-gradient(
+    90deg,
+    var(--xbar-graphite),
+    color-mix(in srgb, var(--xbar-graphite) 53%, transparent) 43%,
+    transparent 73%
+  );
+}
+.ranch-cover > div {
+  width: 59%;
+}
+.ranch-cover time {
+  display: block;
+  font: 600 clamp(11px, 1vw, 13px)/1.4 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.115em;
+  color: var(--xbar-warm-white);
+}
+.ranch-cover h1 {
+  color: var(--xbar-white);
+  margin: 9px 0 0;
+  font:
+    500 clamp(25px, 6.8vw, 51px)/1.06 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ranch-home h2,
+.ranch-home .xs-hero__headline {
+  color: var(--text);
+  margin: 0 0 12px;
+  font: 650 clamp(19px, 1.6vw, 24px)/1.2 var(--font-ui);
+  letter-spacing: -0.035em;
+}
+.ranch-actions,
+.ranch-lists {
+  display: grid;
+  gap: clamp(10px, 1.2vw, 16px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ranch-home button {
+  font-family: var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ranch-home button:focus-visible {
+  outline: 3px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.ranch-action {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 16px;
+  min-height: clamp(98px, 11vw, 134px);
+  padding: clamp(13px, 1.6vw, 22px);
+  background: var(--xbar-white);
+  border: 1px solid var(--border);
+  color: var(--accent-ink);
+  box-shadow: var(--xbar-shadow-card);
+  font-size: clamp(15px, 1.45vw, 18px);
+  font-weight: 610;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  gap: 14px;
+  text-wrap: balance;
+}
+.ranch-action__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ranch-action__top > svg:first-child {
+  color: var(--accent-edge);
+}
+.ranch-action__top > svg:last-child {
+  color: var(--xbar-steel);
+}
+.ranch-action__count {
+  font-size: 14px;
+  padding: 3px 9px;
+  background: var(--accent-ink);
+  color: var(--xbar-white);
+  border-radius: 999px;
+}
+.ranch-action--primary {
+  color: var(--xbar-white);
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
+}
+.ranch-action--primary .ranch-action__top > svg {
+  color: var(--xbar-ice);
+}
+.ranch-lists {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--home-gap);
+}
+.ranch-list {
+  box-shadow: var(--xbar-shadow-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--xbar-white);
+}
+.ranch-list__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: -9px 0 3px;
+}
+.ranch-list__title h2 {
+  margin: 0;
+}
+.ranch-list__title button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 3px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  color: var(--accent-ink);
+  background: transparent;
+}
+.ranch-list > button {
+  display: flex;
+  align-items: center;
+  min-height: 54px;
+  width: 100%;
+  padding: 12px 15px;
+  gap: 12px;
+  color: var(--accent-ink);
+  font-size: 15px;
+  text-align: left;
+  font-weight: 560;
+  line-height: 1.3;
+  background: transparent;
+  border: 0;
+}
+.ranch-list button:first-child {
+  border-radius: 16px 16px 0 0;
+}
+.ranch-list button:last-child {
+  border-radius: 0 0 16px 16px;
+}
+.ranch-list button + button {
+  border-top: 1px solid var(--border);
+}
+.ranch-list span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.ranch-list small {
+  display: block;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-weight: 450;
+}
+.ranch-list svg {
+  color: var(--xbar-steel);
+  flex-shrink: 0;
+}
+.ranch-action:active,
+.ranch-list button:active {
+  background: var(--blue-soft);
+  color: var(--accent-ink);
+}
+.ranch-action--primary:active {
+  background: var(--accent-ink-hover);
+  color: var(--xbar-white);
+}
+@media (hover: hover) {
+  .ranch-action:hover {
+    box-shadow: var(--xbar-shadow-lift);
+    border-color: var(--accent-edge);
+  }
+  .ranch-list button:hover {
+    background: var(--blue-soft);
+  }
+  .ranch-list__title button:hover {
+    text-decoration: underline;
+  }
+}
+@media (min-width: 768px) {
+  .ranch-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ranch-lists:has(> section + section) {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .ranch-lists > section:only-child .ranch-list {
+    display: flex;
+  }
+  .ranch-lists > section:only-child .ranch-list button {
+    border: 0;
+    border-radius: 14px;
+    min-height: 68px;
+  }
+  .ranch-lists > section:only-child .ranch-list button + button {
+    border-left: 1px solid var(--border);
+  }
+}
+@media (max-width: 370px) {
+  .ranch-action {
+    padding: 12px;
+    font-size: 14px;
+    gap: 10px;
+  }
+  .ranch-cover h1 {
+    font-size: 23px;
+  }
+}
+@media (max-height: 660px) and (max-width: 767px) {
+  .ranch-cover {
+    min-height: 112px;
+    padding: 14px 18px;
+  }
+  .ranch-cover h1 {
+    margin-top: 5px;
+    font-size: 22px;
+  }
+  .ranch-action {
+    min-height: 84px;
+    gap: 8px;
+    padding: 10px;
+  }
+  .xs-home.ranch-home {
+    --home-gap: 14px;
+  }
+}
+
+/* Keep the next decision and the four tools in reach on the shortest phones. */
+.ranch-home .ranch-cover {
+  background: var(--xbar-graphite);
+  box-shadow: none;
+  border-radius: 18px;
+  padding: clamp(22px, 3.5vw, 48px);
+  min-height: clamp(208px, 24vw, 300px);
+}
+.ranch-home .ranch-cover img {
+  width: 100%;
+  object-position: 76% 43%;
+}
+.ranch-home .ranch-cover::after {
+  width: 100%;
+  background: linear-gradient(90deg, rgba(11, 13, 15, 0.87), rgba(11, 13, 15, 0.55) 39%, transparent 80%);
+}
+.ranch-home .ranch-cover > div {
+  width: 68%;
+}
+.ranch-home .ranch-cover h1 {
+  font:
+    500 clamp(34px, 4vw, 62px)/1.04 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+  max-width: 17ch;
+  margin: 10px 0 18px;
+}
+.ranch-cover .cover-subject {
+  font-size: 14px;
+  color: var(--xbar-warm-white);
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  margin: 0 0 9px;
+}
+.ranch-cover .cover-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--xbar-white);
+  color: var(--xbar-graphite);
+  border-radius: 10px;
+  padding: 11px 16px;
+  border: 0;
+  font-size: 15px;
+  line-height: 1.26;
+  min-height: 46px;
+  font-weight: 660;
+  text-align: left;
+}
+.ranch-cover .cover-action svg,
+.ranch-home .inbox-action svg {
+  flex: none;
+}
+.ranch-home .seller-actions .ranch-actions {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ranch-home .seller-actions .ranch-action {
+  min-height: 116px;
+  padding: 17px 18px;
+  border-radius: 14px;
+  background: var(--xbar-white);
+  color: var(--xbar-graphite);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 5px rgba(23, 27, 32, 0.035);
+  gap: 10px;
+  justify-content: space-between;
+}
+.ranch-home .seller-actions .ranch-action .ranch-action__top > svg:first-child {
+  color: var(--accent-ink-hover);
+  padding: 7px;
+  width: 39px;
+  height: 39px;
+  background: color-mix(in srgb, var(--xbar-ice) 22%, var(--xbar-white));
+  border-radius: 12px;
+}
+.ranch-home .seller-actions .ranch-action:hover,
+.ranch-cover .cover-action:hover {
+  background: color-mix(in srgb, var(--xbar-ice) 12%, var(--xbar-white));
+  border-color: var(--accent-edge);
+}
+.ranch-home .ranch-list {
+  box-shadow: none;
+  border-radius: 15px;
+}
+.ranch-home .ranch-list button {
+  min-height: 59px;
+}
+.ranch-home .ranch-list button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ranch-home .ranch-list .inbox-action {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.inbox-action strong {
+  font-weight: 650;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  max-width: 200px;
+  color: var(--accent-ink);
+  text-align: right;
+}
+.ranch-list button > svg.inbox-conflict {
+  color: var(--danger, var(--xbar-gunmetal));
+}
+.inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+.inbox-head select {
+  max-width: 47%;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--xbar-white);
+  color: var(--xbar-graphite);
+  font-size: 16px;
+}
+.ranch-home .inbox-head h2 {
+  margin: 0;
+}
+.inbox-head h2 span {
+  font: 600 13px var(--font-ui);
+  padding: 3px 8px;
+  background: var(--accent-ink);
+  color: var(--xbar-white);
+  border-radius: 20px;
+  vertical-align: middle;
+}
+.ranch-home .inbox-more {
+  justify-content: center;
+  display: flex;
+}
+@media (max-width: 740px) {
+  .xs-home.ranch-home {
+    --home-gap: 21px;
+  }
+  .ranch-home .ranch-cover {
+    min-height: 190px;
+    border-radius: 16px;
+    padding: 21px 19px;
+  }
+  .ranch-home .ranch-cover h1 {
+    font-size: clamp(28px, 8vw, 38px);
+    margin: 8px 0 15px;
+  }
+  .ranch-home .ranch-cover img {
+    object-position: 82% 50%;
+  }
+  .ranch-home .ranch-cover .cover-action {
+    font-size: 14px;
+    min-height: 44px;
+    gap: 8px;
+    padding: 9px 13px;
+  }
+  .ranch-home .seller-actions .ranch-actions {
+    gap: 8px;
+  }
+  .ranch-home .seller-actions .ranch-action {
+    min-height: 96px;
+    gap: 6px;
+    font-size: 13px;
+    padding: 10px 3px 9px;
+    align-items: center;
+    text-align: center;
+    letter-spacing: -0.01em;
+    justify-content: flex-start;
+  }
+  .ranch-home .seller-actions .ranch-action > span:last-child {
+    max-width: 10ch;
+  }
+  .ranch-home .seller-actions .ranch-action .ranch-action__top {
+    justify-content: center;
+    position: relative;
+  }
+  .ranch-home .ranch-action__top > svg:nth-child(2) {
+    display: none;
+  }
+  .ranch-home .ranch-action__count {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    line-height: 1.1;
+    font-size: 11px;
+    background: var(--accent-ink);
+    color: white;
+  }
+  .ranch-home .ranch-list .inbox-action {
+    gap: 10px;
+    padding: 14px 12px;
+  }
+  .inbox-action strong {
+    max-width: 110px;
+    font-size: 13px;
+  }
+  .ranch-home .ranch-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 359px) {
+  .ranch-home .seller-actions .ranch-actions {
+    gap: 5px;
+  }
+  .ranch-home .seller-actions .ranch-action {
+    font-size: 11.5px;
+  }
+  .ranch-home .ranch-cover {
+    min-height: 158px;
+    padding: 16px;
+  }
+  .ranch-home .ranch-cover h1 {
+    font-size: 25px;
+  }
+}
+
+.ranch-home .inbox-action > span,
+.ranch-cover .cover-action {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}

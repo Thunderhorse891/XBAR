@@ -1,47 +1,42 @@
-import { type CSSProperties, useEffect, useMemo } from 'react';
+import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  CalendarClock,
-  Coins,
+  ArrowUpRight,
+  CalendarDays,
+  ScanLine,
+  ChartNoAxesColumn,
+  ChevronRight,
+  ClipboardCheck,
+  FileStack,
   FileWarning,
   Plus,
   ShieldCheck,
-  Sparkles,
   Stethoscope,
   Upload,
+  Users,
 } from 'lucide-react';
 import { HorsesIcon } from '@/components/icons';
-import { ActionButton } from '@/components/saas';
+import { documentsStageUrl } from '@/features/documents/pipeline';
 import { buyerFollowUpPath } from '@/lib/buyerRoutes';
 import { buildHorseDocumentActions } from '@/lib/horseDocumentActions';
-import { buildBudgetSummary, buildCareBoardRows, buildTransferGapRows } from '@/lib/dashboardOps';
+import { buildCareBoardRows, buildTransferGapRows } from '@/lib/dashboardOps';
 import { buildBankedHeadline, buildRanchFinancials } from '@/lib/profitIntelligence';
 import { formatCompactCurrency } from '@/lib/format';
 import { events, track } from '@/lib/telemetry';
-import { buildRanchReport } from '@/lib/ranchReport';
+import './Dashboard.css';
+import { sellerInbox } from '@/lib/sellerInbox';
 import { useDayKey } from '@/hooks/useDayKey';
 import { useXbarStore } from '@/store/useXbarStore';
 
 // Stagger index for the motion system; the CSS var drives each child's delay.
 const motionIndex = (index: number): CSSProperties => ({ ['--motion-index' as string]: index }) as CSSProperties;
 
-type Tone = 'danger' | 'warning' | 'info' | 'neutral';
-type Signal = {
-  key: string;
-  tone: Tone;
-  title: string;
-  meta: string;
-  chip: string;
-  to: string;
-  icon: 'coins' | 'stethoscope' | 'doc' | 'horse' | 'shield';
-  actionLabel?: string;
-};
-
 export default function Dashboard() {
   const navigate = useNavigate();
   const dayKey = useDayKey();
-  const horses = useXbarStore((s) => s.horses);
+  const allHorses = useXbarStore((s) => s.horses);
+  const horses = useMemo(() => allHorses.filter((horse) => !horse.archive), [allHorses]);
   const documents = useXbarStore((s) => s.documents);
   const ownershipRecords = useXbarStore((s) => s.ownershipRecords);
   const expenseReceipts = useXbarStore((s) => s.expenseReceipts);
@@ -51,7 +46,7 @@ export default function Dashboard() {
   const ranchName = workspaceProfile.ranchName || workspaceProfile.businessName || 'Your ranch';
   const isEmpty = horses.length === 0;
 
-  const model = useMemo(() => {
+  const { documentActions, documentGapHorseCount, reviewCount, transferGaps, careDue } = useMemo(() => {
     const documentActions = horses.flatMap((horse) =>
       buildHorseDocumentActions(
         horse,
@@ -62,34 +57,17 @@ export default function Dashboard() {
     const documentGapHorseCount = new Set(documentActions.map((action) => action.horseId)).size;
     const reviewQueue = documents.filter((d) => d.state === 'Needs Review' || d.state === 'Matched');
     const transferGaps = buildTransferGapRows(horses, ownershipRecords, documents);
-    const careBoard = buildCareBoardRows(horses, documents, expenseReceipts);
+    const careBoard = buildCareBoardRows(horses, documents, expenseReceipts, new Date(`${dayKey}T12:00:00`));
     const careDue = careBoard.filter((row) => row.signals.some((sig) => sig.status === 'due'));
-    const budget = buildBudgetSummary(expenseReceipts);
-    const activeSales = salesLeads.filter((l) => l.stage !== 'Closed');
-    const readiness = buildRanchReport(
-      { horses, documents, ownershipRecords, expenseReceipts, salesLeads },
-      new Date(`${dayKey}T12:00:00`),
-    ).readiness.average;
-    const openItems = transferGaps.length + careDue.length + reviewQueue.length;
-    return {
-      reviewQueue,
-      transferGaps,
-      careDue,
-      budget,
-      activeSales,
-      readiness,
-      openItems,
-      documentActions,
-      documentGapHorseCount,
-    };
-  }, [horses, documents, ownershipRecords, expenseReceipts, salesLeads, dayKey]);
+    return { documentActions, documentGapHorseCount, reviewCount: reviewQueue.length, transferGaps, careDue };
+  }, [horses, documents, ownershipRecords, expenseReceipts, dayKey]);
 
   // The money story on the front door — same honest engine as the Money view, so
   // the Dashboard and /financials never disagree. These are all ungated figures
   // (the rancher's own records); the deep breakdown lives on the Money page.
   const financials = useMemo(
-    () => buildRanchFinancials(horses, expenseReceipts, salesLeads),
-    [horses, expenseReceipts, salesLeads],
+    () => buildRanchFinancials(allHorses, expenseReceipts, salesLeads),
+    [allHorses, expenseReceipts, salesLeads],
   );
 
   // Money band — the front-door P&L headline, reused in both the getting-started
@@ -170,377 +148,246 @@ export default function Dashboard() {
     track(events.pageView, { surface: 'operations_console', empty: isEmpty, horses: horses.length });
   }, [isEmpty, horses.length]);
 
-  /* -------------------------------------------------- Empty (new workspace) */
-  if (isEmpty) {
-    return (
-      <div className="xs-home">
-        <section className="xs-hero">
-          <div className="xs-hero__body">
-            <div className="xs-hero__eyebrow">
-              <Sparkles size={13} /> {ranchName} · Getting started
-            </div>
-            <h1 className="xs-hero__headline">Get your horse records in order.</h1>
-            <p className="xs-hero__sub">
-              Add your first horse and its documents. XBAR keeps your health records, registration, ownership history,
-              and buyer follow-up in one place — and tells you when a horse is ready to sell.
-            </p>
-            <div className="xs-hero__actions">
-              <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
-                Add first horse
-              </ActionButton>
-              <ActionButton onClick={() => navigate('/documents?upload=1')}>Upload documents</ActionButton>
-            </div>
-          </div>
-        </section>
-
-        <div className="xs-ribbon">
-          {[
-            { v: 0, l: 'Horses', to: '/horses' },
-            { v: 0, l: 'Sale prospects', to: '/sales' },
-            { v: 0, l: 'Documents', to: '/documents' },
-            { v: 0, l: 'Buyer follow-up', to: buyerFollowUpPath() },
-            { v: '—', l: 'Readiness', to: '/reports' },
-          ].map((r) => (
-            <button key={r.l} type="button" className="xs-ribbon__item" onClick={() => navigate(r.to)}>
-              <span className="xs-ribbon__value">{r.v}</span>
-              <span className="xs-ribbon__label">{r.l}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Even before the first horse, surface real spend so the money picture is
-            never hidden (matches the Money view's overhead-only handling). */}
-        {financials.totalInvested > 0 ? moneyBand : null}
-
-        <div className="xs-homegrid">
-          <div>
-            <div className="xs-sectlabel">
-              <span className="xs-sectlabel__title">First steps</span>
-            </div>
-            {[
-              {
-                icon: <HorsesIcon width={20} height={20} />,
-                title: 'Add your first horse',
-                meta: 'Name, sex, age, and where it lives — the record everything hangs off.',
-                to: '/horses?new=1',
-              },
-              {
-                icon: <Upload size={20} />,
-                title: 'Upload documents',
-                meta: 'Coggins, registration papers, and health records — we read them and file them for you.',
-                to: '/documents?upload=1',
-              },
-              {
-                icon: <ShieldCheck size={20} />,
-                title: 'Set up your ranch',
-                meta: 'Owner, barn, and who else can help.',
-                to: '/settings',
-              },
-            ].map((s) => (
-              <button key={s.title} type="button" className="xs-signal xs-signal--info" onClick={() => navigate(s.to)}>
-                <span className="xs-signal__icon">{s.icon}</span>
-                <span className="xs-signal__body">
-                  <span className="xs-signal__title">{s.title}</span>
-                  <span className="xs-signal__meta">{s.meta}</span>
-                </span>
-                <span className="xs-signal__cta">
-                  <ArrowRight size={16} className="xs-muted" />
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="xs-intel">
-            <div className="xs-intel__head">
-              <Sparkles size={13} /> Smart Help
-            </div>
-            <div className="xs-intel__nba">
-              <div className="xs-intel__sec-label" style={{ color: 'var(--xbar-cyan-ink)' }}>
-                Start here
-              </div>
-              <div className="xs-intel__nba-title">Add your first horse</div>
-              <div className="xs-intel__nba-reason">
-                Your care tasks, documents, and sale-ready status all fill in from your own records.
-              </div>
-              <ActionButton
-                variant="primary"
-                size="sm"
-                icon={<Plus size={14} />}
-                onClick={() => navigate('/horses?new=1')}
-              >
-                Add horse
-              </ActionButton>
-            </div>
-          </div>
-        </div>
-      </div>
+  const date = new Date(`${dayKey}T12:00:00`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  const actions = [
+    { title: isEmpty ? 'Add your first horse' : 'Add horse', icon: Plus, to: '/horses?new=1', primary: true },
+    { title: 'Upload documents', icon: Upload, to: '/documents?upload=1' },
+    { title: 'Review records', icon: ClipboardCheck, to: documentsStageUrl('Review'), count: reviewCount },
+    { title: 'Sale packets', icon: FileStack, to: '/sale-packets' },
+  ];
+  const priority = useMemo(() => sellerInbox(allHorses, documents, dayKey), [allHorses, documents, dayKey]);
+  const [expanded, setExpanded] = useState(false);
+  const [selectedHorse, setSelectedHorse] = useState('');
+  const choices = useMemo(() => {
+    const owners = new Map(priority.map((item) => [item.horseId ?? '', item.horse]));
+    const counts = new Map<string, number>();
+    for (const name of owners.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return new Map(
+      Array.from(owners, ([id, name]) => [
+        id ? 'horse:' + id : 'unassigned',
+        (counts.get(name) ?? 0) > 1 && id ? name + ' · ' + id.slice(-6) : name,
+      ]),
     );
-  }
-
-  /* ------------------------------------------------------------ Populated */
-  const {
-    reviewQueue,
-    transferGaps,
-    careDue,
-    budget,
-    activeSales,
-    readiness,
-    openItems,
-    documentActions,
-    documentGapHorseCount,
-  } = model;
-
-  const signals: Signal[] = documentActions.slice(0, 3).map((action) => ({
-    key: `document-gap-${action.horseId}-${action.key}`,
-    tone: 'warning',
-    icon: 'doc',
-    title:
-      action.intent === 'upload'
-        ? `${action.horseName} needs ${action.label}`
-        : `${action.horseName}: ${action.action}`,
-    meta: `Sale-packet checklist · ${action.detail}`,
-    chip: action.intent === 'upload' ? 'Upload' : action.intent === 'review' ? 'Review' : 'View',
-    actionLabel: `${action.action} for ${action.horseName}`,
-    to: action.path,
-  }));
-  transferGaps.slice(0, 2).forEach((g) =>
-    signals.push({
-      key: `t-${g.horseId}`,
-      tone: 'danger',
-      icon: 'shield',
-      title: `Ownership documents — ${g.horseName}`,
-      meta: g.reasons.slice(0, 2).join(' · '),
-      chip: "Can't sell yet",
-      to: `/horses/${g.horseId}`,
-    }),
-  );
-  careDue.slice(0, 2).forEach((c) =>
-    signals.push({
-      key: `c-${c.horseId}`,
-      tone: 'warning',
-      icon: 'stethoscope',
-      title: `Care due — ${c.horseName}`,
-      meta:
-        c.signals
-          .filter((s) => s.status !== 'clear')
-          .map((s) => s.label)
-          .join(' · ') || 'Needs care',
-      chip: 'Due',
-      to: `/horses/${c.horseId}`,
-    }),
-  );
-  if (reviewQueue.length) {
-    signals.push({
-      key: 'docs',
-      tone: 'info',
-      icon: 'doc',
-      title: `${reviewQueue.length} document${reviewQueue.length === 1 ? '' : 's'} to review`,
-      meta: reviewQueue
-        .slice(0, 3)
-        .map((d) => d.title)
-        .join(' · '),
-      chip: 'Check',
-      to: '/documents',
-    });
-  }
-  if (!signals.length) {
-    signals.push({
-      key: 'clear',
-      tone: 'neutral',
-      icon: 'horse',
-      title: 'Everything looks good',
-      meta: 'No missing documents, overdue care, or documents waiting for review.',
-      chip: 'All set',
-      to: '/horses',
-    });
-  }
-
-  const primary = signals[0];
-  const heroLine = primary.key.startsWith('document-gap-') ? (
-    <>{primary.title}.</>
-  ) : primary.tone === 'danger' ? (
-    <>
-      Missing documents are holding up a sale — <em>{transferGaps.length} to finish</em>.
-    </>
-  ) : primary.tone === 'warning' ? (
-    <>
-      {careDue.length} horse{careDue.length === 1 ? '' : 's'} need care today.
-    </>
-  ) : primary.tone === 'info' ? (
-    <>
-      {reviewQueue.length} document{reviewQueue.length === 1 ? '' : 's'} need review.
-    </>
-  ) : (
-    <>Everything looks good across {horses.length} horses.</>
-  );
-
-  const iconFor = (k: Signal['icon']) =>
-    k === 'coins' ? (
-      <Coins size={20} />
-    ) : k === 'stethoscope' ? (
-      <Stethoscope size={20} />
-    ) : k === 'doc' ? (
-      <FileWarning size={20} />
-    ) : k === 'shield' ? (
-      <ShieldCheck size={20} />
-    ) : (
-      <HorsesIcon width={20} height={20} />
-    );
-
-  const ribbon = [
-    { v: horses.length, l: 'Horses', to: '/horses' },
-    { v: activeSales.length, l: 'For sale', to: '/sales' },
-    { v: reviewQueue.length, l: 'Needs Review', to: '/documents', warn: reviewQueue.length > 0 },
+  }, [priority]);
+  const filter = choices.has(selectedHorse) ? selectedHorse : '';
+  const focus = filter
+    ? priority.filter((item) => filter === (item.horseId ? 'horse:' + item.horseId : 'unassigned'))
+    : priority;
+  const activeDocs = documents.filter((doc) => doc.state !== 'Archived');
+  const documentCount = activeDocs.length;
+  const todo = focus[0];
+  const topAction = todo
+    ? { text: todo.label, to: todo.to, context: choices.get(todo.horseId ? 'horse:' + todo.horseId : 'unassigned') }
+    : isEmpty
+      ? { text: 'Add a horse', to: '/horses?new=1', context: '' }
+      : documentCount === 0
+        ? {
+            text: 'Upload a record',
+            to:
+              horses.length === 1
+                ? '/documents?upload=1&from=home&horse=' + encodeURIComponent(horses[0].id)
+                : '/documents?upload=1',
+            context: horses.length === 1 ? horses[0].name : '',
+          }
+        : { text: 'Check sale rules', to: '/sale-packets', context: '' };
+  const tasks = [
+    ...documentActions
+      .filter((a) => !horses.find((h) => h.id === a.horseId)?.sale?.requirements && a.intent === 'upload')
+      .slice(0, 2)
+      .map((action) => ({
+        key: `doc-${action.horseId}-${action.key}`,
+        icon: FileWarning,
+        name: action.horseName,
+        label: action.action,
+        to: action.path,
+      })),
+    ...transferGaps.slice(0, 2).map((gap) => ({
+      key: `ownership-${gap.horseId}`,
+      icon: ShieldCheck,
+      name: gap.horseName,
+      label: 'Check ownership',
+      to: `/horses/${gap.horseId}`,
+    })),
+    ...careDue.slice(0, 2).map((row) => ({
+      key: `care-${row.horseId}`,
+      icon: Stethoscope,
+      name: row.horseName,
+      label:
+        row.signals
+          .filter((signal) => signal.status === 'due')
+          .map((signal) => signal.label)
+          .join(' · ') || 'Care due',
+      to: `/horses/${row.horseId}`,
+    })),
+  ];
+  const shortcuts = [
+    { label: 'My horses', icon: HorsesIcon, to: '/horses', count: horses.length },
     {
-      v: documentGapHorseCount,
-      l: 'Missing documents',
-      to: '/horses?documents=missing',
-      danger: documentGapHorseCount > 0,
+      label: 'Buyer follow-up',
+      icon: Users,
+      to: buyerFollowUpPath(),
+      count: salesLeads.filter((lead) => lead.stage !== 'Closed').length,
     },
-    { v: `${readiness}%`, l: 'Record readiness', to: '/reports' },
+    { label: 'Reports', icon: ChartNoAxesColumn, to: '/reports' },
   ];
 
   return (
-    <div className="xs-home">
-      <section className="xs-hero">
-        <div className="xs-hero__body">
-          <div className="xs-hero__eyebrow">
-            <Sparkles size={13} /> {ranchName} · Dashboard
-          </div>
-          <h1 className="xs-hero__headline">Your ranch at a glance.</h1>
-          <p className="xs-hero__status">{heroLine}</p>
-          <p className="xs-hero__sub">
-            {documentActions.length > 0
-              ? `${documentGapHorseCount} horse${documentGapHorseCount === 1 ? ' has' : 's have'} missing or unreviewed sale-packet documents. Open a requirement to work on that horse.`
-              : openItems > 0
-                ? `${openItems} thing${openItems === 1 ? '' : 's'} need attention. Start with what's most likely to hold up a sale or a horse's care.`
-                : `Nothing needs attention right now. ${activeSales.length} buyer${activeSales.length === 1 ? '' : 's'} in progress.`}
-          </p>
-          <div className="xs-hero__actions">
-            <ActionButton variant="primary" icon={<ArrowRight size={15} />} onClick={() => navigate(primary.to)}>
-              {primary.actionLabel ?? 'Review priority'}
-            </ActionButton>
-            <ActionButton onClick={() => navigate('/horses')}>Horses</ActionButton>
-            <ActionButton variant="ghost" onClick={() => navigate('/reports')}>
-              Ready-to-sell report
-            </ActionButton>
-          </div>
-        </div>
-      </section>
-
-      <div className="xs-ribbon motion-stagger">
-        {ribbon.map((r, i) => (
-          <button
-            key={r.l}
-            type="button"
-            className="xs-ribbon__item"
-            style={motionIndex(i)}
-            onClick={() => navigate(r.to)}
-          >
-            <span
-              className={`xs-ribbon__value${r.warn ? ' xs-ribbon__value--warn' : ''}${r.danger ? ' xs-ribbon__value--danger' : ''}`}
-            >
-              {r.v}
-            </span>
-            <span className="xs-ribbon__label">{r.l}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Money on the front door — is the operation making money? Reuses the Money
-          view's engine so the two never disagree. Tap through for the full P&L. */}
-      {moneyBand}
-
-      <div className="xs-homegrid">
+    <div className="xs-home ranch-home">
+      <header className="ranch-cover">
+        <img alt="" src="/ranch-cover.webp" fetchPriority="high" />
         <div>
-          <div className="xs-sectlabel">
-            <span className="xs-sectlabel__title">Needs your attention</span>
-            <button type="button" className="xs-card__link" onClick={() => navigate('/today')}>
-              See all tasks
-            </button>
-          </div>
-          {signals.map((s) => (
+          <time dateTime={dayKey}>{date}</time>
+          <h1>{ranchName}</h1>
+          {topAction.context && <span className="cover-subject">{topAction.context}</span>}
+          <button className="cover-action" type="button" onClick={() => navigate(topAction.to)}>
+            {topAction.text}
+            <ArrowRight size={17} aria-hidden />
+          </button>
+        </div>
+      </header>
+      <section className="seller-actions">
+        <h2 id="quick-actions" className="xs-hero__headline">
+          Quick actions
+        </h2>
+        <div role="group" aria-labelledby="quick-actions" className="ranch-actions">
+          {actions.map(({ title, icon: Icon, to, primary, count }) => (
             <button
-              key={s.key}
               type="button"
-              className={`xs-signal xs-signal--${s.tone === 'neutral' ? 'info' : s.tone}`}
-              onClick={() => navigate(s.to)}
+              key={to}
+              className={`ranch-action motion-lift${primary ? ' ranch-action--primary' : ''}`}
+              onClick={() => navigate(to)}
             >
-              <span
-                className={`xs-signal__icon${s.tone === 'danger' ? ' xs-signal__icon--danger' : s.tone === 'warning' ? ' xs-signal__icon--warning' : ''}`}
-              >
-                {iconFor(s.icon)}
+              <span className="ranch-action__top">
+                <Icon size={25} strokeWidth={1.85} aria-hidden="true" />
+                {count ? (
+                  <span className="ranch-action__count" aria-label={`${count} pending`}>
+                    {count}
+                  </span>
+                ) : (
+                  <ArrowUpRight size={17} aria-hidden="true" />
+                )}
               </span>
-              <span className="xs-signal__body">
-                <span className="xs-signal__title">{s.title}</span>
-                <span className="xs-signal__meta">{s.meta}</span>
-              </span>
-              <span className="xs-signal__cta">
-                <span
-                  className={`xs-chip xs-chip--${s.tone === 'danger' ? 'danger' : s.tone === 'warning' ? 'warning' : s.tone === 'info' ? 'info' : 'success'}`}
-                >
-                  {s.chip}
-                </span>
-              </span>
+              <span>{title}</span>
             </button>
           ))}
         </div>
-
-        <div className="xs-intel">
-          <div className="xs-intel__head">
-            <Sparkles size={13} /> Smart Help
+      </section>
+      {priority.length > 0 && (
+        <section className="seller-queue" aria-labelledby="seller-queue-heading">
+          <div className="inbox-head">
+            <h2 id="seller-queue-heading">
+              Up next <span>{focus.length}</span>
+            </h2>
+            {choices.size > 1 && (
+              <select
+                aria-label="Filter actions by horse"
+                value={filter}
+                onChange={(e) => {
+                  setSelectedHorse(e.target.value);
+                  setExpanded(false);
+                }}
+              >
+                <option value="">All horses</option>
+                {Array.from(choices, ([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-          <div className="xs-intel__nba">
-            <div className="xs-intel__sec-label" style={{ color: 'var(--xbar-cyan-ink)' }}>
-              Start here
-            </div>
-            <div className="xs-intel__nba-title">{primary.title}</div>
-            <div className="xs-intel__nba-reason">{primary.meta}</div>
-            <ActionButton
-              variant="primary"
-              size="sm"
-              icon={<ArrowRight size={14} />}
-              onClick={() => navigate(primary.to)}
-            >
-              Take care of it
-            </ActionButton>
+          <div className="ranch-list">
+            {(expanded ? focus : focus.slice(0, 3)).map((item) => {
+              const Icon = item.kind === 'conflict' ? FileWarning : item.deadline ? CalendarDays : ScanLine;
+              return (
+                <button type="button" className="inbox-action" key={item.id} onClick={() => navigate(item.to)}>
+                  <Icon className={'inbox-' + item.kind} size={22} aria-hidden />
+                  <span>
+                    {choices.get(item.horseId ? 'horse:' + item.horseId : 'unassigned')}
+                    <small>
+                      {item.reason}
+                      {item.deadline
+                        ? ' · ' +
+                          new Date(item.deadline + 'T12:00:00').toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })
+                        : ''}
+                    </small>
+                  </span>
+                  <strong>
+                    {item.label}
+                    <ArrowRight size={14} aria-hidden />
+                  </strong>
+                </button>
+              );
+            })}
+            {focus.length > 3 && (
+              <button
+                className="inbox-more"
+                type="button"
+                onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
+              >
+                {expanded ? 'Show less' : 'View all ' + focus.length + ' actions'}
+              </button>
+            )}
           </div>
-          <div className="xs-intel__sec">
-            <div className="xs-intel__sec-label">Documents &amp; care</div>
-            <div className="xs-intel__line">
-              <ShieldCheck size={14} />
-              <span>
-                {transferGaps.length} horse{transferGaps.length === 1 ? '' : 's'} with missing ownership documents
-              </span>
+        </section>
+      )}
+      <div className="ranch-lists">
+        {(documentGapHorseCount > 0 || tasks.length > 0) && (
+          <section>
+            <div className="ranch-list__title">
+              <h2>Ranch checks</h2>
+              <button type="button" onClick={() => navigate('/today')}>
+                All tasks <ChevronRight size={15} aria-hidden="true" />
+              </button>
             </div>
-            <div className="xs-intel__line">
-              <Stethoscope size={14} />
-              <span>
-                {careDue.length} horse{careDue.length === 1 ? '' : 's'} with care due
-              </span>
+            <div className="ranch-list">
+              {documentGapHorseCount > 0 && (
+                <button type="button" onClick={() => navigate('/horses?documents=missing')}>
+                  <FileWarning size={20} aria-hidden="true" />
+                  <span>Missing documents</span>
+                  <small>
+                    {documentGapHorseCount} {documentGapHorseCount === 1 ? 'horse' : 'horses'}
+                  </small>
+                  <ChevronRight size={17} aria-hidden="true" />
+                </button>
+              )}
+              {tasks.map(({ key, icon: Icon, name, label, to }) => (
+                <button type="button" key={key} onClick={() => navigate(to)}>
+                  <Icon size={20} aria-hidden="true" />
+                  <span>
+                    {label}
+                    <small>{name}</small>
+                  </span>
+                  <ChevronRight size={17} aria-hidden="true" />
+                </button>
+              ))}
             </div>
-            <div className="xs-intel__line">
-              <FileWarning size={14} />
-              <span>
-                {reviewQueue.length} document{reviewQueue.length === 1 ? '' : 's'} to review
-              </span>
-            </div>
+          </section>
+        )}
+        <section>
+          <h2>My ranch</h2>
+          <div className="ranch-list">
+            {shortcuts.map(({ label, icon: Icon, to, count }) => (
+              <button type="button" key={to} onClick={() => navigate(to)}>
+                <Icon width={20} height={20} aria-hidden="true" />
+                <span>{label}</span>
+                {count ? <small>{count}</small> : null}
+                <ChevronRight size={17} aria-hidden="true" />
+              </button>
+            ))}
           </div>
-          <div className="xs-intel__sec">
-            <div className="xs-intel__sec-label">Selling &amp; costs</div>
-            <div className="xs-intel__line">
-              <Coins size={14} />
-              <span>
-                {activeSales.length} buyer{activeSales.length === 1 ? '' : 's'} in progress
-              </span>
-            </div>
-            <div className="xs-intel__line">
-              <CalendarClock size={14} />
-              <span>{formatCompactCurrency(budget.total)} spent this month</span>
-            </div>
-          </div>
-        </div>
+        </section>
       </div>
+      {expenseReceipts.length > 0 || financials.soldCount > 0 || financials.totalInvested > 0 ? moneyBand : null}
     </div>
   );
 }

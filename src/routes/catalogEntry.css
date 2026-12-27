@@ -1,0 +1,311 @@
+body .clean-entry-shell:is(.catalog-entry, .catalog-setup, .catalog-reset) {
+  background: var(--seller-paper);
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(14px, 3vw, 52px);
+}
+body .catalog-entry .clean-login-layout,
+body .catalog-reset .clean-login-layout,
+body .catalog-setup .clean-setup-layout {
+  overflow: hidden;
+  min-height: 0;
+  box-shadow: 0 18px 65px rgba(23, 27, 32, 0.08);
+  border: 1px solid var(--seller-line);
+  border-radius: 24px;
+  gap: 0;
+  background: var(--xbar-white);
+  width: min(1030px, 100%);
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+}
+body .catalog-entry .clean-login-layout--confirmation,
+body .catalog-reset .clean-login-layout {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(490px, 100%);
+}
+body .catalog-entry .clean-login-visual,
+body .catalog-setup .clean-auth-card--intro {
+  background:
+    linear-gradient(180deg, rgba(11, 13, 15, 0.16) 25%, rgba(11, 13, 15, 0.88)),
+    url('/ranch-cover.webp') 89% 50% / cover var(--xbar-graphite);
+  padding: 35px;
+  border-radius: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 18px;
+  min-height: 0;
+  box-shadow: none;
+}
+body .catalog-entry .clean-login-layout--confirmation .clean-login-visual {
+  display: none;
+}
+body .catalog-entry .clean-login-visual__art-frame {
+  display: flex;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto;
+  margin: 0 0 auto;
+  place-items: start;
+}
+body .catalog-entry .clean-login-visual .clean-login-visual__art {
+  position: static;
+  width: 110px;
+  height: auto;
+  max-width: 100%;
+  margin: 0;
+  mask-image: none;
+  box-shadow: 0 0 0 1px var(--workspace-dark-border);
+}
+body .catalog-entry .clean-login-visual__copy {
+  padding: 0;
+  gap: 12px;
+  position: static;
+  margin: 0;
+  width: 100%;
+}
+body .catalog-entry .clean-login-visual__copy h2 {
+  font:
+    500 clamp(36px, 4.5vw, 61px)/1.03 Georgia,
+    serif;
+  max-width: 9.5ch;
+  text-wrap: balance;
+  margin: 0;
+}
+body .catalog-entry .clean-login-visual__copy p,
+body .catalog-entry .clean-login-capabilities li {
+  color: var(--xbar-warm-white);
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0;
+}
+body .catalog-entry .clean-login-capabilities {
+  display: flex;
+  gap: 15px;
+  padding-top: 15px;
+  margin: 0;
+  border-color: var(--workspace-dark-border);
+}
+body .catalog-entry .clean-login-capabilities li {
+  font-size: 13px;
+}
+body .catalog-entry .clean-auth-card--login,
+body .catalog-reset .clean-auth-card--login,
+body .catalog-setup .clean-auth-card--wide {
+  padding: clamp(25px, 3.5vw, 48px);
+  background: var(--xbar-white);
+  border: 0;
+  border-radius: 0;
+  gap: 21px;
+  box-shadow: none;
+  margin: 0;
+  width: 100%;
+}
+body .catalog-entry .clean-auth-card--login > .clean-brand {
+  display: none;
+}
+body .catalog-entry .clean-login-layout--confirmation .clean-auth-card--login > .clean-brand {
+  display: inline-flex;
+}
+body .clean-entry-shell:is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-auth-card__header :is(h1, h2) {
+  font: 650 clamp(28px, 3.4vw, 38px)/1.08 var(--font-ui);
+  letter-spacing: -0.045em;
+  text-transform: none;
+  margin: 0;
+  color: var(--accent-ink);
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-auth-card__header {
+  gap: 7px;
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-auth-card__header > span {
+  font-size: 15px;
+  line-height: 1.4;
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-form {
+  gap: 16px;
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-form input:not([type='checkbox']) {
+  background: var(--xbar-white);
+  border: 1px solid var(--xbar-silver);
+  min-height: 50px;
+  font-size: 16px;
+  border-radius: 11px;
+  box-shadow: none;
+  color: var(--xbar-graphite);
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-form input:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+body :is(.catalog-entry, .catalog-reset, .catalog-setup) .clean-primary-button {
+  min-height: 52px;
+  background: var(--accent-ink);
+  color: var(--xbar-white);
+  border-radius: 12px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+  box-shadow: none;
+  font-size: 16px;
+}
+body .catalog-entry .clean-auth-footer {
+  gap: 6px;
+  margin: 0;
+  padding-top: 12px;
+}
+body .catalog-entry .clean-auth-footer div button {
+  color: var(--seller-action);
+  font-weight: 700;
+}
+body .catalog-entry .clean-auth-footer nav {
+  border-top: 1px solid var(--seller-line);
+}
+body .catalog-entry .clean-auth-footer nav a {
+  font-size: 12px;
+  font-weight: 500;
+}
+body .catalog-setup .clean-setup-layout {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+}
+body .catalog-setup .clean-auth-card--intro {
+  color: var(--xbar-white);
+  background-position: 81% center;
+  min-height: 500px;
+  border: 0;
+}
+body .catalog-setup .clean-auth-card--intro .clean-brand {
+  margin-bottom: auto;
+}
+body
+  .catalog-setup
+  .clean-auth-card--intro
+  :is(.clean-brand small, .clean-auth-card__header h1, .clean-action-stack span) {
+  color: var(--xbar-white) !important;
+}
+body .catalog-setup .clean-auth-card--intro .clean-auth-card__header h1 {
+  font:
+    500 clamp(29px, 3.3vw, 44px)/1.04 Georgia,
+    serif;
+}
+body .catalog-setup .clean-auth-card--intro a.clean-secondary-button {
+  min-height: 44px;
+  background: none;
+  border: 0;
+  justify-content: start;
+  width: max-content;
+  color: var(--xbar-white);
+  padding: 0;
+}
+body .catalog-setup .clean-step-list {
+  display: none;
+}
+body .catalog-setup .clean-form-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+body .catalog-setup .setup-optionals {
+  border-block: 1px solid var(--seller-line);
+}
+body .catalog-setup .setup-optionals summary {
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--accent-ink);
+  padding: 17px 0;
+  font-weight: 600;
+}
+body .catalog-setup .setup-optionals summary small {
+  color: var(--xbar-steel);
+  font-weight: 450;
+  margin-left: 7px;
+}
+body .catalog-setup .setup-optionals[open] {
+  padding-bottom: 16px;
+}
+@media (max-width: 800px) {
+  body .clean-entry-shell:is(.catalog-entry, .catalog-setup, .catalog-reset) {
+    padding: 0;
+    align-items: start;
+    background: var(--xbar-white);
+  }
+  body .catalog-entry .clean-login-layout,
+  body .catalog-reset .clean-login-layout,
+  body .catalog-setup .clean-setup-layout {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* The confirmation card stands alone. Keep its single grid track active
+     across the breakpoint instead of switching it to the stacked form. */
+  body .catalog-entry .clean-login-layout--confirmation {
+    display: grid;
+  }
+  body .catalog-entry .clean-login-visual {
+    padding: 17px 22px 19px;
+    background-position: 74% 38%;
+    min-height: 148px;
+    gap: 10px;
+    background-image: linear-gradient(90deg, rgba(11, 13, 15, 0.68), transparent 88%), url('/ranch-cover.webp');
+  }
+  body .catalog-entry .clean-login-visual .clean-login-visual__art {
+    width: 84px;
+    height: 47px;
+  }
+  body .catalog-entry .clean-login-visual__copy h2 {
+    max-width: 12ch;
+    font-size: 29px;
+  }
+  body .catalog-entry .clean-login-visual__copy p,
+  body .catalog-entry .clean-login-capabilities {
+    display: none;
+  }
+  body .catalog-entry .clean-auth-card--login,
+  body .catalog-reset .clean-auth-card--login,
+  body .catalog-setup .clean-auth-card--wide {
+    padding: 23px 21px;
+    gap: 16px;
+  }
+  body .catalog-setup .clean-auth-card--intro {
+    padding: 14px 20px 13px;
+    min-height: 145px;
+    gap: 8px;
+    background-position: 75% 44%;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-auth-card__header {
+    order: -1;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-auth-card__header h1 {
+    font-size: 26px;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-action-stack {
+    gap: 8px;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-action-stack span {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-action-stack button {
+    min-height: 44px;
+  }
+  body .catalog-setup .clean-auth-card--intro .clean-brand {
+    display: none;
+  }
+  body .catalog-setup .clean-auth-card--intro a.clean-secondary-button {
+    font-size: 13px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 540px) {
+  body .catalog-setup .clean-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

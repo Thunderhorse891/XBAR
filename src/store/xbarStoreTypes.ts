@@ -5,6 +5,7 @@ import type {
   BreedingEconomics,
   BuyerRoomEvent,
   DocumentRecord,
+  ReviewedDates,
   ExpenseReceipt,
   HorseNote,
   HorseRecord,
@@ -39,9 +40,21 @@ import type {
   NewHorseInput,
 } from '@/store/xbarStoreLogic';
 
+export type DocumentFileProgress = {
+  id: string;
+  name: string;
+  status:
+    'Preparing' | 'Uploading' | 'Checking saved file' | 'Saved' | 'Only on this device' | 'Retry' | 'Record pending';
+  review?: DocumentRecord['state'];
+};
 export type ActionResult = {
+  files?: DocumentFileProgress[];
   ok: boolean;
   message: string;
+  /** Records were retained, but original files or their cloud references need attention. */
+  warning?: boolean;
+  /** True only after original-file Storage acknowledgement and scoped relational readback. */
+  cloudSaved?: boolean;
   id?: string;
   createdHorseIds?: string[];
   duplicateCount?: number;
@@ -72,6 +85,8 @@ export type HorsePatch = Partial<
 > & { askPrice?: number; sire?: string; dam?: string };
 
 export type DocumentIntakeProgress = {
+  retryKey?: string;
+  files?: DocumentFileProgress[];
   processed: number;
   total: number;
   phase: string;
@@ -133,7 +148,13 @@ export type XbarStore = {
   removeWorkspaceMember: (memberId: string) => Promise<ActionResult>;
   addHorse: (input: NewHorseInput) => ActionResult;
   createDocumentIntake: (input: DocumentIntakeInput) => Promise<ActionResult>;
-  reviewDocument: (documentId: string, horseId?: string, keepDuplicate?: boolean) => ActionResult;
+  retryDocumentUpload: (key: string) => Promise<ActionResult>;
+  reviewDocument: (
+    documentId: string,
+    horseId?: string,
+    keepDuplicate?: boolean,
+    dates?: ReviewedDates,
+  ) => ActionResult;
   createHorseFromDocument: (documentId: string) => ActionResult;
   discardDocument: (documentId: string) => ActionResult;
   uploadHorseMedia: (input: MediaUploadInput) => Promise<ActionResult>;
@@ -186,6 +207,11 @@ export type XbarStore = {
   deleteBreedingEvent: (horseId: string, eventId: string) => ActionResult;
   updateHorseLocation: (horseId: string, patch: LocationPatch) => ActionResult;
   updateHorse: (horseId: string, patch: HorsePatch) => ActionResult;
+  setSaleRequirements: (
+    horseId: string,
+    requirements: NonNullable<HorseRecord['sale']['requirements']>,
+    previous: HorseRecord['sale']['requirements'],
+  ) => ActionResult;
   /*
    * Give back the names of horses that were created named by their
    * registration number. Takes the ids to repair, never the names: the
