@@ -1274,10 +1274,14 @@ test('a second chip in a source list blocks facts and approval without altering 
   expect(initialState).toBe('Matched');
   await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
   await expect(
-    page.getByText('The source microchip conflicts with this horse. Review the original and correct the record.', {
-      exact: true,
-    }),
+    // The toast repeats the conflict while visible. Verify the durable notice in the file being reviewed.
+    actions
+      .getByRole('status')
+      .getByText('The source microchip conflicts with this horse. Review the original and correct the record.', {
+        exact: true,
+      }),
   ).toBeVisible();
+  await expect(page.getByText('Facts need review', { exact: true })).toBeVisible();
   await actions.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Approval blocked', { exact: true })).toBeVisible();
   await expect(actions).toBeVisible();
