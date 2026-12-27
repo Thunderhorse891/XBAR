@@ -506,3 +506,85 @@ test('public pages do not promise an unverified purchase or attach a paid plan t
     /set up your workspace without a card|completes the plan change through secure Stripe checkout/,
   );
 });
+
+test('only both verified live prices permit a neutral sign-in message on public pages', async () => {
+  const { hasVerifiedCatalog } = await load('scripts/marketing/checkout-availability.mjs');
+  const { buildMarketingPages } = await load('scripts/marketing/pages.mjs');
+  const { renderPage } = await load('scripts/marketing/render.mjs');
+  const env = {
+    VERCEL_ENV: 'production',
+    VITE_MANAGED_BILLING_ENABLED: 'true',
+    MANAGED_BILLING_ENABLED: 'true',
+    STRIPE_SECRET_KEY: 'sk_live_placeholder',
+    STRIPE_ACCOUNT_ID: 'acct_sample',
+    STRIPE_WEBHOOK_SECRET: 'whsec_sample',
+    STRIPE_PRICE_ID_PROFESSIONAL: 'price_professional',
+    STRIPE_PRICE_ID_RANCH_OPS: 'price_ops',
+    VITE_SUPABASE_URL: 'https://qa.example.test',
+    VITE_SUPABASE_ANON_KEY: 'fake-anon',
+    SUPABASE_SERVICE_ROLE_KEY: 'fake-service',
+  };
+  let connections = 0;
+  function fakeStripe(amount = 4999, account = env.STRIPE_ACCOUNT_ID, charges = true) {
+    return () => {
+      connections++;
+      return {
+        accounts: { retrieve: async () => ({ id: account, charges_enabled: charges }) },
+        prices: {
+          retrieve: async (id: string) => ({
+            id,
+            active: true,
+            livemode: true,
+            type: 'recurring',
+            billing_scheme: 'per_unit',
+            currency: 'usd',
+            unit_amount: id === 'price_professional' ? 1999 : amount,
+            recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+            product: { active: true },
+          }),
+        },
+      };
+    };
+  }
+
+  for (const override of [
+    { VERCEL_ENV: 'preview' },
+    { STRIPE_SECRET_KEY: 'sk_test_dummy' },
+    { STRIPE_WEBHOOK_SECRET: '' },
+    { STRIPE_ACCOUNT_ID: '' },
+    { VITE_MANAGED_BILLING_ENABLED: 'false' },
+    { MANAGED_BILLING_ENABLED: 'false' },
+    { STRIPE_PRICE_ID_RANCH_OPS: 'price_professional' },
+    { SUPABASE_URL: 'https://different.example.test' },
+    { SUPABASE_SERVICE_ROLE_KEY: '' },
+  ])
+    assert.equal(await hasVerifiedCatalog({ ...env, ...override }, fakeStripe()), false);
+  assert.equal(connections, 0);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(7900)), false);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(4999, 'acct_other')), false);
+  assert.equal(await hasVerifiedCatalog(env, fakeStripe(4999, 'acct_sample', false)), false);
+  assert.equal(
+    await hasVerifiedCatalog(env, () => {
+      throw new Error('offline');
+    }),
+    false,
+  );
+  const verified = await hasVerifiedCatalog(env, fakeStripe());
+  assert.equal(verified, true);
+
+  for (const ready of [false, verified]) {
+    const pages: MarketingPage[] = buildMarketingPages(ready);
+    const pricing = pages.find((page) => page.path === '/pricing')!;
+    const home = pages.find((page) => page.path === '/')!;
+    const message = ready ? 'Sign in to check upgrade availability.' : 'Paid upgrades are not available yet.';
+    assert.ok(pricing.description.includes(message));
+    assert.ok(home.body.includes(message));
+    assert.ok(pricing.body.includes('5 horses and 250 documents'));
+    assert.ok(pricing.body.includes('Sale packet exports and private buyer links require Professional or higher.'));
+    assert.equal(pricing.body.split(message).length - 1, 2, 'callout and FAQ agree');
+    const html = renderPage(pricing);
+    assert.ok(html.includes('"text":"' + message), 'structured FAQ agrees');
+    assert.doesNotMatch(html, /sk_live_|whsec_|acct_sample|price_professional|price_ops|fake-service/);
+    if (ready) assert.doesNotMatch(html + home.body, /Paid upgrades are not available yet|planned new subscriptions/i);
+  }
+});

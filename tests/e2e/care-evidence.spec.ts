@@ -220,3 +220,68 @@ test('T3 — sale rules survive reload and use collection date from a reviewed P
   await panel.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: testInfo.outputPath('t3-desktop-twelve-month.png') });
 });
+
+test('phone seller can reopen one approved Coggins, check an unknown date and correct it without a second upload', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T18:00:00Z'));
+  await bootstrapWorkspace(page);
+  await seedHorse(page, 'Copper Canyon');
+  const profile = page.url();
+  const horseId = new URL(profile).pathname.split('/').at(-1)!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = page.getByRole('region', { name: 'Sale paperwork' });
+  const sale = page.getByRole('region', { name: 'Required before sale' });
+  await panel.getByRole('button', { name: 'Set sale rules' }).click();
+  await panel.getByLabel('Sale date').fill('2027-06-15');
+  await panel.getByRole('combobox', { name: 'Coggins', exact: true }).selectOption('sale');
+  await panel.getByLabel('Coggins collection window').selectOption('6');
+  await panel.getByRole('button', { name: 'Save sale rules' }).click();
+  await expect(panel.getByText('Sale rules saved on this device.')).toBeVisible();
+  await page.goto('/app');
+  await page.locator('.inbox-action').filter({ hasText: 'Upload Coggins' }).click();
+  await expect(page.getByRole('button', { name: 'Back to home' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Return to sale packet' })).toHaveCount(0);
+  await page.locator('#documents-intake input[type="file"]').setInputFiles({
+    name: 'coggins-unknown.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      'COGGINS\nHorse Name: COPPER CANYON\nDate blood drawn: unclear\nTest Date: 2026-12-18\nIssue Date: 2026-12-20',
+    ),
+  });
+  await page.getByRole('button', { name: 'Add docs', exact: true }).click();
+  await page.getByRole('tab', { name: /^3\. Review/ }).click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.getByText('Document approved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to home' }).click();
+  const task = page.locator('.inbox-action').filter({ hasText: 'Review Coggins' });
+  await expect(task).toContainText('Unknown');
+  await task.click();
+  const correction = page.getByRole('region', { name: 'Review approved dates' });
+  await expect(correction).toBeFocused();
+  const link = new URL(page.url());
+  expect(link.searchParams.get('horse')).toBe(horseId);
+  expect(link.searchParams.get('record')).toBeTruthy();
+  await correction.getByText('Check source and dates').click();
+  const date = correction.getByLabel('Collection date');
+  await expect(date).toHaveValue('');
+  await date.fill('2026-12-14');
+  await correction.getByRole('button', { name: 'Cancel' }).click();
+  await expect(date).toHaveValue('');
+  await page.goto(profile);
+  await expect(sale).toContainText('Unknown');
+  await sale.getByRole('button', { name: 'Check original' }).click();
+  await expect(correction).toBeFocused();
+  expect(new URL(page.url()).searchParams.get('record')).toBe(link.searchParams.get('record'));
+  await correction.getByText('Check source and dates').click();
+  await date.fill('2026-12-15');
+  await correction.getByRole('button', { name: 'Approve dates' }).click();
+  await expect(page.getByText('Dates approved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to horse' }).click();
+  await expect(sale).toContainText('Meets rule');
+  await page.reload();
+  await expect(sale).toContainText('Collected 2026-12-15');
+  await page.goto('/app');
+  await expect(page.getByRole('heading', { name: 'Quick actions' })).toBeVisible();
+  await expect(task).toHaveCount(0);
+});

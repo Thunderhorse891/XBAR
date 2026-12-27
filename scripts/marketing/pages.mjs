@@ -6,6 +6,7 @@
 import { esc, APP_LOGIN, APP_SIGNUP, SITE_ORIGIN } from './render.mjs';
 import { marketingPlans } from './pricing-data.mjs';
 import { cinematicHome } from './home.mjs';
+import { subscriptionPlans } from '../../api/_lib/subscription-plans.js';
 
 export const CONTENT_UPDATED = '2026-10-02';
 
@@ -94,10 +95,6 @@ function breadcrumbJsonLd(items) {
     })),
   };
 }
-
-/* ----------------------------------------------------------------- home */
-
-const home = cinematicHome(marketingPlans);
 
 /* ------------------------------------------------------------- features */
 
@@ -192,65 +189,70 @@ ${ctaBlock('See the workflow end to end.', 'The product tour walks the document 
 
 /* -------------------------------------------------------------- pricing */
 
-const pricing = {
-  path: '/pricing',
-  title: `XBAR Pricing | Free, ${publicPlanSummary} monthly`,
-  description: `Start free at $0/month with no card required. Planned XBAR monthly plans in USD include ${publicPlanSummary}. Paid upgrades are not available yet. Compare plan details and explore the public tour.`,
-  changefreq: 'monthly',
-  priority: '0.9',
-  jsonLd: [
-    {
-      '@context': 'https://schema.org',
-      '@type': 'Product',
-      name: 'XBAR',
-      description: 'Horse records, ownership integrity, and sale-readiness software.',
-      brand: { '@type': 'Brand', name: 'XBAR' },
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: [
-        {
-          '@type': 'Question',
-          name: 'Do I need an account to use XBAR?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes. Create an XBAR account and complete workspace setup to use the hosted app. You can view the product tour and fictional sample sale packet without an account.',
+function pricingPage(availability) {
+  const free = subscriptionPlans.Starter.limits;
+  const answer =
+    availability.message +
+    ' Creating an account does not start a subscription. Existing subscriptions keep their current terms.';
+  return {
+    path: '/pricing',
+    title: `XBAR Pricing | Free, ${publicPlanSummary} monthly`,
+    description: `Start free at $0/month with no card required. ${availability.terms}. ${publicPlanSummary}. ${availability.message}`,
+    changefreq: 'monthly',
+    priority: '0.9',
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: 'XBAR',
+        description: 'Horse records, ownership integrity, and sale-readiness software.',
+        brand: { '@type': 'Brand', name: 'XBAR' },
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'Do I need an account to use XBAR?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'Create a free account to manage your horses. You can view the product tour and sample sale packet without an account.',
+            },
           },
-        },
-        {
-          '@type': 'Question',
-          name: 'What happens to my records if I change plans?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Your records stay intact. Plans change capacity and collaboration access; they do not erase the operating history you built.',
+          {
+            '@type': 'Question',
+            name: 'What happens to my records if I change plans?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'Your records stay intact. Plans change capacity and collaboration access; they do not erase the operating history you built.',
+            },
           },
-        },
-        {
-          '@type': 'Question',
-          name: 'How does checkout work?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Paid upgrades are not available yet. Creating an account does not start a subscription. Existing subscriptions keep their current terms.',
+          {
+            '@type': 'Question',
+            name: 'How does checkout work?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: answer,
+            },
           },
-        },
-      ],
-    },
-  ],
-  body: `
+        ],
+      },
+    ],
+    body: `
 <section class="hero hero--solo wrap section--flush">
   <div>
     <p class="kicker">Pricing</p>
     <h1>Free · $0/month</h1>
-    <p class="lead">No card required. Add your horses and organize their paperwork. File storage is shared and subject to availability.</p>
+    <p class="lead">No card required. Keep up to ${free.horseLimit} horses and ${free.documentLimit} documents. File storage is shared and subject to availability.</p>
     <a class="btn btn--primary" href="${signup()}" rel="nofollow">Start free</a>
   </div>
 </section>
 
 <section class="section section--flush">
   <div class="wrap">
-    <p class="intro">Planned new subscriptions are monthly, in USD per workspace. Existing subscriptions keep their current terms.</p>
-    <p class="callout" role="status">Paid upgrades are not available yet. These are the planned monthly rates. Creating an account does not start a subscription. Explore the <a href="/demo">public product tour</a> while paid checkout is being verified.</p>
+    <p class="intro">${availability.terms}. Existing subscriptions keep their current terms.</p>
+    <p class="callout" role="status">${availability.message} ${availability.verified ? `<a href="${APP_LOGIN}" rel="nofollow">Sign in</a>` : '<a href="/demo">View product tour</a>'}</p>
     <div class="plans">
       ${marketingPlans
         .map(
@@ -281,7 +283,7 @@ const pricing = {
           <tr><th scope="row">Team seats</th>${marketingPlans.map((plan) => `<td>${plan.limits.seatLimit}</td>`).join('')}</tr>
           <tr><th scope="row">Client seats</th>${marketingPlans.map((plan) => `<td>${plan.limits.sharedAccessSeatLimit}</td>`).join('')}</tr>
           <tr><th scope="row">Documents</th>${marketingPlans.map((plan) => `<td>${plan.limits.documentLimit.toLocaleString('en-US')}</td>`).join('')}</tr>
-          <tr><th scope="row">Sale packets</th>${marketingPlans.map((plan) => `<td>${plan.limits.salePacketLimit.toLocaleString('en-US')}</td>`).join('')}</tr>
+          <tr><th scope="row">Sale packets per 30 days</th>${marketingPlans.map((plan) => `<td>${plan.limits.salePacketLimit.toLocaleString('en-US')}</td>`).join('')}</tr>
         </tbody>
       </table>
     </div>
@@ -292,15 +294,16 @@ const pricing = {
   <div class="wrap">
     <h2>Pricing questions</h2>
     <div class="faq" style="margin-top:22px">
-      <details><summary>Do I need an account to use XBAR?</summary><p>Yes. Create an XBAR account and complete workspace setup to use the hosted app. You can view the <a href="/demo">product tour</a> and fictional sample sale packet without an account.</p></details>
+      <details><summary>Do I need an account to use XBAR?</summary><p>Create a free account to manage your horses. You can view the <a href="/demo">product tour</a> and sample sale packet without an account.</p></details>
       <details><summary>What happens to my records if I change plans?</summary><p>Your records stay intact. Plans change capacity and collaboration access; they do not erase the operating history you built.</p></details>
-      <details><summary>Is XBAR only for large operations?</summary><p>No. Explore the public product tour and fictional sample packet without an account. Existing no-charge access is unchanged; account creation does not start a subscription.</p></details>
-      <details><summary>How does checkout work?</summary><p>Paid upgrades are not available yet. Creating an account does not start a subscription. Existing subscriptions keep their current terms.</p></details>
+      <details><summary>Is XBAR only for large operations?</summary><p>No. Start with one horse on Free. Sale packet exports and private buyer links require Professional or higher.</p></details>
+      <details><summary>How does checkout work?</summary><p>${answer}</p></details>
     </div>
   </div>
 </section>
 ${ctaBlock('Try it with your own records.', 'Create an account, set up your workspace, and review the access and plan options shown in XBAR.')}`,
-};
+  };
+}
 
 /* ------------------------------------------------------------ solutions */
 
@@ -929,18 +932,30 @@ export const notFoundPage = {
 </section>`,
 };
 
-export const marketingPages = [
-  home,
-  features,
-  pricing,
-  solutionsIndex,
-  solutionBreeders,
-  solutionSaleBarns,
-  solutionTrainers,
-  solutionRanch,
-  resourcesIndex,
-  recordsChecklist,
-  saleReadyGuide,
-  transferChecklist,
-  demo,
-];
+export function buildMarketingPages(catalogVerified = false) {
+  const verified = catalogVerified === true;
+  const availability = {
+    verified,
+    message: verified ? 'Sign in to check upgrade availability.' : 'Paid upgrades are not available yet.',
+    terms: verified
+      ? 'Monthly plans in USD per workspace'
+      : 'Planned new subscriptions are monthly, in USD per workspace',
+  };
+  return [
+    cinematicHome(marketingPlans, availability.message),
+    features,
+    pricingPage(availability),
+    solutionsIndex,
+    solutionBreeders,
+    solutionSaleBarns,
+    solutionTrainers,
+    solutionRanch,
+    resourcesIndex,
+    recordsChecklist,
+    saleReadyGuide,
+    transferChecklist,
+    demo,
+  ];
+}
+
+export const marketingPages = buildMarketingPages();

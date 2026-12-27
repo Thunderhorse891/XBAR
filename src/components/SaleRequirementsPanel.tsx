@@ -108,6 +108,13 @@ export function SaleRequirementsPanel({
     }
   };
 
+  function openCheck(check: SaleCheck, stage: string) {
+    const query = new URLSearchParams({ horse: horseId, stage });
+    if (!compact) query.set('from', 'profile');
+    if (check.documentId && stage !== 'Upload') query.set('record', check.documentId);
+    navigate('/documents?' + query);
+  }
+
   function nextCheck(stage: SaleDeadline) {
     const rows = result[stage];
     const check = rows.find((item) => !meetsRule(item)) ?? rows.find((item) => item.status === 'expiring') ?? rows[0];
@@ -137,11 +144,7 @@ export function SaleRequirementsPanel({
       </>
     );
     return canAct ? (
-      <button
-        type="button"
-        className="packet-check"
-        onClick={() => navigate('/documents?' + new URLSearchParams({ horse: horseId, stage: action.stage }))}
-      >
+      <button type="button" className="packet-check" onClick={() => openCheck(check, action.stage)}>
         {content}
         <ChevronRight size={16} aria-hidden />
       </button>
@@ -304,16 +307,7 @@ export function SaleRequirementsPanel({
                       {!draft &&
                         action &&
                         (canAct ? (
-                          <ActionButton
-                            onClick={() =>
-                              navigate(
-                                '/documents?' +
-                                  new URLSearchParams({ horse: horseId, stage: action.stage, from: 'profile' }),
-                              )
-                            }
-                          >
-                            {action.label}
-                          </ActionButton>
+                          <ActionButton onClick={() => openCheck(check, action.stage)}>{action.label}</ActionButton>
                         ) : (
                           <p>Ask a workspace admin to help with this step.</p>
                         ))}

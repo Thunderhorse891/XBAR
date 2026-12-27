@@ -14,8 +14,10 @@ export type SellerAction = {
   kind: 'conflict' | 'review' | 'sale' | 'pickup' | 'expiring';
 };
 
-function documentRoute(id: string, stage: 'Review' | 'Library' | 'Processing') {
-  return '/documents?' + new URLSearchParams({ stage, record: id }).toString();
+function documentRoute(id: string, stage: 'Review' | 'Library' | 'Processing', horseId?: string) {
+  const query = new URLSearchParams({ stage, record: id, from: 'home' });
+  if (horseId) query.set('horse', horseId);
+  return '/documents?' + query;
 }
 
 /** Each record has one action. A sale deadline refines the general review
@@ -49,7 +51,7 @@ export function sellerInbox(horses: HorseRecord[], documents: DocumentRecord[], 
       label: conflict ? 'Check horse identity' : duplicate ? 'Compare duplicate' : 'Review ' + doc.type,
       reason: conflict ? 'Identifiers need review' : duplicate ? 'Possible duplicate' : doc.title,
       deadline: '',
-      to: documentRoute(doc.id, pending ? 'Review' : 'Library'),
+      to: documentRoute(doc.id, pending ? 'Review' : 'Library', horse?.id),
     });
   }
   for (const horse of active.values()) {
@@ -77,12 +79,13 @@ export function sellerInbox(horses: HorseRecord[], documents: DocumentRecord[], 
         const replace = ['expired', 'too-old', 'unavailable', 'missing'].includes(check.status);
         const focus = stage === 'sale' ? 'Before sale' : 'At pickup';
         const priority = check.status === 'conflict' ? 'conflict' : check.status === 'expiring' ? 'expiring' : stage;
-        const upload = '/documents?' + new URLSearchParams({ horse: horse.id, upload: '1' });
+        const upload = '/documents?' + new URLSearchParams({ horse: horse.id, upload: '1', from: 'home' });
         const route =
           doc && !replace
             ? documentRoute(
                 doc.id,
                 doc.state === 'Queued' ? 'Processing' : doc.state === 'Ready' ? 'Library' : 'Review',
+                horse.id,
               )
             : upload;
         actions.set(id, {

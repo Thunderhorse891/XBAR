@@ -189,7 +189,7 @@ export default function Dashboard() {
             text: 'Upload a record',
             to:
               horses.length === 1
-                ? '/documents?upload=1&horse=' + encodeURIComponent(horses[0].id)
+                ? '/documents?upload=1&from=home&horse=' + encodeURIComponent(horses[0].id)
                 : '/documents?upload=1',
             context: horses.length === 1 ? horses[0].name : '',
           }

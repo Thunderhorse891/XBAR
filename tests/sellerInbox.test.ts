@@ -35,9 +35,9 @@ test('a review for the right horse wins over missing documents with earlier dead
     actions.map((a) => a.kind),
     ['conflict', 'sale', 'pickup', 'pickup'],
   );
-  assert.equal(actions[0].to, '/documents?stage=Review&record=r%261');
+  assert.equal(actions[0].to, '/documents?stage=Review&record=r%261&from=home&horse=h1');
   assert.equal(actions[0].horseId, 'h1');
-  assert.ok(actions[1].to.includes('horse=h2&upload=1'));
+  assert.equal(actions[1].to, '/documents?horse=h2&upload=1&from=home');
   assert.match(actions[0].reason, /Before sale/);
   assert.match(actions[2].reason, /At pickup/);
 });
@@ -48,7 +48,7 @@ test('a six month cutoff requests a newer test only when required, while an unkn
   assert.match(actions[0].reason, /Too old/);
   assert.equal(sellerInbox([horse('h1', { ...rules, cogginsMonths: 12 })], [old], day).length, 1);
   const unknown = sellerInbox([horse('h1', rules)], [record({ entities: {} })], day);
-  assert.equal(unknown[0].to, '/documents?stage=Library&record=r%261');
+  assert.equal(unknown[0].to, '/documents?stage=Library&record=r%261&from=home&horse=h1');
   assert.match(unknown[0].reason, /Unknown/);
 });
 test('unassigned duplicates are review actions, archived records and archived horses stay out', () => {

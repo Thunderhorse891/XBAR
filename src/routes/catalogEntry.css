@@ -242,6 +242,11 @@ body .catalog-setup .setup-optionals[open] {
     border-radius: 0;
     box-shadow: none;
   }
+  /* The confirmation card stands alone. Keep its single grid track active
+     across the breakpoint instead of switching it to the stacked form. */
+  body .catalog-entry .clean-login-layout--confirmation {
+    display: grid;
+  }
   body .catalog-entry .clean-login-visual {
     padding: 17px 22px 19px;
     background-position: 74% 38%;

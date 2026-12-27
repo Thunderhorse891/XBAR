@@ -23,7 +23,8 @@ import type { MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DocumentEvidence } from '@/components/DocumentEvidence';
 import { identifierOnAnotherHorse } from '@/lib/xbarRuntime';
-import type { ReviewedDates } from '@/types/xbar';
+import { documentDateSourceKey } from '@/lib/documentDateReview';
+import type { HorseRecord, ReviewedDates } from '@/types/xbar';
 import { DocumentUploadStatus } from '@/components/DocumentUploadStatus';
 import type { ActionResult } from '@/store/xbarStoreTypes';
 import { DocumentLibrary } from '@/components/DocumentLibrary';
@@ -134,6 +135,7 @@ export default function Documents() {
   const [source, setSource] = useState<DocumentSource>('Bulk Intake');
   const requestedHorseId = searchParams.get('horse') ?? '';
   const fromHorseProfile = searchParams.get('from') === 'profile';
+  const fromHome = searchParams.get('from') === 'home';
   const requestedHorse = horses.find((horse) => horse.id === requestedHorseId);
   const [horseId, setHorseId] = useState(requestedHorse?.id ?? '');
   useEffect(() => {
@@ -155,7 +157,7 @@ export default function Documents() {
       else {
         next.delete('horse');
         next.delete('requirement');
-        next.delete('from');
+        if (!fromHome) next.delete('from');
       }
       setSearchParams(next, { replace: true, preventScrollReset: true });
     }
@@ -204,9 +206,10 @@ export default function Documents() {
   // record, even when several records for that horse are waiting.
   const [focusRecord, setFocusRecord] = useState<string>();
   const focusTarget = useRef<HTMLElement | null>(null);
+  const dateTarget = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!focusRecord) return;
-    const row = focusTarget.current;
+    const row = dateTarget.current?.dataset.record === focusRecord ? dateTarget.current : focusTarget.current;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'center' });
     setFocusRecord(undefined);
@@ -242,6 +245,11 @@ export default function Documents() {
       ? scopedDocuments.find((record) => record.id === recordParam)
       : undefined;
   const linkedRecordId = linkedRecord?.id;
+  const dateHorse =
+    linkedRecord?.state === 'Ready' && linkedRecord.horseId
+      ? horses.find((horse) => horse.id === linkedRecord.horseId && !horse.archive)
+      : undefined;
+  const workspaceId = useCloudStore((state) => state.workspaceId);
   useEffect(() => {
     if (requestedStage && linkedRecordId) {
       setActiveStage(requestedStage);
@@ -297,7 +305,7 @@ export default function Documents() {
     setFocusRecord(document.id);
     if (files.length || isSubmitting) return;
     navigate(
-      `/documents?stage=${stage}&record=${encodeURIComponent(document.id)}${reviewHorseId ? `&horse=${encodeURIComponent(reviewHorseId)}` : ''}${fromHorseProfile ? '&from=profile' : ''}`,
+      `/documents?stage=${stage}&record=${encodeURIComponent(document.id)}${reviewHorseId ? `&horse=${encodeURIComponent(reviewHorseId)}` : ''}${fromHome ? '&from=home' : fromHorseProfile ? '&from=profile' : ''}`,
       { preventScrollReset: true },
     );
   };
@@ -776,7 +784,14 @@ export default function Documents() {
           );
         })}
       </div>
-      {requestedHorse ? (
+      {fromHome ? (
+        <div className="inline-actions">
+          {requestedHorse && <span>Documents for {requestedHorse.name} and unassigned uploads</span>}
+          <button type="button" className="button button--ghost" onClick={() => navigate('/')}>
+            Back to home
+          </button>
+        </div>
+      ) : requestedHorse ? (
         <div className="inline-actions">
           <span>Documents for {requestedHorse.name} and unassigned uploads</span>
           <button
@@ -865,6 +880,30 @@ export default function Documents() {
           <ArrowUpRight size={20} aria-hidden="true" />
         </button>
       ) : null}
+      {(activeStage === 'Library' || activeStage === 'Proof') &&
+        linkedRecord &&
+        dateHorse &&
+        canReviewDocuments &&
+        hasStoredFile(linkedRecord) &&
+        (linkedRecord.type === 'Coggins' || linkedRecord.type === 'Vet Record') &&
+        !documentDuplicateNeedsReview(linkedRecord) &&
+        !linkedRecord.batchReviewNote && (
+          <section ref={dateTarget} tabIndex={-1} data-record={linkedRecord.id} aria-label="Review approved dates">
+            <ApprovedDateReview
+              key={JSON.stringify([
+                workspaceId,
+                session?.user.id,
+                dateHorse.id,
+                documentDateSourceKey(linkedRecord),
+                linkedRecord.reviewedDates,
+              ])}
+              record={linkedRecord}
+              horse={dateHorse}
+              opening={Boolean(openingDocumentId)}
+              onOpen={() => void openDocument(linkedRecord)}
+            />
+          </section>
+        )}
       {activeStage === 'Library' ? (
         <DocumentLibrary
           key={linkedRecordId}
@@ -1840,5 +1879,65 @@ export default function Documents() {
         onClose={() => setMenuState(null)}
       />
     </div>
+  );
+}
+
+// Re-check one approved original without changing its horse or sending it back
+// through intake. Reuse approval so source, identity and proof checks still run.
+function ApprovedDateReview({
+  record,
+  horse,
+  opening,
+  onOpen,
+}: {
+  record: DocumentRecord;
+  horse: HorseRecord;
+  opening: boolean;
+  onOpen: () => void;
+}) {
+  const [draft, setDraft] = useState<ReviewedDates>();
+  const pushToast = useUiStore((state) => state.pushToast);
+  const approve = () => {
+    if (!draft) return;
+    const store = useXbarStore.getState();
+    const current = store.documents.find((item) => item.id === record.id);
+    if (
+      !current ||
+      current.state !== 'Ready' ||
+      current.horseId !== horse.id ||
+      !store.horses.some((item) => item.id === horse.id && !item.archive) ||
+      !hasStoredFile(current) ||
+      current.identityReviewRequired ||
+      current.batchReviewNote ||
+      JSON.stringify(current.reviewedDates) !== JSON.stringify(record.reviewedDates)
+    ) {
+      pushToast({ title: 'Record changed', message: 'Check the original again before approving.', tone: 'warning' });
+      return;
+    }
+    const result = store.reviewDocument(record.id, horse.id, false, draft);
+    if (result.ok) setDraft(undefined);
+    pushToast({
+      title: result.ok ? 'Dates approved' : 'Approval blocked',
+      message: result.message,
+      tone: result.ok ? 'success' : 'error',
+    });
+  };
+  return (
+    <Panel title={record.title} description={horse.name}>
+      <button type="button" className="button button--ghost" onClick={onOpen} disabled={opening}>
+        Open original
+      </button>
+      <DocumentEvidence document={record} horse={horse} disabled={false} edits={draft} onEdit={setDraft} />
+      {draft && (
+        <div className="inline-actions">
+          <button type="button" className="button button--primary" onClick={approve}>
+            Approve dates
+          </button>
+          <button type="button" className="button button--ghost" onClick={() => setDraft(undefined)}>
+            Cancel
+          </button>
+        </div>
+      )}
+    </Panel>
   );
 }

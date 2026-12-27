@@ -561,7 +561,10 @@ export function paybackPlan(subscription: SubscriptionProfile): PaybackPlan {
       : subscription.monthlyRate;
     return { tier: subscription.tier, monthlyRate, paying: true };
   }
-  return { tier: subscription.tier, monthlyRate: subscriptionTierConfig[subscription.tier].monthlyRate, paying: false };
+  // Starter is also the stored tier for Free accounts. The historical
+  // Starter rate only belongs on an active paid subscription above.
+  const monthlyRate = subscription.tier === 'Starter' ? 0 : subscriptionTierConfig[subscription.tier].monthlyRate;
+  return { tier: subscription.tier, monthlyRate, paying: false };
 }
 
 /**
