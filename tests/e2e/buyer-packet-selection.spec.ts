@@ -65,6 +65,22 @@ test('a mobile packet preview respects the selection, hides private files and st
   await wizard.getByRole('button', { name: 'Continue' }).click();
   await expect(wizard).toContainText('Ownership review needed');
   await expect(wizard.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await page.goBack();
+  await expect(wizard).toBeHidden();
+  await packet.getByRole('checkbox', { name: 'Include Coggins' }).check();
+  await packet.getByRole('checkbox', { name: 'Include Registration' }).uncheck();
+  await packet.getByRole('button', { name: 'Save draft' }).click();
+  await page.goForward();
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+  await wizard.getByRole('button', { name: 'Review ownership requirements' }).first().click();
+  await expect(page).toHaveURL(/\/ownership\?horse=/);
+  const savedIds = await page.evaluate(async () => {
+    const lib = '/src/lib/';
+    const { readPacketDraft } = await import(/* @vite-ignore */ lib + 'salePacketDraft.ts');
+    const { vaultOwnerId } = await import(/* @vite-ignore */ lib + 'vaultOwner.ts');
+    return readPacketDraft('local:' + vaultOwnerId(), new URL(location.href).searchParams.get('horse'))?.selectedDocIds;
+  });
+  expect(savedIds).toEqual(['packet-1']);
   expect(
     await page.evaluate(async () => {
       const path = '/src/store/useXbarStore.ts';

@@ -129,16 +129,19 @@ export default function Horses() {
     setSearchParams(nextParams);
   };
 
-  const documentActionsById = useMemo(() => {
+  const { documentActionsById, reviewIds } = useMemo(() => {
     const current = documentsForReview(documents, horses);
     const byHorse = new Map<string, typeof current>();
+    const reviewIds = new Set<string>();
     for (const file of current) {
       if (!file.horseId) continue;
+      // Match the Documents queue after fresh identity checks, including held Ready records.
+      if (file.state === 'Matched' || file.state === 'Needs Review') reviewIds.add(file.id);
       const group = byHorse.get(file.horseId);
       if (group) group.push(file);
       else byHorse.set(file.horseId, [file]);
     }
-    return new Map(
+    const documentActionsById = new Map(
       horses.map((horse) => [
         horse.id,
         buildHorseDocumentActions(
@@ -148,6 +151,7 @@ export default function Horses() {
         ),
       ]),
     );
+    return { documentActionsById, reviewIds };
   }, [horses, documents, ownershipRecords]);
   const dayKey = useDayKey();
   const { health, issues } = useMemo(() => {
@@ -865,7 +869,12 @@ export default function Horses() {
                   const issue = issues.get(horse.id);
                   const requirement = nextAction?.label === 'Registration papers' ? 'Registration' : nextAction?.label;
                   let nextLabel = 'No document gaps';
+                  let issuePath = '';
                   if (issue) {
+                    // Proof is for ownership. Use the library for approved originals.
+                    const { id, state } = issue.document;
+                    const stage = reviewIds.has(id) ? 'Review' : state === 'Queued' ? 'Processing' : 'Library';
+                    issuePath = '/documents?' + new URLSearchParams({ stage, horse: horse.id, document: id });
                     const expires = issue.expiresOn && rosterDate.format(new Date(issue.expiresOn + 'T12:00:00'));
                     nextLabel =
                       expires && issue.reason === 'Due soon'
@@ -943,11 +952,8 @@ export default function Horses() {
                             ) : (
                               <Check size={14} aria-hidden="true" />
                             )}
-                            {issue ? (
-                              <Link
-                                to={`/documents?document=${encodeURIComponent(issue.document.id)}`}
-                                onClick={(event) => event.stopPropagation()}
-                              >
+                            {issuePath ? (
+                              <Link to={issuePath} onClick={(event) => event.stopPropagation()}>
                                 {nextLabel}
                               </Link>
                             ) : nextAction && (nextAction.intent !== 'upload' || canUpload) ? (

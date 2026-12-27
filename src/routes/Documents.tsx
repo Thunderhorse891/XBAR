@@ -121,6 +121,7 @@ export default function Documents() {
   const [uploadedBy, setUploadedBy] = useState(currentUserName);
   const [batchLabel, setBatchLabel] = useState('Live upload batch');
   const [approvedId, setApprovedId] = useState('');
+  const documentPage = useRef<HTMLDivElement>(null);
   const activeReview = useRef<HTMLElement>(null);
   const approvalNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -281,6 +282,11 @@ export default function Documents() {
   // The workspace scrolls within main on phones. Focus the requested file only
   // after its identity is resolved, not the previously selected review.
   useEffect(() => {
+    if ((activeStage === 'Library' || activeStage === 'Processing') && selectedId) {
+      const target = documentPage.current?.querySelector<HTMLElement>('[aria-current="true"][tabindex="-1"]');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    }
     if (activeStage === 'Review' && selectedId && selectedId === pending?.id && !approvedId) {
       activeReview.current?.focus({ preventScroll: true });
       activeReview.current?.scrollIntoView({ block: 'start' });
@@ -950,7 +956,7 @@ export default function Documents() {
   };
 
   return (
-    <div className="cat-page cat-docs xb-documents" data-overview={overview}>
+    <div ref={documentPage} className="cat-page cat-docs xb-documents" data-overview={overview}>
       <header className="cat-header">
         <div>
           <h1 className="cat-title">Documents</h1>
@@ -1193,6 +1199,7 @@ export default function Documents() {
         ) : null}
         {activeStage === 'Library' ? (
           <DocumentLibrary
+            currentId={selectedId}
             documents={scopedDocuments}
             horses={horses}
             openingDocumentId={openingDocumentId}
@@ -1402,7 +1409,12 @@ export default function Documents() {
                     { label: 'Veterinarian', value: document.entities.veterinarian },
                   ].filter((row) => Boolean(row.value));
                   return (
-                    <div key={document.id} className="cd-item">
+                    <div
+                      key={document.id}
+                      className="cd-item"
+                      aria-current={document.id === selectedId || undefined}
+                      tabIndex={document.id === selectedId ? -1 : undefined}
+                    >
                       <div className="stack-item__top">
                         <div>
                           <div className="stack-item__title">{document.title}</div>

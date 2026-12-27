@@ -1,4 +1,5 @@
-import { documentIdentityCacheNeedsReview, documentWithFreshSource } from '../../lib/ownershipDocumentReview.js';
+import { documentDuplicateNeedsReview } from '../../lib/documentDuplicates.js';
+import { documentIdentityCacheNeedsReview, inspectDocumentHorseIdentity } from '../../lib/ownershipDocumentReview.js';
 import { isBuyerSafeDocumentType } from '../../../api/_lib/packet-types.js';
 import { hasStoredFile } from '../../lib/storedFiles.js';
 import type { DocumentRecord, HorseRecord } from '../../types/xbar.js';
@@ -7,13 +8,22 @@ import type { DocumentRecord, HorseRecord } from '../../types/xbar.js';
 export function documentsForReview(storedDocuments: DocumentRecord[], horses: HorseRecord[]): DocumentRecord[] {
   const byId = new Map(horses.map((horse) => [horse.id, horse]));
   return storedDocuments.map((document) => {
-    const source = documentWithFreshSource(document);
-    return document.state === 'Ready' &&
+    const horse = byId.get(document.horseId ?? '');
+    // Parse once with the linked horse. A single readable identity can conflict
+    // with the assignment even when the stored cache still matches the horse.
+    const review = inspectDocumentHorseIdentity(document, horse);
+    const held =
+      document.state === 'Ready' &&
       (document.identityReviewRequired ||
-        source.identityReviewRequired ||
-        documentIdentityCacheNeedsReview(document, byId.get(document.horseId ?? '')))
-      ? { ...source, state: 'Needs Review' as const }
-      : source;
+        review.conflictReason ||
+        documentIdentityCacheNeedsReview(document, horse) ||
+        documentDuplicateNeedsReview(document));
+    return {
+      ...document,
+      entities: review.sourceEntities,
+      identityReviewRequired: review.sourceIdentityReviewRequired,
+      state: held ? ('Needs Review' as const) : document.state,
+    };
   });
 }
 
@@ -23,6 +33,10 @@ export function documentShareStatus(
 ): 'Missing' | 'Needs Review' | 'Seller only' | 'Ready to Share' {
   if (!document || document.state === 'Archived') return 'Missing';
   if (document.state !== 'Ready' || !document.horseId || document.identityReviewRequired) return 'Needs Review';
+  if (documentDuplicateNeedsReview(document)) return 'Needs Review';
+  // A human can approve an attachment while its coverage warning remains.
+  // Like reviewedDocument on the server, keep it out of buyer packets.
+  if (typeof document.processingNote === 'string' && document.processingNote.trim()) return 'Seller only';
   if (!isBuyerSafeDocumentType(document.type)) return 'Seller only';
   if (!hasStoredFile(document)) return 'Missing';
   return 'Ready to Share';

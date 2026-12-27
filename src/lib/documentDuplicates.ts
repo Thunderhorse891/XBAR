@@ -64,5 +64,8 @@ export function flagDocumentDuplicates(incoming: DocumentRecord[], existing: Doc
 }
 
 export function documentDuplicateNeedsReview(document: DocumentRecord): boolean {
-  return document.duplicateRisk === 'Possible Duplicate' && !document.duplicateReviewedAt;
+  return (
+    document.duplicateRisk === 'Possible Duplicate' &&
+    !(typeof document.duplicateReviewedAt === 'string' && document.duplicateReviewedAt.trim())
+  );
 }

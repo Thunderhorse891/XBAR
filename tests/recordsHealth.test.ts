@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recordHealthRows, recordsHealth, summarizeRecords } from '../src/lib/recordsHealth.js';
+import { documentsForReview, documentShareStatus } from '../src/features/documents/review.js';
 import type { DocumentRecord, HorseRecord } from '../src/types/xbar.js';
 
 const horse = { id: 'mare', name: 'Copper Canyon', registrationNumber: '1234567' } as HorseRecord;
@@ -58,6 +59,52 @@ test('only approved files with active horses, usable original references and no 
   );
   assert.deepEqual(summarizeRecords(rows), { total: 13, current: 2, percent: 15 });
   assert.deepEqual(docs, snapshot);
+});
+test('a conflicting original overrides a matching cache in health, the review queue and packet selection', () => {
+  const original = paper('registration', {
+    entities: { horseName: horse.name, registrationNumber: horse.registrationNumber },
+    extractedTextPreview: 'Registered Name: River Song\nRegistration Number: 1111111',
+  });
+  const matching = paper('matching', {
+    extractedTextPreview: 'Registered Name: Copper Canyon\nRegistration Number: 1234567',
+  });
+  const docs = [original, matching];
+  const snapshot = structuredClone(docs);
+  assert.equal(recordHealthRows([horse], docs, today)[0]!.reason, 'Check identity');
+  const reviewed = documentsForReview(docs, [horse]);
+  assert.equal(reviewed[0]!.state, 'Needs Review');
+  assert.equal(reviewed[0]!.entities.registrationNumber, '1111111');
+  assert.deepEqual(reviewed.map(documentShareStatus), ['Needs Review', 'Ready to Share']);
+  assert.deepEqual(docs, snapshot);
+});
+test('unresolved duplicates require review and a processing note blocks packet inclusion without undoing approval', () => {
+  const docs = [
+    paper('duplicate', { duplicateRisk: 'Possible Duplicate' }),
+    paper('blank-review', { duplicateRisk: 'Possible Duplicate', duplicateReviewedAt: '   ' }),
+    paper('partial', { processingNote: 'Only 3 of 10 pages were read.' }),
+    paper('kept', { duplicateRisk: 'Possible Duplicate', duplicateReviewedAt: today }),
+    paper('clear', { processingNote: '   ' }),
+  ];
+  const reviewed = documentsForReview(docs, [horse]);
+  assert.equal(documentShareStatus(reviewed[2]), 'Seller only');
+  const approved = ['partial', 'kept', 'clear'];
+  const eligible = ['kept', 'clear'];
+  assert.deepEqual(
+    reviewed.filter((doc) => doc.state === 'Ready').map((doc) => doc.id),
+    approved,
+  );
+  for (const candidates of [docs, reviewed]) {
+    assert.deepEqual(
+      candidates.filter((doc) => documentShareStatus(doc) === 'Ready to Share').map((doc) => doc.id),
+      eligible,
+    );
+  }
+  assert.deepEqual(
+    recordHealthRows([horse], docs, today)
+      .filter((row) => row.current)
+      .map((row) => row.document.id),
+    approved,
+  );
 });
 test('renewals replace older confirmed papers only after a review and a file are on record', () => {
   const expired = coggins('old', '2025-06-29');

@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
+import type { DocumentRecord } from '../../src/types/xbar.js';
 
-test('the mobile roster keeps the chosen horse, filter, and real photograph distinct from the emblem', async ({
-  page,
-}) => {
+const longName = 'Copper Canyon Western Star';
+
+test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
@@ -13,7 +14,6 @@ test('the mobile roster keeps the chosen horse, filter, and real photograph dist
   await expect(page).toHaveURL(/\/app$/);
   await page.goto('/app/horses');
   await expect(page.getByRole('heading', { name: 'Horses', exact: true })).toBeVisible();
-  const longName = 'Copper Canyon Western Star';
   await page.evaluate(async (name) => {
     const path = '/src/store/useXbarStore.ts';
     const { useXbarStore: store } = await import(/* @vite-ignore */ path);
@@ -35,6 +35,11 @@ test('the mobile roster keeps the chosen horse, filter, and real photograph dist
       if (!result.ok) throw Error(result.message);
     }
   }, longName);
+});
+
+test('the mobile roster keeps the chosen horse, filter, and real photograph distinct from the emblem', async ({
+  page,
+}) => {
   const cards = page.locator('.horse-card');
   await expect(cards).toHaveCount(2);
   const first = cards.first();
@@ -75,4 +80,37 @@ test('the mobile roster keeps the chosen horse, filter, and real photograph dist
   await expect(page.locator('.horse-detail .xb-horse-emblem')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add horse photo', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Inspect photos' })).toHaveCount(0);
+});
+
+test('roster alerts open each approved Coggins in its own horse’s library', async ({ page }) => {
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const documents: DocumentRecord[] = store.getState().horses.map((horse: { id: string }, i: number) => ({
+      id: 'coggins-' + i,
+      horseId: horse.id,
+      type: 'Coggins',
+      title: 'Coggins ' + i,
+      state: 'Ready',
+      localFileKey: 'file-' + i,
+      uploadedBy: 'Tester',
+      uploadedAt: '2025-06-01',
+      source: 'Manual Upload',
+      confidence: 0,
+      duplicateRisk: 'Low',
+      entities: { examDate: new Date(Date.now() - (i ? 350 : 400) * 86_400_000).toISOString().slice(0, 10) },
+      extractedTextPreview: '',
+      summary: '',
+    }));
+    store.setState({ documents });
+  });
+  for (const [index, label] of [/Coggins · Expired/, /Coggins due/].entries()) {
+    await page.getByRole('link', { name: label }).click();
+    await expect(page.getByRole('tab', { name: /Library/ })).toHaveAttribute('aria-selected', 'true');
+    const row = page.getByRole('row', { name: `Coggins ${index} library actions` });
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await expect(row.getByRole('button', { name: 'Open file' })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Coggins/ })).toHaveCount(1);
+    await page.goBack();
+  }
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FileText, Plus, ChevronRight, ArrowRight } from 'lucide-react';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
@@ -44,6 +44,13 @@ export default function SalePacketStudio() {
   const [selected, setSelected] = useState(requestedHorseId);
   const draftScope = useCloudStore((s) => `${s.session?.user?.id ?? 'local'}:${vaultOwnerId()}`);
   const [handoff, setHandoff] = useState<{ scope: string; horseId: string; ids: string[] } | null>(null);
+  // Browser Back also exits the wizard. A subsequent Forward must restore
+  // the new draft, never the selection from an earlier visit.
+  useEffect(() => {
+    setHandoff((pending) =>
+      pending && canBuild && pending.scope === draftScope && pending.horseId === requestedHorseId ? pending : null,
+    );
+  }, [requestedHorseId, draftScope, canBuild]);
   const [query, setQuery] = useState('');
   const [openingPacketId, setOpeningPacketId] = useState('');
   const pushToast = useUiStore((state) => state.pushToast);

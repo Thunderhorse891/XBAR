@@ -144,6 +144,7 @@
   border-radius: 12px;
 }
 .xb-roster-sort {
+  overflow: clip;
   display: grid;
   place-items: center;
   position: relative;
@@ -152,7 +153,10 @@
   flex: none;
   color: var(--xb-muted);
 }
-.xb-roster-sort select {
+.catalog .xb-roster .xb-roster-sort select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -385,7 +389,7 @@
     color: var(--cat-ready);
   }
 }
-@media (max-width: 365px) {
+@media (max-width: 385px) {
   .catalog .xb-roster .xb-roster-views {
     gap: 7px;
     justify-content: space-between;
@@ -394,6 +398,8 @@
   .catalog .xb-roster .xb-roster-views > select {
     flex-basis: 100%;
   }
+}
+@media (max-width: 365px) {
   .xb-roster-chips {
     gap: 3px;
   }

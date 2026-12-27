@@ -8,6 +8,7 @@ export function DocumentLibrary({
   documents,
   horses,
   openingDocumentId,
+  currentId,
   onOpen,
   onDownload,
   onReview,
@@ -15,6 +16,7 @@ export function DocumentLibrary({
   documents: DocumentRecord[];
   horses: HorseRecord[];
   openingDocumentId: string;
+  currentId?: string;
   onOpen: (document: DocumentRecord) => void;
   onDownload?: (document: DocumentRecord) => void;
   onReview: (document: DocumentRecord) => void;
@@ -49,7 +51,12 @@ export function DocumentLibrary({
             </thead>
             <tbody>
               {visible.map((document) => (
-                <tr key={document.id} aria-label={`${document.title} library actions`}>
+                <tr
+                  key={document.id}
+                  aria-current={document.id === currentId || undefined}
+                  tabIndex={document.id === currentId ? -1 : undefined}
+                  aria-label={`${document.title} library actions`}
+                >
                   <td>
                     <strong>{document.fileName || document.title}</strong>
                     <div className="cd-label">{storedFileLabel(document)}</div>

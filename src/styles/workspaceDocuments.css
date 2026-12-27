@@ -230,3 +230,9 @@
     display: none;
   }
 }
+
+.catalog .xb-documents :is(.cd-item, .cd-table tr)[aria-current='true'] {
+  outline: 2px solid var(--xb-brand);
+  outline-offset: -2px;
+  background: var(--xb-frost);
+}
