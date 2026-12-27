@@ -346,7 +346,7 @@ export default function MainLayout() {
           key={location.pathname}
           className={
             'xs-page motion-in' +
-            (/^\/(?:documents|sale-packets|horses\/[^/]+)?\/?$/.test(location.pathname) ? ' cat-work' : '')
+            (/^\/(?:documents|sale-packets|horses(?:\/[^/]+)?)?\/?$/.test(location.pathname) ? ' cat-work' : '')
           }
         >
           <Outlet />

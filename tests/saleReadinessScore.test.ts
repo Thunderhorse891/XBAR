@@ -383,12 +383,14 @@ test('each ownership action claims only what its own step earns', () => {
   assert.equal(capped.action?.gain, 3);
 });
 
-test('every roster readiness figure is the computed score, and a private listing says what to set', async () => {
+test('roster views show document actions without a score, and a private listing says what to set', async () => {
   // Horses.tsx and the release gate sit behind the Vite alias, so their call
   // sites are pinned from source.
   const horses = await readFile('src/routes/Horses.tsx', 'utf8');
-  assert.doesNotMatch(horses, /packet\.score/, 'no roster view reads the older packet-completeness score');
-  assert.ok((horses.match(/saleReadinessById\.get\(horse\.id\)/g) ?? []).length >= 3, 'table, cards and quick review');
+  assert.doesNotMatch(horses, /packet\.score|saleReadinessById|buildSaleReadinessScore|Sale readiness|formatPercent/);
+  assert.match(horses, /actions\[0\]\?\.action/, 'quick review uses the first open action');
+  assert.match(horses, /to=\{nextAction\.path\}/, 'card offers the contextual document action');
+  assert.match(horses, /documentActionsById\.get\(horse\.id\)\?\.\[0\]\?\.action/, 'table identifies the same action');
 
   const gate = await readFile('src/lib/buyerPacketReleaseGate.ts', 'utf8');
   assert.match(gate, /buyerProfileStatus === 'Private'\) \{\s*blockers\.push\(PRIVATE_LISTING_BLOCKER\)/);

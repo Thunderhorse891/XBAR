@@ -711,11 +711,6 @@ export default function Documents() {
 
   const primaryViews: PipelineStage[] = ['Upload', 'Review', 'Library'];
   const expanded = allViews || !primaryViews.includes(activeStage);
-  const orderedStages = [
-    ...stages.filter((stage) => primaryViews.includes(stage.id)),
-    ...stages.filter((stage) => !primaryViews.includes(stage.id)),
-  ];
-
   const renderReview = (document: DocumentRecord) => {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
     const selected = horses.find((item) => item.id === targetId);
@@ -957,7 +952,7 @@ export default function Documents() {
             tabs[index]?.focus();
           }}
         >
-          {orderedStages.map((stage) => (
+          {stages.map((stage) => (
             <button
               type="button"
               key={stage.id}

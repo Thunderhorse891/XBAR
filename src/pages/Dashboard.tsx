@@ -323,7 +323,7 @@ export default function Dashboard() {
                 <h2 id="task-title">Ranch tasks</h2>
               </div>
               {[
-                { label: 'Missing documents', count: gaps, path: '/horses?documents=missing' },
+                { label: 'Missing documents or review', count: gaps, path: '/horses?documents=missing' },
                 { label: 'Care due', count: care, path: '/health-care' },
                 { label: 'Ownership gaps', count: transfers, path: '/ownership-chain' },
               ].map(({ label, count, path }) => (

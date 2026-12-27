@@ -176,14 +176,14 @@ test('mobile all-sections navigation closes, restores focus, and preserves recor
     .click();
   await expect(page.getByRole('heading', { name: 'Horses', exact: true })).toBeVisible();
   await noPageOverflow(page);
-  const segments = page.locator('.surface-tabs--wrap');
+  const segments = page.getByRole('combobox', { name: 'Filter by program' });
   for (const name of ['Stud', 'Show String', 'Retired', 'All']) {
-    const filter = segments.getByRole('tab', { name, exact: true });
-    await filter.click();
-    await expect(filter).toHaveAttribute('aria-selected', 'true');
+    await segments.selectOption(name);
+    await expect(segments).toHaveValue(name);
+    expect(new URL(page.url()).searchParams.get('segment')).toBe(name === 'All' ? null : name);
   }
-  // On phones, search is intentionally first. Both tab groups must stay below
-  // its full height; wrapped segment rows must never overlap the search field.
+  await expect(page.locator('.hc-workspace')).not.toContainText(/sale readiness|[0-9]+%/i);
+  // Search stays above the program and layout controls on phones.
   const controlsBox = await page.locator('.portfolio-toolbar__controls').boundingBox();
   const searchBox = await page.getByRole('textbox', { name: 'Search horse records' }).boundingBox();
   expect(controlsBox).not.toBeNull();
