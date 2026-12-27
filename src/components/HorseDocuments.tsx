@@ -58,18 +58,24 @@ export function HorseDocumentSummary({ horse, onShowAll }: { horse: HorseRecord;
     .filter((action) => action.intent === 'upload')
     .map((action) => ({
       id: `missing-${action.key}`,
-      title: action.label,
-      type: '',
+      title: canUpload ? action.action : action.label,
+      type: canUpload ? '' : 'Ask a team member with upload access.',
       status: 'Missing' as const,
       path: canUpload ? action.uploadPath : null,
     }));
-  const rows = [...records.slice(0, 6), ...missing];
+  const visible = records.slice(0, 6);
+  const rows = [
+    ...visible.filter((row) => row.status === 'Needs Review'),
+    ...missing,
+    ...visible.filter((row) => row.status !== 'Needs Review'),
+  ];
   return (
     <section className="horse-documents">
       <div className="horse-doc-heading">
         <h2>Documents</h2>
         <button type="button" onClick={onShowAll}>
-          View library <ChevronRight size={16} aria-hidden="true" />
+          View library{records.length > 6 ? ' (' + records.length + ')' : ''}{' '}
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>
       {rows.map((record) => {

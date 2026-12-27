@@ -1444,6 +1444,22 @@ test('buyer PDF preview and link exclude private records and retry without charg
   await expect(wizard.locator('canvas')).toBeVisible({ timeout: 15000 });
   await expect(button('Copy Private Link')).toBeDisabled();
   await expect(wizard).toContainText('connected cloud workspace');
+  const sheet = wizard.locator('.packet-sheet');
+  const canvas = wizard.locator('canvas');
+  const beforeZoom = await canvas.evaluate((el) => (el as HTMLCanvasElement).width);
+  await button('Zoom in').click();
+  await expect(canvas).toBeVisible();
+  expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).width)).toBeGreaterThan(beforeZoom);
+  expect(await sheet.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await button('Fit width').click();
+  await expect(canvas).toBeVisible();
+  expect(await sheet.evaluate((el) => el.scrollWidth)).toBe(await sheet.evaluate((el) => el.clientWidth));
+  await button('Read page text').click();
+  await expect(wizard.locator('.packet-readable')).toContainText(/Branded Packet Horse/i);
+  await expect(wizard.locator('.packet-readable')).not.toContainText(/Private price agreement|Confidential offer/);
+  await button('Show PDF').click();
+  await expect(canvas).toBeVisible();
   const download = async () => {
     const saved = page.waitForEvent('download');
     await button('Download PDF').click();

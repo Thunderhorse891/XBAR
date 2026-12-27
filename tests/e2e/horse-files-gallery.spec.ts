@@ -142,3 +142,44 @@ test('horse Documents shows linked files without extracted facts and downloads t
   await page.getByRole('button', { name: 'Upload Records', exact: true }).click();
   await expect(page).toHaveURL(/horse=.*upload=1/);
 });
+
+test('full frame horse photos support keyboard inspection and return focus', async ({ page }) => {
+  await openHorse(page);
+  await seedPhotos(page);
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ path);
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 480;
+    const portrait = canvas.toDataURL();
+    useXbarStore.setState({
+      horses: useXbarStore.getState().horses.map((horse: HorseRecord) => ({
+        ...horse,
+        profileImage: portrait,
+        gallery: [{ ...horse.gallery[0], url: portrait }, horse.gallery[1]],
+      })),
+    });
+  });
+  const hero = page.locator('.horse-portrait img');
+  const opener = page.getByRole('button', { name: 'Inspect photos' });
+  for (const width of [390, 430, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(hero).toHaveCSS('object-fit', 'contain');
+    await expect(opener).toBeVisible();
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const viewer = page.getByRole('dialog');
+    await expect(viewer.getByRole('img', { name: 'Left side' })).toBeVisible();
+    await viewer.getByRole('button', { name: 'Next photo' }).click();
+    await expect(viewer.getByRole('img', { name: 'Right side' })).toHaveCSS('object-fit', 'contain');
+    await viewer.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(viewer.getByRole('button', { name: 'Fit photo' })).toBeVisible();
+    await expect.poll(() => viewer.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBe(0);
+  }
+});

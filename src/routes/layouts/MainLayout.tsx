@@ -224,6 +224,9 @@ export default function MainLayout() {
       <div className="xs-sidebar" role="complementary" aria-label="Workspace sidebar">
         <NavLink to="/" className="xs-brand" aria-label="XBAR dashboard">
           <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
+          <span className="cat-product" aria-hidden="true">
+            XBAR
+          </span>
         </NavLink>
 
         {renderNavigation('Primary')}
@@ -260,7 +263,10 @@ export default function MainLayout() {
               </SheetContent>
             </Sheet>
             <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR dashboard">
-              <XbarMark width={64} height={36} />
+              <XbarMark width={80} height={45} />
+              <span className="cat-product" aria-hidden="true">
+                XBAR
+              </span>
             </NavLink>
           </div>
 

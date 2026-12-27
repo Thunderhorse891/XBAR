@@ -1,11 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Check, ChevronRight, FileText, Plus, Upload } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, FileText, Plus, Upload } from 'lucide-react';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
 import { documentsForReview } from '@/features/documents/review';
 import { isHorsePhotoAsset } from '@/lib/animalPassport';
 import { primaryHorseMedia } from '@/lib/horseMedia';
 import { buildHorseDocumentActions, horseAgeLabel } from '@/lib/horseDocumentActions';
+import { buildRanchPriorities, type RanchPriority } from '@/lib/ranchPriorities';
 import { buildCareBoardRows, buildTransferGapRows } from '@/lib/dashboardOps';
 import { buildBankedHeadline, buildRanchFinancials } from '@/lib/profitIntelligence';
 import { formatCompactCurrency } from '@/lib/format';
@@ -13,6 +14,20 @@ import { events, track } from '@/lib/telemetry';
 import { useDayKey } from '@/hooks/useDayKey';
 import { useUiStore } from '@/store/useUiStore';
 import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
+
+function PriorityLink({ item }: { item: RanchPriority }) {
+  return (
+    <Link className="ranch-priority" data-urgency={item.urgency} to={item.href}>
+      <strong>
+        {item.horseName} · {item.title}
+      </strong>
+      <span>{item.detail}</span>
+      <b>
+        {item.actionLabel} <ArrowRight aria-hidden size={16} />
+      </b>
+    </Link>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -30,22 +45,35 @@ export default function Dashboard() {
   const ranchName = workspaceProfile.ranchName || workspaceProfile.businessName || 'Your ranch';
   const roster = useMemo(() => horses.filter((horse) => !horse.archive), [horses]);
   const isEmpty = !horses.length && !documents.length;
-  const { queue, gaps, care, transfers } = useMemo(() => {
+  const priorities = useMemo(
+    () =>
+      buildRanchPriorities({ horses, documents, ownershipRecords, today: dayKey, salesLeads, canUpload, canReview }),
+    [horses, documents, ownershipRecords, dayKey, salesLeads, canUpload, canReview],
+  );
+  const { queue, gaps, care, transfers, nextUploads } = useMemo(() => {
     const current = documentsForReview(documents, horses);
     const queue = current.filter((doc) => doc.state === 'Needs Review' || doc.state === 'Matched');
-    const gaps = roster.filter(
-      (horse) =>
-        buildHorseDocumentActions(
-          horse,
-          current,
-          ownershipRecords.find((record) => record.horseId === horse.id),
-        ).length,
-    ).length;
+    const byHorse = new Map<string, typeof current>();
+    for (const doc of current) {
+      if (!doc.horseId) continue;
+      const group = byHorse.get(doc.horseId);
+      if (group) group.push(doc);
+      else byHorse.set(doc.horseId, [doc]);
+    }
+    const nextUploads = new Map<string, ReturnType<typeof buildHorseDocumentActions>[number]>();
+    const ownership = new Map(ownershipRecords.map((record) => [record.horseId, record]));
+    let gaps = 0;
+    for (const horse of roster) {
+      const actions = buildHorseDocumentActions(horse, byHorse.get(horse.id) ?? [], ownership.get(horse.id));
+      if (actions.length) gaps++;
+      const missing = actions.find((action) => action.intent === 'upload');
+      if (missing) nextUploads.set(horse.id, missing);
+    }
     const care = buildCareBoardRows(roster, current, expenseReceipts, new Date(dayKey + 'T12:00:00')).filter((row) =>
       row.signals.some((signal) => signal.status === 'due'),
     ).length;
     const transfers = buildTransferGapRows(roster, ownershipRecords, current).length;
-    return { queue, gaps, care, transfers };
+    return { queue, gaps, care, transfers, nextUploads };
   }, [documents, horses, roster, ownershipRecords, expenseReceipts, dayKey]);
   // The money story on the front door — same honest engine as the Money view, so
   // the Dashboard and /financials never disagree. These are all ungated figures
@@ -156,13 +184,27 @@ export default function Dashboard() {
       )}
       <div className="ranch-desk">
         <section className="ranch-inbox" aria-labelledby="review-title">
+          {priorities.length > 0 && (
+            <section className="ranch-focus" aria-label="Ranch priorities">
+              <h2 className="cat-eyebrow">For your attention</h2>
+              <PriorityLink item={priorities[0]} />
+              {priorities.length > 1 && (
+                <details>
+                  <summary>Other priorities ({priorities.length - 1})</summary>
+                  {priorities.slice(1).map((item) => (
+                    <PriorityLink key={item.id} item={item} />
+                  ))}
+                </details>
+              )}
+            </section>
+          )}
           <div className="ranch-heading">
             <h2 id="review-title">
               Needs review <span>{queue.length}</span>
             </h2>
-            {queue.length > 3 && (
+            {queue.length > 0 && (
               <Link to="/documents?stage=Review">
-                View all <ChevronRight size={16} />
+                Review files <ChevronRight size={16} />
               </Link>
             )}
           </div>
@@ -192,7 +234,8 @@ export default function Dashboard() {
             </>
           ) : (
             <div className="ranch-clear">
-              <Check size={19} /> {isEmpty ? 'No records uploaded yet.' : 'No records waiting for review.'}
+              {!isEmpty && <Check size={19} aria-hidden />}{' '}
+              {isEmpty ? 'No records uploaded yet.' : 'No records waiting for review.'}
             </div>
           )}
         </section>
@@ -209,13 +252,9 @@ export default function Dashboard() {
             <div className="ranch-plates">
               {roster.slice(0, 3).map((horse) => {
                 const media = primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset));
+                const nextUpload = canUpload && nextUploads.get(horse.id);
                 return (
-                  <Link
-                    className="ranch-plate"
-                    key={horse.id}
-                    to={'/horses/' + encodeURIComponent(horse.id)}
-                    aria-label={'Open ' + horse.name}
-                  >
+                  <article key={horse.id} className="ranch-plate">
                     <HorseMediaPreview
                       {...media}
                       name={horse.name}
@@ -223,14 +262,27 @@ export default function Dashboard() {
                       fallbackClassName="ranch-photo"
                       emptyLabel="No photo"
                     />
-                    <span>
+                    <Link
+                      className="ranch-caption"
+                      to={'/horses/' + encodeURIComponent(horse.id)}
+                      aria-label={'Open ' + horse.name}
+                    >
                       <strong>{horse.name}</strong>
                       <small>
                         {[horse.sex, horse.age > 0 ? horseAgeLabel(horse) : horse.breed].filter(Boolean).join(' · ')}
                       </small>
-                    </span>
-                    <ChevronRight size={18} aria-hidden />
-                  </Link>
+                    </Link>
+                    {nextUpload && (
+                      <Link
+                        className="ranch-next"
+                        to={nextUpload.uploadPath}
+                        aria-label={nextUpload.action + ' for ' + horse.name}
+                      >
+                        <Plus size={16} aria-hidden />
+                        {nextUpload.action}
+                      </Link>
+                    )}
+                  </article>
                 );
               })}
             </div>
@@ -239,7 +291,7 @@ export default function Dashboard() {
               {horses.length
                 ? 'All horses are archived.'
                 : canCreate
-                  ? 'Add your first horse to start a record.'
+                  ? 'Start with a horse’s name. You can add photos and papers later.'
                   : 'No horses on the roster.'}
             </p>
           )}

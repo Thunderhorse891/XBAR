@@ -95,6 +95,9 @@ export default function SalePacketStudio() {
     active?.repairs.filter(
       (item, index, all) => !/score/i.test(item.reason) && all.findIndex((other) => other.to === item.to) === index,
     ) ?? [];
+  const needsReview = horse
+    ? documents.filter((d) => d.horseId === horse.id && documentShareStatus(d) === 'Needs Review').length
+    : 0;
   const photo = horse ? primaryHorseMedia(horse) : null;
   const choose = (id: string) => {
     setSelected(id);
@@ -165,7 +168,9 @@ export default function SalePacketStudio() {
                     <button key={item.horse.id} aria-pressed={item === active} onClick={() => choose(item.horse.id)}>
                       <span>
                         <strong>{item.horse.name}</strong>
-                        <small>{item.readyDocs.length} ready to share</small>
+                        <small>
+                          {item.readyDocs.length} {item.readyDocs.length === 1 ? 'record' : 'records'} ready to share
+                        </small>
                       </span>
                       <ChevronRight size={17} />
                     </button>
@@ -190,20 +195,40 @@ export default function SalePacketStudio() {
                   <p>
                     {[horse.foaledOn?.slice(0, 4), horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}
                   </p>
-                  {canBuild ? (
-                    <button className="cat-btn cat-primary packet-start" onClick={() => openWizard(horse.id)}>
-                      Build packet <ArrowRight size={18} />
-                    </button>
-                  ) : (
-                    <p>Ask a sales lead or administrator to prepare the packet.</p>
-                  )}
                 </div>
               </header>
               <div className="packet-manifest">
+                {canBuild ? (
+                  <button className="cat-btn cat-primary packet-start" onClick={() => openWizard(horse.id)}>
+                    Build packet <ArrowRight size={18} />
+                  </button>
+                ) : (
+                  <p>Ask a sales lead or administrator to prepare the packet.</p>
+                )}
+
                 <div className="packet-label">
-                  <h3>Ready to share</h3>
-                  <span>{active.readyDocs.length}</span>
+                  <h3>
+                    Ready to share <span>({active.readyDocs.length})</span>
+                  </h3>
+                  <button
+                    className="packet-link"
+                    onClick={() =>
+                      navigate(
+                        '/documents?horse=' +
+                          encodeURIComponent(horse.id) +
+                          '&stage=' +
+                          (needsReview ? 'Review' : 'Upload'),
+                      )
+                    }
+                  >
+                    Manage records <ArrowRight size={16} />
+                  </button>
                 </div>
+                {needsReview > 0 && (
+                  <p className="packet-pending">
+                    {needsReview} {needsReview === 1 ? 'record needs' : 'records need'} review before sharing.
+                  </p>
+                )}
                 {active.readyDocs.map((doc) => (
                   <div key={doc.id} className="packet-doc">
                     <FileText size={18} />
@@ -213,25 +238,14 @@ export default function SalePacketStudio() {
                     </span>
                   </div>
                 ))}
-                {!active.readyDocs.length && <p>No shareable documents for this horse.</p>}
-                <button
-                  className="packet-link"
-                  onClick={() =>
-                    navigate(
-                      '/documents?horse=' +
-                        encodeURIComponent(horse.id) +
-                        '&stage=' +
-                        (documents.some((d) => d.horseId === horse.id && documentShareStatus(d) === 'Needs Review')
-                          ? 'Review'
-                          : 'Upload'),
-                    )
-                  }
-                >
-                  Manage records <ArrowRight size={16} />
-                </button>
+                {!active.readyDocs.length && !needsReview && (
+                  <p className="packet-pending">Upload records to include them in this packet.</p>
+                )}
                 {active.state === 'Blocked' && repairs.length > 0 && (
-                  <details className="packet-repairs">
-                    <summary>What needs fixing ({repairs.length})</summary>
+                  <details className="packet-repairs" key={horse.id}>
+                    <summary>
+                      What needs fixing ({repairs.length}) <ChevronRight size={18} aria-hidden />
+                    </summary>
                     <ul aria-label={'Packet requirements for ' + horse.name}>
                       {repairs.map((item) => (
                         <li key={item.to}>
@@ -258,7 +272,8 @@ export default function SalePacketStudio() {
               <span>
                 <strong>{horses.find((h) => h.id === packet.horseId)?.name ?? 'Horse removed'}</strong>
                 <small>
-                  {formatDate(packet.createdAt)} · {packet.documentIds.length} records{' '}
+                  {formatDate(packet.createdAt)} · {packet.documentIds.length}{' '}
+                  {packet.documentIds.length === 1 ? 'record' : 'records'}
                   {packet.buyerName ? ' · ' + packet.buyerName : ''}
                 </small>
               </span>

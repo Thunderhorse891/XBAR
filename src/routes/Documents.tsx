@@ -113,6 +113,7 @@ export default function Documents() {
   const [uploadedBy, setUploadedBy] = useState(currentUserName);
   const [batchLabel, setBatchLabel] = useState('Live upload batch');
   const [approvedId, setApprovedId] = useState('');
+  const activeReview = useRef<HTMLElement>(null);
   const approvalNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (approvedId) approvalNotice.current?.focus();
@@ -236,6 +237,12 @@ export default function Documents() {
     setSelectedId(id);
     setReviewError(null);
     setApprovedId('');
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('document', id);
+    else next.delete('document');
+    next.set('stage', 'Review');
+    next.delete('upload');
+    setSearchParams(next, { replace: true, preventScrollReset: true });
   };
 
   const applyExtractedFacts = (document: DocumentRecord) => {
@@ -703,6 +710,26 @@ export default function Documents() {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
     const selected = horses.find((item) => item.id === targetId);
     const buyerType = isBuyerSafeDocumentType(document.type);
+    const source = inspectDocumentHorseIdentity(document, selected);
+    const original = storedDocuments.find((item) => item.id === document.id);
+    const blocker =
+      source.conflictReason ||
+      (Object.values(original?.entities ?? {}).some(Boolean) ? source.missingIdentityReason : undefined);
+    const readName = source.sourceEntities.horseName?.trim().toLowerCase();
+    const matches =
+      canReviewDocuments && (!selected || blocker) && readName
+        ? horses.filter(
+            (horse) => !horse.archive && horse.id !== targetId && horse.name.trim().toLowerCase() === readName,
+          )
+        : [];
+    const suggested =
+      matches.length === 1 && !inspectDocumentHorseIdentity(document, matches[0]).conflictReason
+        ? matches[0]
+        : undefined;
+    const assign = (id: string) => {
+      setReviewAssignments((current) => ({ ...current, [document.id]: id }));
+      setReviewError(null);
+    };
     const columns = [
       ['Horse name', document.entities.horseName],
       ['Registration', document.entities.registrationNumber],
@@ -719,6 +746,7 @@ export default function Documents() {
     return (
       <article
         key={document.id}
+        ref={activeReview}
         className="cat-panel cd-detail"
         role="group"
         tabIndex={0}
@@ -735,26 +763,30 @@ export default function Documents() {
           setMenuState({ type: 'document', documentId: document.id, x: event.clientX, y: event.clientY });
         }}
       >
-        <div className="cd-line">
-          <span className="cat-eyebrow">{document.type}</span>
-          <span>{storedFileLabel(document)}</span>
+        <div className="cd-line cd-file-head">
+          <div>
+            <p className="cat-eyebrow">
+              {document.type} · {storedFileLabel(document)}
+            </p>
+            <h2>{document.fileName || document.title}</h2>
+            <p>
+              {formatDateTimeLabel(document.uploadedAt)} · {document.source}
+            </p>
+          </div>
+          {hasStoredFile(document) ? (
+            <button
+              type="button"
+              className="cat-btn"
+              onClick={() => void openDocument(document)}
+              disabled={openingDocumentId === document.id}
+            >
+              {openingDocumentId === document.id ? 'Opening…' : 'Open file'}{' '}
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </button>
+          ) : (
+            <p role="note">The original is missing. Upload a new copy before sharing.</p>
+          )}
         </div>
-        <h2>{document.fileName || document.title}</h2>
-        <p>
-          {formatDateTimeLabel(document.uploadedAt)} · {document.source}
-        </p>
-        {hasStoredFile(document) ? (
-          <button
-            className="cat-btn"
-            type="button"
-            onClick={() => void openDocument(document)}
-            disabled={openingDocumentId === document.id}
-          >
-            {openingDocumentId === document.id ? 'Opening…' : 'Open file'} <ArrowUpRight size={16} aria-hidden="true" />
-          </button>
-        ) : (
-          <p role="note">The original is missing. Upload a new copy before sharing.</p>
-        )}
         {document.batchReviewNote ? <p role="note">{document.batchReviewNote}</p> : null}
         {documentDuplicateNeedsReview(document) ? (
           <p role="note">{document.duplicateReason || 'Possible duplicate. Compare both files before approving.'}</p>
@@ -785,15 +817,7 @@ export default function Documents() {
         ) : null}
         <label className="cd-field">
           <span>Assign horse</span>
-          <select
-            value={targetId}
-            onChange={(event) => {
-              const id = event.target.value;
-              setReviewAssignments((current) => ({ ...current, [document.id]: id }));
-              setReviewError(null);
-            }}
-            disabled={!canReviewDocuments}
-          >
+          <select value={targetId} onChange={(event) => assign(event.target.value)} disabled={!canReviewDocuments}>
             <option value="">Select horse</option>
             {horses.map((horse) => (
               <option key={horse.id} value={horse.id}>
@@ -803,14 +827,33 @@ export default function Documents() {
             ))}
           </select>
         </label>
+        {blocker || suggested ? (
+          <div className="cd-conflict" role="status">
+            {blocker ? (
+              <>
+                <strong>Check the horse before approval</strong>
+                <p>{blocker}</p>
+              </>
+            ) : null}
+            {suggested && (
+              <button type="button" className="cat-btn" onClick={() => assign(suggested.id)}>
+                Select {suggested.name}
+              </button>
+            )}
+          </div>
+        ) : null}
         <p>
           {!canReviewDocuments
             ? 'Your role cannot approve or archive documents.'
             : !selected
               ? 'Choose the horse shown on the original.'
-              : !buyerType
-                ? 'Seller only. This file stays out of buyer packets.'
-                : 'Approval lets you select this file in Buyer Packet. Nothing is sent now.'}
+              : blocker
+                ? 'Resolve the identity issue before approval.'
+                : !buyerType
+                  ? 'Seller only. This file stays out of buyer packets.'
+                  : !hasStoredFile(document)
+                    ? 'Approval saves the record. Sharing requires the original file.'
+                    : 'Approval makes this file available for selection. Nothing is sent.'}
         </p>
         {reviewError?.id === document.id ? <p role="alert">{reviewError.message}</p> : null}
         <div className="cd-actions">
@@ -1222,6 +1265,19 @@ export default function Documents() {
                     {horses.find((horse) => horse.id === approved.horseId)?.name} · {documentShareStatus(approved)}
                   </span>
                 </div>
+                {pending ? (
+                  <button
+                    type="button"
+                    className="cat-btn"
+                    onClick={() => {
+                      chooseDocument(pending.id);
+                      activeReview.current?.focus({ preventScroll: true });
+                      activeReview.current?.scrollIntoView({ block: 'start' });
+                    }}
+                  >
+                    Next record <ChevronRight size={16} aria-hidden />
+                  </button>
+                ) : null}
                 {approved.horseId && documentShareStatus(approved) === 'Ready to Share' ? (
                   <Link className="cat-btn" to={`/sale-packets?horse=${encodeURIComponent(approved.horseId)}`}>
                     Buyer Packet <ArrowUpRight size={18} aria-hidden="true" />

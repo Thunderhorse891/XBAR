@@ -63,3 +63,59 @@ for (const width of [390, 430, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+test('A conflicting source requires a manual correction and opens the next file only on request', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.goto('/app/setup');
+  await page.getByLabel('Business name').fill('Double Creek');
+  await page.getByLabel('Ranch name').fill('Double Creek Ranch');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Add Horse', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Add Horse' });
+  await drawer.getByPlaceholder('e.g. THR Copper Canyon').fill('Copper Canyon');
+  await drawer.getByRole('button', { name: 'Add Horse', exact: true }).click();
+  await expect(page).toHaveURL(/\/horses\//);
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const copper = store.getState().horses[0];
+    const river = { ...copper, id: 'river', name: 'River Song', barnName: 'River' };
+    const documents: DocumentRecord[] = ['River Song', 'Copper Canyon'].map((horseName, i) => ({
+      id: 'record-' + i,
+      horseId: copper.id,
+      title: horseName,
+      fileName: 'scan-' + i + '.pdf',
+      type: 'Vet Record',
+      state: 'Needs Review',
+      source: 'Manual Upload',
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: 'Test',
+      confidence: 0,
+      duplicateRisk: 'Low',
+      entities: { horseName },
+      extractedTextPreview: 'Registered Name: ' + horseName,
+      summary: '',
+    }));
+    store.setState({ horses: [copper, river], documents });
+  });
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+  await home.click();
+  await main.getByRole('region', { name: 'Ranch priorities' }).getByRole('link').first().click();
+  await expect(page).toHaveURL(/document=record-0/);
+  await expect(main.getByText('Check the horse before approval')).toBeVisible();
+  await expect(page.getByLabel('Assign horse').locator('option:checked')).toHaveText(/Copper Canyon/i);
+  await main.getByRole('button', { name: /Select River Song/i }).click();
+  await expect(page.getByLabel('Assign horse')).toHaveValue('river');
+  await expect(main.getByText('Check the horse before approval')).toHaveCount(0);
+  await main.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(main.getByText(/scan-0.pdf approved/)).toBeVisible();
+  await main.getByRole('button', { name: 'Next record' }).press('Enter');
+  await expect(main.getByRole('heading', { name: 'scan-1.pdf' })).toBeVisible();
+  await expect(main.locator('.cd-detail')).toBeFocused();
+  await expect(page).toHaveURL(/document=record-1/);
+  await home.click();
+  await expect(main.getByRole('region', { name: 'Ranch priorities' })).toHaveCount(0);
+  await expect(main.locator('.ranch-entry')).toHaveCount(1);
+});

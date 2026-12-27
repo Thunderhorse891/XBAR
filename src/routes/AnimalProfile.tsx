@@ -1,6 +1,6 @@
 import '@/styles/catalogHorse.css';
 import { HorseDocuments, HorseDocumentSummary } from '@/components/HorseDocuments';
-import { HorsePhotoGallery } from '@/components/HorsePhotoGallery';
+import { HorsePhotoGallery, HorsePhotoViewer } from '@/components/HorsePhotoGallery';
 import { horseAgeLabel } from '@/lib/horseDocumentActions';
 import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Copy,
   FileText,
+  Maximize2,
   Move,
   Pencil,
   Plus,
@@ -87,41 +88,72 @@ function Portrait({
   });
   const [failed, setFailed] = useState('');
   const unavailable = photoUrl ? failed === photoUrl : Boolean(media.storagePath && missingPath === media.storagePath);
+  const [frame, setFrame] = useState<{ url: string; ratio: number }>();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const loaded = Boolean(photoUrl && frame?.url === photoUrl && !unavailable);
+  const ratio = loaded && frame ? frame.ratio : 1.5;
+  const primary = horse.gallery
+    .filter(isHorsePhotoAsset)
+    .find((asset) => (media.storagePath ? asset.storagePath === media.storagePath : asset.url === media.src));
+  const legacyPhoto =
+    primary || !photoUrl
+      ? undefined
+      : {
+          id: 'legacy:' + horse.id,
+          url: media.src || '',
+          storagePath: media.storagePath || undefined,
+          label: horse.name,
+        };
   const photo = (
     <>
       {photoUrl && (
         <img
           src={photoUrl}
           alt={horse.name}
+          onLoad={({ currentTarget }) => {
+            setFrame({ url: photoUrl, ratio: currentTarget.naturalWidth / currentTarget.naturalHeight });
+          }}
           onError={() => setFailed(photoUrl)}
           className={unavailable ? 'horse-portrait-error' : 'xs-objhead__avatar-img'}
         />
       )}
-      {!photoUrl || unavailable ? (
+      {!loaded ? (
         <span className="horse-empty-photo">
           <HorsesIcon width={44} height={44} />
           {unavailable
             ? 'Photo unavailable'
-            : media.storagePath
+            : photoUrl || media.storagePath
               ? 'Loading photo…'
               : openPhotoSource
                 ? 'Add horse photo'
                 : 'No photo on file'}
         </span>
       ) : null}
-      {openPhotoSource && (
-        <span className="horse-camera" aria-hidden="true">
-          <Camera size={19} />
-          {uploading && 'Uploading…'}
+      {loaded && (
+        <span className="horse-inspect-icon" aria-hidden="true">
+          <Maximize2 size={16} />
         </span>
       )}
     </>
   );
   return (
-    <div className="horse-portrait">
-      {openPhotoSource ? (
+    <div className="horse-portrait" data-portrait={ratio < 1} style={{ '--horse-ratio': ratio } as CSSProperties}>
+      {loaded ? (
+        <button
+          ref={opener}
+          type="button"
+          className="horse-image-action"
+          aria-label="Inspect photos"
+          aria-haspopup="dialog"
+          onClick={() => setSelectedId(primary?.id ?? legacyPhoto?.id ?? null)}
+        >
+          {photo}
+        </button>
+      ) : openPhotoSource ? (
         <button
           type="button"
+          className="horse-image-action"
           onClick={openPhotoSource}
           disabled={uploading}
           aria-label={photoUrl || media.storagePath ? 'Replace horse photo' : 'Add horse photo'}
@@ -131,12 +163,31 @@ function Portrait({
       ) : (
         photo
       )}
+      {loaded && openPhotoSource && (
+        <button
+          className="horse-camera"
+          type="button"
+          disabled={uploading}
+          aria-label="Replace horse photo"
+          onClick={openPhotoSource}
+        >
+          <Camera size={16} aria-hidden="true" />
+          {uploading ? 'Uploading…' : 'Replace photo'}
+        </button>
+      )}
       {unavailable && (
         <button type="button" className="cat-btn horse-photo-retry" onClick={onRetry}>
           <RotateCw size={16} />
           Retry photo
         </button>
       )}
+      <HorsePhotoViewer
+        horse={horse}
+        legacyPhoto={legacyPhoto}
+        selectedId={selectedId}
+        onChange={setSelectedId}
+        restoreFocus={() => opener.current?.focus()}
+      />
     </div>
   );
 }
@@ -334,17 +385,25 @@ export default function AnimalProfile() {
           />
         ) : null}
         <div className="horse-caption">
-          <div className="cat-eyebrow">
-            {animal.status} ·{' '}
-            {animal.sale?.listingState === 'Hold' ? 'Listing on hold' : forSale ? 'For sale' : 'Private'}
+          <div className="horse-title">
+            <div className="cat-eyebrow">
+              {animal.status} ·{' '}
+              {animal.sale?.listingState === 'Hold' ? 'Listing on hold' : forSale ? 'For sale' : 'Private'}
+            </div>
+            <h1 className="xs-objhead__name" id="horse-name">
+              {animal.name}
+            </h1>
+            <p className="xs-objhead__meta">
+              {animal.breed || 'Horse'} · {animal.sex} · {horseAgeLabel(animal)}
+            </p>
           </div>
-          <h1 className="xs-objhead__name" id="horse-name">
-            {animal.name}
-          </h1>
-          <p className="xs-objhead__meta">
-            {animal.breed || 'Horse'} · {animal.sex} · {horseAgeLabel(animal)}
-          </p>
           <dl className="horse-facts">
+            {animal.color ? (
+              <div>
+                <dt>Color</dt>
+                <dd>{animal.color}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>Registry</dt>
               <dd>{registry}</dd>
@@ -417,20 +476,24 @@ export default function AnimalProfile() {
             <HorseDocumentSummary horse={animal} onShowAll={() => setTab('Documents')} />
             <Card title="Identity">
               <dl className="xs-kv">
-                <dt>Breed</dt>
-                <dd>{animal.breed || '—'}</dd>
-                <dt>Sex</dt>
-                <dd>{animal.sex}</dd>
-                {animal.color ? (
+                {animal.barnName && animal.barnName !== animal.name ? (
                   <>
-                    <dt>Color</dt>
-                    <dd>{animal.color}</dd>
+                    <dt>Barn name</dt>
+                    <dd>{animal.barnName}</dd>
                   </>
                 ) : null}
-                <dt>Age</dt>
-                <dd>{!animal.age && animal.foaledOn ? `Foaled ${animal.foaledOn}` : horseAgeLabel(animal)}</dd>
-                <dt>Registry</dt>
-                <dd>{registry}</dd>
+                {animal.foaledOn ? (
+                  <>
+                    <dt>Foaled</dt>
+                    <dd>{animal.foaledOn}</dd>
+                  </>
+                ) : null}
+                {animal.markings ? (
+                  <>
+                    <dt>Markings</dt>
+                    <dd>{animal.markings}</dd>
+                  </>
+                ) : null}
                 {animal.bloodline?.sire ? (
                   <>
                     <dt>Sire</dt>
@@ -448,8 +511,6 @@ export default function AnimalProfile() {
                   {animal.owner}
                   {animal.ownerEntity && animal.ownerEntity !== animal.owner ? ` · ${animal.ownerEntity}` : ''}
                 </dd>
-                <dt>Location</dt>
-                <dd>{location}</dd>
                 <dt>Segment</dt>
                 <dd>{animal.segment}</dd>
               </dl>

@@ -294,11 +294,11 @@ export function SalePacketWizard({
   const stepBlockReason = !horse
     ? 'Select a horse to continue.'
     : step === 1 && ownershipBlockers.length
-      ? 'Complete each ownership requirement below before continuing.'
+      ? 'Complete each ownership requirement before continuing.'
       : step === 1 && (cogginsBlocked || careHold) && !cogginsDisclosed
         ? 'Acknowledge the buyer disclosure to continue.'
         : step === 2 && staleSelectedDocIds.length > 0
-          ? 'Some selected documents are no longer approved for this horse. Review the updated selection below.'
+          ? 'Some selected documents are no longer approved for this horse. Review the updated selection.'
           : step === 2 && docSelection.length === 0
             ? 'Include at least one approved document.'
             : step === 3 && buyerEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail.trim())
@@ -633,7 +633,10 @@ export function SalePacketWizard({
         if (!value && !isGenerating) close();
       }}
     >
-      <DialogContent className="catalog packet-modal" aria-label="Buyer Packet">
+      <DialogContent
+        className={generated ? 'catalog packet-modal packet-preview-mode' : 'catalog packet-modal'}
+        aria-label="Buyer Packet"
+      >
         <div className="packet-top">
           <div className="cat-eyebrow">Buyer Packet {generated ? '' : ' · ' + (step + 1) + ' of ' + STEPS.length}</div>
           <DialogTitle className="sr-only">Buyer Packet</DialogTitle>
