@@ -146,12 +146,17 @@ async function endpoint(entry, state) {
 
 function fixture() {
   const state = { adminReads: 0, rateCalls: 0, sent: [], tokens: [], limited: false, admin: null };
+  state.user = {
+    id: 'synthetic-user',
+    email: 'synthetic@example.invalid',
+    email_confirmed_at: new Date().toISOString(),
+  };
   state.admin = {
     auth: {
       async getUser(token) {
         state.tokens.push(token);
         return token === 'synthetic-valid'
-          ? { data: { user: { id: 'synthetic-user' } }, error: null }
+          ? { data: { user: state.user }, error: null }
           : { data: {}, error: new Error('Invalid token') };
       },
     },
@@ -212,5 +217,45 @@ test('welcome preserves method, configuration and rate-limit refusals and authen
     assert.equal(res.headers['access-control-allow-origin'], IOS_ORIGIN);
     assert.deepEqual(state.sent, scenario === 'signed-in' ? ['synthetic-user'] : []);
     if (scenario === 'method' || scenario === 'limited') assert.equal(state.adminReads, 0);
+  }
+});
+
+test('welcome uses the verified confirmation time even when the first confirmation was delayed', async (t) => {
+  const now = Date.parse('2026-10-20T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const state = fixture();
+  const currentTime = new Date(now).toISOString();
+  const account = {
+    ...state.user,
+    created_at: '2026-10-01T12:00:00Z',
+    last_sign_in_at: currentTime,
+    confirmed_at: currentTime,
+  };
+  const handler = await endpoint('api/_lib/account-send-welcome.js', state);
+  for (const [confirmedAt, eligible, email = account.email] of [
+    [currentTime, true],
+    ['2026-10-20T11:50:00.000000+00:00', true],
+    ['2026-10-20T11:49:59.999Z', false],
+    ['2026-10-20T12:00:00.001Z', false],
+    ['invalid', false],
+    [null, false],
+    [undefined, false],
+    [now, false],
+    [currentTime, false, null],
+  ]) {
+    state.sent.length = 0;
+    state.user = { ...account, email, email_confirmed_at: confirmedAt };
+    const res = response();
+    await handler(
+      {
+        method: 'POST',
+        headers: { origin: IOS_ORIGIN, authorization: 'Bearer synthetic-valid' },
+        body: { email_confirmed_at: currentTime },
+      },
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(state.sent, eligible ? ['synthetic-user'] : [], String(confirmedAt));
+    if (!eligible) assert.deepEqual(res.body, { ok: true, sent: false, skipped: true });
   }
 });

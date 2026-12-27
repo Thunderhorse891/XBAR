@@ -112,14 +112,12 @@ Required for browser cloud auth and sync:
 
 Optional, and empty by default:
 
-- `VITE_AUTH_OAUTH_PROVIDERS` — comma-separated list of `google`, `facebook`,
-  `apple`. Controls which third-party sign-in buttons the login screen draws.
-  Leave it unset until a provider is enabled in **Supabase → Authentication →
-  Providers** _and_ its OAuth client is registered with the provider itself.
-  Supabase answers a redirect for anything else with HTTP 400 `Unsupported
-provider: provider is not enabled`, which a customer experiences as a button
-  that does nothing. Native store builds never show these buttons, because a
-  web OAuth redirect cannot complete inside the app WebView.
+- `VITE_AUTH_OAUTH_PROVIDERS` controls the web login screen. The production
+  build requests `google`. An empty value disables it. Google appears after the
+  configured Supabase project's public auth settings confirm it is enabled.
+  Configure the Google OAuth client and callback allowlist before enabling the
+  provider. If settings cannot be read, the email form stays available.
+  Native store builds use email. Other web providers remain paused.
 
 Required for managed Stripe billing and webhook reconciliation:
 

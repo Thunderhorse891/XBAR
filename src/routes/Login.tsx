@@ -2,20 +2,22 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { XbarMark } from '@/components/BrandMark';
 import { billingPath, billingPathForTier } from '@/lib/billingRoutes';
-import { isSupabaseConfigured } from '@/lib/platformConfig';
+import { isSupabaseConfigured, supabaseConfig } from '@/lib/platformConfig';
 import { productEvent, productEventNames } from '@/lib/productEvents';
 import { trackRuntimeEvent } from '@/lib/runtimeEvents';
 import { useCloudStore } from '@/store/useCloudStore';
+import { useMailCooldown } from '@/hooks/useMailCooldown';
 import { useOwnerAccess } from '@/hooks/useOwnerAccess';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
 import './cleanEntryExperience.css';
 import './loginHero.css';
 import { canPresentThirdPartySignIn, canPresentPurchaseFlow, publicSiteHref } from '@/lib/nativePlatform';
-import { presentableOAuthProviders } from '@/lib/authProviders';
+import { googleSignInAvailable, presentableOAuthProviders, type OAuthProvider } from '@/lib/authProviders';
 import { readBrowserStorage, removeBrowserStorage, writeBrowserStorage } from '@/lib/browserStorage';
 import { markCommandCenterEntry } from '@/lib/commandCenterEntry';
 import { SUPPORT_CONTACT } from '@/lib/legalDocuments';
+import { describeAuthError } from '@/lib/authErrors';
 
 type AuthMode = 'signin' | 'signup';
 type BusyState = 'password' | 'google' | 'facebook' | 'apple' | 'reset' | 'code' | 'verify' | 'resend' | '';
@@ -27,6 +29,7 @@ export default function Login() {
   const [params, setParams] = useSearchParams();
   const emailId = useId();
   const passwordId = useId();
+  const emailCodeId = useId();
   const pushToast = useUiStore((state) => state.pushToast);
   const cloud = useCloudStore();
   const setUpWorkspace = useXbarStore((state) => state.initializeWorkspace);
@@ -40,16 +43,27 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<BusyState>('');
   const [formMessage, setFormMessage] = useState<FormMessage | null>(null);
-  // Set only once a signup returns without a session, so the screen can stop
-  // being a form and start being instructions about an inbox.
-  const [confirmationEmail, setConfirmationEmail] = useState('');
+  const [confirmation, setConfirmation] = useState<{ email: string; source: 'signup' | 'signin' } | null>(null);
+  const confirmationEmail = confirmation?.email ?? '';
+  const confirmationWait = useMailCooldown('confirmation', confirmationEmail || email);
+  const resendSeconds = confirmationWait.seconds;
+  const resetWait = useMailCooldown('reset', email);
+  const codeWait = useMailCooldown('code', email);
+  const welcomeRequested = useRef('');
+  const focusEmailOnReturn = useRef(false);
   const entryPanel = useRef<HTMLElement>(null);
   const entryHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (!confirmationEmail) return;
+    if (!confirmationEmail) {
+      if (focusEmailOnReturn.current) {
+        focusEmailOnReturn.current = false;
+        document.getElementById(emailId)?.focus();
+      }
+      return;
+    }
     entryHeading.current?.focus({ preventScroll: true });
     entryPanel.current?.scrollIntoView({ block: 'start' });
-  }, [confirmationEmail]);
+  }, [confirmationEmail, emailId]);
   const authMode: AuthMode = params.get('mode') === 'signup' ? 'signup' : 'signin';
   // Existing passwords belong to the account service, not today's signup policy.
   const minimumPasswordLength = authMode === 'signup' ? 8 : 1;
@@ -67,27 +81,50 @@ export default function Login() {
     // A store build has no purchase path, so sending someone to billing the
     // moment they sign in is an arrival at a paywall they cannot act on.
     if (!canPresentPurchaseFlow()) return '/';
-    return selectedPlan ? billingPathForTier(selectedPlan) : billingPath;
+    return selectedPlan ? billingPathForTier(selectedPlan) : '/';
   }, [authMode, location.state, selectedPlan, workspaceSetupPath]);
   const supabaseReady = isSupabaseConfigured();
-  // A button per provider this deployment has actually enabled in Supabase.
-  // Anything else redirects into `Unsupported provider: provider is not
-  // enabled`, which is a 400 the customer experiences as "the button does
-  // nothing".
-  const oauthProviders = useMemo(() => presentableOAuthProviders(), []);
+  const [oauthProviders, setOAuthProviders] = useState<OAuthProvider[]>([]);
+  useEffect(() => {
+    const candidates = presentableOAuthProviders();
+    if (!supabaseReady || !candidates.length) return;
+    let current: AbortController | undefined;
+    let timeout: number | undefined;
+    const refresh = () => {
+      current?.abort();
+      window.clearTimeout(timeout);
+      const controller = new AbortController();
+      current = controller;
+      timeout = window.setTimeout(() => controller.abort(), 6000);
+      void googleSignInAvailable(supabaseConfig, controller.signal).then((available) => {
+        if (current !== controller) return;
+        window.clearTimeout(timeout);
+        setOAuthProviders(available ? candidates : []);
+      });
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.clearTimeout(timeout);
+      current?.abort();
+      current = undefined;
+    };
+  }, [supabaseReady]);
 
   /*
    * Also the way OUT of the confirmation state, in both directions: clearing
    * `confirmationEmail` is what puts the form back. Re-selecting the mode
    * already in effect is therefore meaningful rather than a no-op -- it is how
-   * "use a different address" returns to signup with the address still there
-   * to correct.
+   * reviewing the address returns to its form with the address and plan
+   * choice still there to correct, without another auth request.
    */
   const setMode = (mode: AuthMode) => {
     // A message about the previous mode is worse than no message: "Confirm
     // your email" left standing over a sign-in form reads as an instruction.
     setFormMessage(null);
-    setConfirmationEmail('');
+    focusEmailOnReturn.current = Boolean(confirmationEmail);
+    setConfirmation(null);
     /*
      * The MESSAGE goes; the hold does not.
      *
@@ -128,16 +165,10 @@ export default function Login() {
   useEffect(() => {
     if (callbackFailed) return;
     if (cloud.session && cloud.status === 'signed-in') {
-      /*
-       * A session arriving with mode=signup is a completed signup: either the
-       * immediate session from signUpWithPassword or the return from the
-       * email-confirmation link (whose redirect keeps ?mode=signup). That is
-       * the one moment the client knows the account is new, so it is when the
-       * welcome email is requested. The guard lives in sessionStorage so a
-       * failed attempt retries on the next session establishment; the server
-       * records the send per account, so a retry can never double-send.
-       */
-      if (authMode === 'signup') {
+      // A signup URL alone does not mean the current session is new.
+      // The server rechecks confirmation time and claims one welcome per user.
+      const confirmationAge = Date.now() - Date.parse(cloud.session.user.email_confirmed_at ?? '');
+      if (authMode === 'signup' && confirmationAge >= 0 && confirmationAge <= 10 * 60_000) {
         const userId = cloud.session.user?.id || '';
         const guardKey = `xbar-welcome-sent:${userId}`;
         let welcomeAlreadySent = false;
@@ -147,8 +178,10 @@ export default function Login() {
           // This marker only avoids a redundant request; the server owns
           // deduplication. Blocked storage must not prevent signup arrival.
         }
-        if (userId && !welcomeAlreadySent) {
+        if (userId && !welcomeAlreadySent && welcomeRequested.current !== userId) {
+          welcomeRequested.current = userId;
           void cloud.requestWelcomeEmail().then((sent) => {
+            if (!sent && welcomeRequested.current === userId) welcomeRequested.current = '';
             if (sent) {
               try {
                 sessionStorage.setItem(guardKey, '1');
@@ -186,7 +219,7 @@ export default function Login() {
     const authError = params.get('authError');
     if (!authError) return;
     setCallbackFailed(true);
-    setFormMessage({ tone: 'error', text: authError });
+    setFormMessage({ tone: 'error', text: describeAuthError(authError) });
     const next = new URLSearchParams(params);
     next.delete('authError');
     setParams(next, { replace: true });
@@ -274,6 +307,7 @@ export default function Login() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || (authMode === 'signup' && resendSeconds > 0)) return;
     setBusy('password');
     rememberEmailPreference();
     if (!supabaseReady) {
@@ -290,6 +324,15 @@ export default function Login() {
     }
     if (authMode === 'signin') {
       const result = await cloud.signInWithPassword(email, password);
+      if (result.confirmationRequired) {
+        setConfirmation({ email: email.trim(), source: 'signin' });
+        setPassword('');
+        setFormMessage(null);
+        // A failed attempt must never release a prior account's session hold.
+        setCallbackFailed(true);
+        setBusy('');
+        return;
+      }
       report(result.ok ? 'Welcome back' : 'We could not sign you in', result, 'session');
       setBusy('');
       return;
@@ -310,7 +353,7 @@ export default function Login() {
       result.ok
         ? result.outcome === 'signed-in'
           ? 'Account created'
-          : 'Choose your next step'
+          : 'Check your email'
         : 'We could not create that account',
       result,
       // Only the signed-in outcome created a session; the others still need a next step.
@@ -319,7 +362,8 @@ export default function Login() {
       !(result.ok && result.outcome !== 'signed-in'),
     );
     if (result.ok && result.outcome !== 'signed-in') {
-      setConfirmationEmail(email.trim());
+      confirmationWait.start();
+      setConfirmation({ email: email.trim(), source: 'signup' });
       // The confirmation panel supplies this initial message; later resend results remain visible.
       setFormMessage(null);
       // The credential does not belong on a screen that is now about an inbox.
@@ -331,23 +375,39 @@ export default function Login() {
     setBusy('');
   };
   const resendConfirmation = async () => {
+    if (busy || !confirmationWait.start()) return;
     setBusy('resend');
-    const result = await cloud.resendSignUpConfirmation(confirmationEmail || email);
-    report(result.ok ? 'Confirmation email requested' : 'We could not send that again', result, 'notice');
-    setBusy('');
+    try {
+      const result = await cloud.resendSignUpConfirmation(confirmationEmail || email);
+      report(result.ok ? 'Confirmation email requested' : 'We could not send that again', result, 'notice');
+    } catch {
+      report(
+        'We could not send that again',
+        {
+          ok: false,
+          message: 'We could not request that email. Check your connection and try again.',
+        },
+        'notice',
+      );
+    } finally {
+      setBusy('');
+    }
   };
-  const oauth = async (provider: 'google' | 'facebook' | 'apple') => {
+  const oauth = async (provider: OAuthProvider) => {
+    if (busy || provider !== 'google' || !oauthProviders.includes(provider)) return;
     setBusy(provider);
-    const result =
-      provider === 'google'
-        ? await cloud.signInWithGoogle()
-        : provider === 'facebook'
-          ? await cloud.signInWithFacebook()
-          : await cloud.signInWithApple();
-    // Success here means the provider redirect STARTED; the session, if any,
-    // arrives in the document that comes back.
-    report(result.ok ? `Continue with ${provider}` : `${provider} sign-in unavailable`, result, 'notice');
-    setBusy('');
+    try {
+      const result = await cloud.signInWithGoogle();
+      report(result.ok ? 'Continue with Google' : 'Google sign-in unavailable', result, 'notice');
+    } catch {
+      report(
+        'Google sign-in unavailable',
+        { ok: false, message: 'Could not open Google. Try again or use email.' },
+        'notice',
+      );
+    } finally {
+      setBusy('');
+    }
   };
   /*
    * The only route into a store build for an account that has no password.
@@ -367,6 +427,7 @@ export default function Login() {
   const [emailCode, setEmailCode] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const requestEmailCode = async () => {
+    if (busy || !email.trim() || !codeWait.start()) return;
     setBusy('code');
     const result = await cloud.sendEmailCode(email);
     if (result.ok) setCodeSent(true);
@@ -381,6 +442,7 @@ export default function Login() {
     setBusy('');
   };
   const reset = async () => {
+    if (busy || !email.trim() || !resetWait.start()) return;
     setBusy('reset');
     const result = await cloud.sendPasswordReset(email);
     report(result.ok ? 'Check your inbox' : 'Reset unavailable', result, 'notice');
@@ -403,13 +465,14 @@ export default function Login() {
     </p>
   );
 
-  const label = authMode === 'signin' ? 'System access' : selectedPlan ? `${selectedPlan} tier` : 'New workspace';
+  const label = authMode === 'signin' ? 'System access' : selectedPlan ? `${selectedPlan} interest` : 'New workspace';
   const title = authMode === 'signin' ? 'Sign In' : 'Create Account';
-  const description = selectedPlan
-    ? `Create credentials, set up your workspace, then continue to the ${selectedPlan} plan.`
-    : authMode === 'signin'
+  const description =
+    authMode === 'signin'
       ? 'Sign in to your workspace.'
-      : 'Create a sign-in for your XBAR workspace.';
+      : selectedPlan
+        ? `Create an account and set up your workspace. Your interest in ${selectedPlan} does not start a subscription.`
+        : 'Create a sign-in for your XBAR workspace. Creating an account does not start a subscription.';
 
   return (
     <main className="clean-entry-shell clean-entry-shell--brand-auth">
@@ -458,9 +521,19 @@ export default function Login() {
           <div className="clean-auth-card__header">
             <p>{label}</p>
             <h1 ref={entryHeading} tabIndex={-1}>
-              {confirmationEmail ? 'Choose your next step' : title}
+              {confirmationEmail
+                ? confirmation?.source === 'signin'
+                  ? 'Confirm your email'
+                  : 'Check your email'
+                : title}
             </h1>
-            <span>{confirmationEmail ? 'Sign in to an existing account, or confirm a new one.' : description}</span>
+            <span>
+              {confirmationEmail
+                ? confirmation?.source === 'signin'
+                  ? 'Verify your address to finish signing in.'
+                  : 'Review the address below and open your confirmation link.'
+                : description}
+            </span>
           </div>
 
           {/*
@@ -505,19 +578,24 @@ export default function Login() {
               <div className="clean-confirmation__address">
                 <span>Email address</span>
                 <strong>{confirmationEmail}</strong>
-                <button type="button" disabled={busy !== ''} onClick={() => setMode('signup')}>
-                  Use a different address
+                <button
+                  type="button"
+                  disabled={busy !== ''}
+                  onClick={() => setMode(confirmation?.source === 'signin' ? 'signin' : 'signup')}
+                >
+                  Review email address
                 </button>
               </div>
               <p>
-                <strong>New to XBAR?</strong> Check your inbox and spam folder for a confirmation link. Open it to
-                continue if this is your first signup.
+                Open your confirmation link to continue. If it has not arrived, check your spam folder before requesting
+                another link.
               </p>
               <div className="clean-confirmation__existing">
-                <p>
-                  <strong>Already have an account?</strong> No new confirmation email is sent. Sign in with your
-                  existing details, or choose “Forgot password?” on the sign-in page.
-                </p>
+                {confirmation?.source === 'signup' && (
+                  <p>
+                    <strong>Already confirmed?</strong> Sign in with your existing details.
+                  </p>
+                )}
                 <button
                   className="clean-primary-button"
                   type="button"
@@ -528,95 +606,141 @@ export default function Login() {
                 </button>
               </div>
               <div className="clean-confirmation__resend">
-                <span>Still waiting for a new-account email?</span>
-                <button type="button" disabled={busy !== ''} onClick={() => void resendConfirmation()}>
+                <span>Need a new confirmation link?</span>
+                <button
+                  type="button"
+                  disabled={busy !== '' || resendSeconds > 0}
+                  onClick={() => void resendConfirmation()}
+                >
                   {busy === 'resend' ? 'Sending...' : 'Request confirmation email'}
                 </button>
+                {resendSeconds > 0 && <span aria-live="off">You can request another email in {resendSeconds}s.</span>}
               </div>
               {messagePanel}
             </div>
           ) : (
-            <form className="clean-form" onSubmit={submit} aria-busy={busy !== ''}>
-              <div className="clean-field">
-                <label htmlFor={emailId}>Email or User ID</label>
-                <input
-                  id={emailId}
-                  type="email"
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    if (formMessage?.tone === 'error') setFormMessage(null);
-                  }}
-                  autoComplete="email"
-                  required
-                />
-              </div>
-              <div className="clean-field">
-                <label htmlFor={passwordId}>Password</label>
-                <div className="clean-password-field">
+            <>
+              <form className="clean-form" onSubmit={submit} aria-busy={busy !== ''}>
+                <div className="clean-field">
+                  <label htmlFor={emailId}>Email or User ID</label>
                   <input
-                    id={passwordId}
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
+                    id={emailId}
+                    type="email"
+                    value={email}
                     onChange={(event) => {
-                      setPassword(event.target.value);
+                      setEmail(event.target.value);
                       if (formMessage?.tone === 'error') setFormMessage(null);
                     }}
-                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                    minLength={minimumPasswordLength}
+                    autoComplete="email"
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? 'Hide entered value' : 'Show entered value'}
-                  >
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
                 </div>
-              </div>
-              <div className="clean-auth-options">
-                <label>
-                  <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{' '}
-                  Remember me
-                </label>
-                {authMode === 'signin' && supabaseReady && (
-                  <button type="button" disabled={!email || busy !== ''} onClick={reset}>
-                    {busy === 'reset' ? 'Sending...' : 'Forgot password?'}
-                  </button>
+                <div className="clean-field">
+                  <label htmlFor={passwordId}>Password</label>
+                  <div className="clean-password-field">
+                    <input
+                      id={passwordId}
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        if (formMessage?.tone === 'error') setFormMessage(null);
+                      }}
+                      autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                      minLength={minimumPasswordLength}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      aria-label={showPassword ? 'Hide entered value' : 'Show entered value'}
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+                <div className="clean-auth-options">
+                  <label>
+                    <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{' '}
+                    Remember me
+                  </label>
+                  {authMode === 'signin' && supabaseReady && (
+                    <button
+                      type="button"
+                      disabled={!email.trim() || busy !== '' || resetWait.seconds > 0}
+                      onClick={reset}
+                    >
+                      {busy === 'reset' ? 'Sending...' : 'Forgot password?'}
+                      {resetWait.seconds > 0 && <span aria-hidden="true"> ({resetWait.seconds}s)</span>}
+                    </button>
+                  )}
+                </div>
+                <button
+                  className="clean-primary-button"
+                  type="submit"
+                  disabled={
+                    !email ||
+                    password.length < minimumPasswordLength ||
+                    busy !== '' ||
+                    (authMode === 'signup' && resendSeconds > 0)
+                  }
+                >
+                  {busy === 'password' ? 'Authenticating...' : authMode === 'signin' ? 'Sign In' : 'Create Account'}
+                  {authMode === 'signup' && resendSeconds > 0 && <span aria-hidden="true"> ({resendSeconds}s)</span>}
+                </button>
+                {messagePanel}
+                {supabaseReady && oauthProviders.length > 0 && (
+                  <>
+                    <div className="clean-divider">
+                      <span>or</span>
+                    </div>
+                    <div className="clean-social-grid">
+                      {oauthProviders.map((provider) => (
+                        <button key={provider} type="button" disabled={busy !== ''} onClick={() => oauth(provider)}>
+                          {busy === provider ? 'Opening Google...' : 'Continue with Google'}
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
-              </div>
-              <button
-                className="clean-primary-button"
-                type="submit"
-                disabled={!email || password.length < minimumPasswordLength || busy !== ''}
-              >
-                {busy === 'password' ? 'Authenticating...' : authMode === 'signin' ? 'Sign In' : 'Create Account'}
-              </button>
-              {messagePanel}
+              </form>
               {supabaseReady && !canPresentThirdPartySignIn() && authMode === 'signin' && (
-                <>
+                <form
+                  className="clean-form"
+                  aria-label="Email code sign-in"
+                  aria-busy={busy !== ''}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (busy !== '' || !email.trim() || !emailCode.trim()) return;
+                    void submitEmailCode();
+                  }}
+                >
                   <div className="clean-divider">
                     <span>or</span>
                   </div>
-                  <button type="button" disabled={busy !== '' || !email.trim()} onClick={() => void requestEmailCode()}>
+                  <button
+                    type="button"
+                    disabled={busy !== '' || !email.trim() || codeWait.seconds > 0}
+                    onClick={() => void requestEmailCode()}
+                  >
                     {busy === 'code' ? 'Sending...' : codeSent ? 'Send another code' : 'Email me a sign-in code'}
+                    {codeWait.seconds > 0 && <span aria-hidden="true"> ({codeWait.seconds}s)</span>}
                   </button>
                   {codeSent && (
                     <>
+                      <label htmlFor={emailCodeId}>Sign-in code</label>
                       <input
+                        id={emailCodeId}
                         className="field-input"
                         inputMode="numeric"
+                        enterKeyHint="go"
+                        required
                         autoComplete="one-time-code"
                         placeholder="6-digit code"
                         value={emailCode}
                         onChange={(event) => setEmailCode(event.target.value)}
                       />
-                      <button
-                        type="button"
-                        disabled={busy !== '' || !emailCode.trim()}
-                        onClick={() => void submitEmailCode()}
-                      >
+                      <button type="submit" disabled={busy !== '' || !emailCode.trim()}>
                         {busy === 'verify' ? 'Checking...' : 'Sign in with code'}
                       </button>
                     </>
@@ -631,30 +755,20 @@ export default function Login() {
                     If you first signed up with Google, Apple or Facebook, use this — those buttons cannot complete
                     sign-in inside the app.
                   </p>
-                </>
+                </form>
               )}
-              {supabaseReady && oauthProviders.length > 0 && (
-                <>
-                  <div className="clean-divider">
-                    <span>or continue with</span>
-                  </div>
-                  <div className="clean-social-grid">
-                    {oauthProviders.map((provider) => (
-                      <button key={provider} type="button" disabled={busy !== ''} onClick={() => oauth(provider)}>
-                        {provider[0].toUpperCase() + provider.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </form>
+            </>
           )}
 
           <div className="clean-auth-footer">
             {confirmationEmail ? null : supabaseReady ? (
               <div>
                 <span>{authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'}</span>
-                <button type="button" onClick={() => setMode(authMode === 'signin' ? 'signup' : 'signin')}>
+                <button
+                  type="button"
+                  disabled={busy !== ''}
+                  onClick={() => setMode(authMode === 'signin' ? 'signup' : 'signin')}
+                >
                   {authMode === 'signin' ? 'Create account' : 'Sign in'}
                 </button>
               </div>

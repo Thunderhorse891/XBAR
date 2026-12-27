@@ -15,6 +15,7 @@ import { applyCors } from './cors.js';
 // attacker holding a stolen token must not be able to turn it into an email
 // cannon.
 const RATE_LIMIT = { bucket: 'send-welcome', limit: 5, windowSeconds: 60 };
+const WELCOME_WINDOW_MS = 10 * 60 * 1000;
 
 export default async function handler(req, res) {
   if (!applyCors(req, res, { methods: 'POST, OPTIONS' })) {
@@ -41,6 +42,14 @@ export default async function handler(req, res) {
   const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
   if (userError || !userData?.user) {
     return sendJson(res, 401, { ok: false, message: userError?.message || 'Unable to verify the signed-in user.' });
+  }
+
+  // Returning users can open the signup URL. Only the verified email confirmation
+  // starts the welcome window, even when it happens days after account creation.
+  const { email, email_confirmed_at: confirmedAt } = userData.user;
+  const ageMs = typeof confirmedAt === 'string' ? Date.now() - Date.parse(confirmedAt) : NaN;
+  if (!email || !Number.isFinite(ageMs) || ageMs < 0 || ageMs > WELCOME_WINDOW_MS) {
+    return sendJson(res, 200, { ok: true, sent: false, skipped: true });
   }
 
   try {

@@ -1,32 +1,5 @@
-/**
- * Which third-party sign-in buttons this deployment is allowed to show.
- *
- * A provider button is a promise: press it and you get in. Supabase only keeps
- * that promise for providers enabled in the project's auth settings — for any
- * other provider it answers the redirect with HTTP 400 `Unsupported provider:
- * provider is not enabled`. The login screen used to hardcode Google, Facebook
- * and Apple and show all three whenever Supabase was configured at all, so on a
- * project with no provider enabled every one of those buttons was a dead end,
- * and the failure surfaced only as a toast the customer could easily miss.
- *
- * The list is deploy-time configuration rather than a runtime probe because
- * Supabase exposes provider state on `/auth/v1/settings`, and asking for it
- * would put a network round-trip in front of the first paint of the login form
- * to decide whether to draw a button. Configuration is also the honest shape of
- * the fact: enabling a provider already means editing Supabase settings and
- * registering an OAuth client, so recording it in one more place is a step in a
- * process someone is already performing deliberately.
- *
- * Empty is the default, and it means no buttons. Fail-closed matters more here
- * than the reverse: an unlisted-but-working provider costs a customer nothing
- * (email and password are still right there), while a listed-but-disabled one
- * is a door that opens onto a wall.
- */
-
+/** Only offer supported web providers confirmed by the configured auth project. */
 import { canPresentThirdPartySignIn } from './nativePlatform.js';
-
-// Temporarily paused at the owner's request; deployment provider settings cannot re-enable the UI.
-export const OAUTH_SIGN_IN_PAUSED = true;
 
 export const OAUTH_PROVIDERS = ['google', 'facebook', 'apple'] as const;
 
@@ -59,21 +32,29 @@ export function configuredOAuthProviders(): OAuthProvider[] {
   return parseOAuthProviders(env.VITE_AUTH_OAUTH_PROVIDERS);
 }
 
-/**
- * The providers the current build may actually draw, which is the intersection
- * of two independent reasons a button would not work.
- *
- * A native store build cannot complete a web OAuth redirect at all, so it shows
- * none regardless of configuration; a web build shows the configured ones.
- * Login renders from this rather than composing the two conditions itself, so
- * there is a single answer to "should this button exist" to point tests at.
- *
- * The configured list is a defaulted parameter because `import.meta.env` does
- * not exist under the node test runner: without it the web branch would read
- * as empty for the same reason the native branch does, and a test could not
- * tell a working gate from a broken one.
- */
+// Google is the only web provider being released. Native builds retain their email flow.
 export function presentableOAuthProviders(configured: OAuthProvider[] = configuredOAuthProviders()): OAuthProvider[] {
-  if (OAUTH_SIGN_IN_PAUSED || !canPresentThirdPartySignIn()) return [];
-  return configured;
+  return canPresentThirdPartySignIn() && configured.includes('google') ? ['google'] : [];
+}
+
+// Check only the public provider flags. Never send the user's session, cookies
+// or form contents, and never block the password form on this request.
+export async function googleSignInAvailable(
+  config: { url: string; anonKey: string },
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    const response = await fetch(config.url.replace(/\/+$/, '') + '/auth/v1/settings', {
+      headers: { apikey: config.anonKey },
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal,
+    });
+    if (!response.ok) return false;
+    const settings: { external?: { google?: unknown } } | null = await response.json();
+    return settings?.external?.google === true;
+  } catch {
+    return false;
+  }
 }

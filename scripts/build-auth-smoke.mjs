@@ -46,9 +46,8 @@ const env = {
   // 'false' rather than '' for the same reason -- empty means "use the
   // default", not "off".
   VITE_ALLOW_LOCAL_MODE: 'false',
-  // Providers are covered by tests/authProviders.test.ts and the store suite;
-  // pinning it empty keeps the sign-in screen deterministic here.
-  VITE_AUTH_OAUTH_PROVIDERS: '',
+  // The auth harness controls the local settings endpoint, including disabled and offline cases.
+  VITE_AUTH_OAUTH_PROVIDERS: 'google',
   /*
    * Pinned, not inherited. `env` starts from process.env, so a VITE_NATIVE_APP
    * or XBAR_SKIP_MARKETING left over in the shell -- from a mobile build, say --
