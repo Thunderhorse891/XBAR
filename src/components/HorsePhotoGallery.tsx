@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { ActionButton, Card, StatusChip } from '@/components/saas';
 import { ConfirmActionDialog } from '@/components/ConfirmActionDialog';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
@@ -37,7 +38,6 @@ export function HorsePhotoGallery({
       asset.status === 'Archived' &&
       isHorsePhotoAsset({ kind: asset.kind, url: asset.url, storagePath: asset.storagePath }),
   );
-  const selected = photos.find((asset) => asset.id === selectedId);
   const primary =
     photos.find((asset) => asset.isPrimary === true) ??
     photos.find((asset) => horse.profileImage && asset.url === horse.profileImage) ??
@@ -56,7 +56,7 @@ export function HorsePhotoGallery({
     <Card title="Photo gallery">
       {canManage ? (
         <ActionButton size="sm" disabled={uploading} onClick={onAdd}>
-          {uploading ? 'Uploading…' : 'Add photos'}
+          {uploading ? 'Uploading…' : photos.length ? 'Add photos' : 'Add Photo'}
         </ActionButton>
       ) : null}
       {!photos.length ? (
@@ -67,7 +67,7 @@ export function HorsePhotoGallery({
             <div key={asset.id}>
               <button
                 type="button"
-                className="button button--ghost"
+                className="horse-gallery-preview"
                 style={{ padding: 0, width: '100%' }}
                 onClick={(event) => {
                   opener.current = event.currentTarget;
@@ -79,8 +79,9 @@ export function HorsePhotoGallery({
                   src={asset.url}
                   storagePath={asset.storagePath}
                   name={asset.label}
-                  imageClassName="w-full h-36 object-cover rounded"
+                  imageClassName="horse-gallery-image"
                   fallbackClassName="w-full h-36"
+                  emptyLabel="Open to retry"
                 />
               </button>
               <p>{asset.label}</p>
@@ -115,13 +116,11 @@ export function HorsePhotoGallery({
               ) : null}
               {canManage ? (
                 <div className="inline-actions" style={{ marginTop: 8 }}>
-                  <ActionButton
-                    size="sm"
-                    disabled={uploading || primary?.id === asset.id}
-                    onClick={() => act(asset.id, 'primary')}
-                  >
-                    Make primary
-                  </ActionButton>
+                  {primary?.id !== asset.id && (
+                    <ActionButton size="sm" disabled={uploading} onClick={() => act(asset.id, 'primary')}>
+                      Make primary
+                    </ActionButton>
+                  )}
                   <ActionButton
                     size="sm"
                     disabled={uploading}
@@ -158,34 +157,12 @@ export function HorsePhotoGallery({
           ))}
         </details>
       ) : null}
-      <Dialog
-        open={Boolean(selected)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedId(null);
-        }}
-      >
-        <DialogContent
-          className="max-w-3xl"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            opener.current?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{selected?.label ?? 'Horse photo'}</DialogTitle>
-            <DialogDescription>{horse.name} photo gallery</DialogDescription>
-          </DialogHeader>
-          {selected ? (
-            <HorseMediaPreview
-              src={selected.url}
-              storagePath={selected.storagePath}
-              name={selected.label}
-              imageClassName="w-full max-h-[70vh] object-contain"
-              fallbackClassName="w-full h-36"
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <HorsePhotoViewer
+        horse={horse}
+        selectedId={selectedId}
+        onChange={setSelectedId}
+        restoreFocus={() => opener.current?.focus()}
+      />
       <ConfirmActionDialog
         open={Boolean(removal)}
         title="Remove photo from gallery?"
@@ -213,5 +190,126 @@ export function HorsePhotoGallery({
         onCancel={() => setRemoval(null)}
       />
     </Card>
+  );
+}
+
+export function HorsePhotoViewer({
+  horse,
+  selectedId,
+  onChange,
+  restoreFocus,
+  legacyPhoto,
+}: {
+  horse: HorseRecord;
+  selectedId: string | null;
+  onChange: (id: string | null) => void;
+  restoreFocus: () => void;
+  legacyPhoto?: { id: string; label: string; url: string; storagePath?: string };
+}) {
+  const [zoom, setZoom] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const frame = useRef<HTMLDivElement>(null);
+  const active = horse.gallery.filter(isHorsePhotoAsset);
+  const photos = legacyPhoto ? [legacyPhoto, ...active] : active;
+  const index = photos.findIndex((asset) => asset.id === selectedId);
+  const selected = photos[index];
+  const step = (direction: number) => {
+    setZoom(false);
+    onChange(photos[(index + direction + photos.length) % photos.length].id);
+  };
+  return (
+    <Dialog
+      open={Boolean(selected)}
+      onOpenChange={(open) => {
+        if (!open) {
+          setZoom(false);
+          onChange(null);
+        }
+      }}
+    >
+      <DialogContent
+        className="catalog horse-dialog horse-viewer"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+        onKeyDown={(event) => {
+          if (zoom || photos.length < 2) return;
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            step(event.key === 'ArrowLeft' ? -1 : 1);
+          }
+        }}
+      >
+        <DialogHeader aria-live="polite">
+          <DialogTitle>{selected?.label || 'Horse photo'}</DialogTitle>
+          <DialogDescription>
+            {horse.name} · {index + 1} of {photos.length}
+          </DialogDescription>
+        </DialogHeader>
+        {selected ? (
+          <div
+            className="horse-inspection"
+            key={selected.id}
+            ref={frame}
+            data-zoom={zoom}
+            tabIndex={zoom ? 0 : -1}
+            role="region"
+            aria-label={zoom ? 'Enlarged photo. Scroll to inspect.' : 'Photo'}
+          >
+            <HorseMediaPreview
+              key={attempt}
+              src={selected.url}
+              storagePath={selected.storagePath}
+              name={selected.label}
+              imageClassName="horse-inspection-image"
+              fallbackClassName="horse-inspection-error"
+              emptyLabel="No preview"
+            />
+          </div>
+        ) : null}
+        <div className="horse-inspect-actions">
+          {photos.length > 1 && (
+            <button className="cat-btn" type="button" aria-label="Previous photo" onClick={() => step(-1)}>
+              <ChevronLeft size={19} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            className="cat-btn horse-zoom"
+            type="button"
+            onClick={() => {
+              setZoom(!zoom);
+              if (!zoom) {
+                requestAnimationFrame(() => {
+                  const el = frame.current;
+                  if (el) {
+                    el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2);
+                    el.focus({ preventScroll: true });
+                  }
+                });
+              }
+            }}
+          >
+            {zoom ? <ZoomOut size={17} aria-hidden="true" /> : <ZoomIn size={17} aria-hidden="true" />}
+            {zoom ? 'Fit photo' : 'Zoom in'}
+          </button>
+          <button
+            className="cat-btn horse-retry"
+            type="button"
+            onClick={() => {
+              setZoom(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry photo
+          </button>
+          {photos.length > 1 && (
+            <button className="cat-btn" type="button" aria-label="Next photo" onClick={() => step(1)}>
+              <ChevronRight size={19} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

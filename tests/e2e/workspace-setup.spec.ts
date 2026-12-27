@@ -48,8 +48,8 @@ async function bootstrapWorkspace(page: Page) {
   await page.getByRole('button', { name: 'Create workspace' }).click();
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
-  // Fresh workspace lands on the plain-language getting-started dashboard (no seeded records).
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible({
+  // Fresh workspace lands on the ranch dashboard (no seeded records).
+  await expect(page.getByRole('heading', { name: 'Thunder Horse Ranch' })).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -67,10 +67,10 @@ async function seedHorse(page: Page, name = 'Test Prospect') {
 
 test('creates a workspace and lands on the getting-started dashboard', async ({ page }) => {
   await bootstrapWorkspace(page);
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
-  await expect(page.locator('.xs-ribbon')).toBeVisible();
-  await expect(page.getByText('Smart Help')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add your first horse' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Thunder Horse Ranch' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload Records', exact: true })).toBeVisible();
+  await expect(page.getByText('No records uploaded yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add Horse', exact: true })).toBeVisible();
 });
 
 test('global Create opens a real create drawer with fields', async ({ page }) => {
@@ -103,16 +103,16 @@ test('horses roster shows an empty state until a horse is added', async ({ page 
 test('sale packets opens the real packet generator once a horse exists', async ({ page }) => {
   await bootstrapWorkspace(page);
   await seedHorse(page, 'Packet Horse');
-  await page.getByRole('link', { name: 'Sale Packets', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sale Packets' })).toBeVisible();
-  await expect(page.getByText('Horse readiness')).toBeVisible();
+  await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Buyer Packet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ready to share' })).toBeVisible();
   await page
-    .locator('.xs-mrow')
+    .locator('.packet-detail')
     .filter({ hasText: /packet horse/i })
     .getByRole('button', { name: 'Build packet' })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Sale packet generator' })).toBeVisible();
-  await expect(page.getByText('is selected for release-gate review')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Buyer Packet' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Horse' })).toHaveValue(/.+/);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Ownership review needed before building this packet.')).toBeVisible();
 });
@@ -162,7 +162,11 @@ test('a seeded horse opens a full profile object page with tabs', async ({ page 
 
 test('sales renders the buyer follow-up sales surface', async ({ page }) => {
   await bootstrapWorkspace(page);
-  await page.getByRole('link', { name: 'Sales', exact: true }).click();
+  await page.getByRole('button', { name: 'Search horses, documents, buyers, and modules' }).click();
+  const palette = page.getByRole('dialog');
+  await palette.getByPlaceholder('Search horses, documents, buyers, and modules').fill('Sales');
+  await palette.getByText('Sales', { exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/sales$/);
   await expect(page.getByRole('heading', { name: 'Sales & Transfers' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Buyer follow-up' })).toBeVisible();
 });
@@ -213,13 +217,21 @@ test('OCR pipeline: an uploaded image is read on-device and matched to a horse b
   await drawer.getByRole('button', { name: 'Upload for review' }).click();
   await expect(page).toHaveURL(/\/documents/, { timeout: 120_000 });
 
-  // The document appears in the review queue, and its row shows the horse the
-  // pipeline matched from the OCR text — proof the pixels were actually read
-  // (the filename carries no horse signal and no horse was selected).
-  const row = page.locator('tr', { hasText: 'scan-001' }).first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText('Ocr Test Horse').first()).toBeVisible();
+  // Check both the queue and the actual selection. The generic filename and
+  // empty upload assignment provide no hint about the matching horse.
+  const queue = page.getByRole('region', { name: 'Records awaiting review' });
+  await expect(queue.getByRole('button', { name: /scan-001.*ocr test horse/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'scan-001.png', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Assign horse').locator('option:checked')).toHaveText(/ocr test horse/i);
 });
+
+// Match the value next to the field label, never the filename or another
+// number in the pedigree. Color and registry now lead the horse profile.
+async function expectHorseFact(page: Page, label: 'Color' | 'Registry' | 'Sire' | 'Dam', value: string | RegExp) {
+  const field = page.getByRole('main').locator(`dt:text-is("${label}") + dd`);
+  await expect(field).toBeVisible();
+  await expect(field).toHaveText(value);
+}
 
 test('registration intake extracts sex, color, sire and dam into a new horse profile', async ({ page }) => {
   test.setTimeout(120_000);
@@ -257,13 +269,11 @@ test('registration intake extracts sex, color, sire and dam into a new horse pro
   await expect(page).toHaveURL(/\/horses\//, { timeout: 60_000 });
   await expect(page.locator('.xs-objhead__name')).toHaveText(/docs smart lena/i);
 
-  // The Overview identity card carries the extracted registration facts.
-  const identity = page.locator('.xs-kv');
-  await expect(identity).toContainText('Palomino');
-  await expect(identity).toContainText('Mare');
-  await expect(identity).toContainText('SMART CHIC OLENA (3120011)');
-  await expect(identity).toContainText('DOCS SUGAR BARS (3220022)');
-  await expect(identity).toContainText('5544332');
+  await expectHorseFact(page, 'Color', 'Palomino');
+  await expect(page.locator('.xs-objhead__meta')).toContainText(/\bMare\b/);
+  await expectHorseFact(page, 'Sire', 'SMART CHIC OLENA (3120011)');
+  await expectHorseFact(page, 'Dam', 'DOCS SUGAR BARS (3220022)');
+  await expectHorseFact(page, 'Registry', /\b5544332\b/);
   const reviewState = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
@@ -284,8 +294,8 @@ test('registration intake extracts sex, color, sire and dam into a new horse pro
   await colorField.fill('Buckskin');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(edit).toBeHidden();
-  await expect(page.locator('.xs-kv')).toContainText('Buckskin');
-  await expect(page.locator('.xs-kv')).not.toContainText('Palomino');
+  await expectHorseFact(page, 'Color', 'Buckskin');
+  await expect(page.getByRole('main').getByText('Palomino', { exact: true })).toHaveCount(0);
 
   // A synthetic local entitlement isolates export behavior from billing. The
   // horse above still comes from the real upload -> correction workflow.
@@ -427,10 +437,10 @@ test('a Needs-Review document can spawn a new horse from the review stage', asyn
   await page.getByRole('button', { name: 'New horse' }).click();
   await expect(page).toHaveURL(/\/horses\//, { timeout: 30_000 });
   await expect(page.locator('.xs-objhead__name')).toHaveText(/rustic royal lady/i);
-  const identity = page.locator('.xs-kv');
-  await expect(identity).toContainText('Buckskin');
-  await expect(identity).toContainText('ROYAL BLUE BOON (3310099)');
-  await expect(identity).toContainText('RUSTIC PEPPY (3410088)');
+  await expectHorseFact(page, 'Color', 'Buckskin');
+  await expectHorseFact(page, 'Registry', /\b6612345\b/);
+  await expectHorseFact(page, 'Sire', 'ROYAL BLUE BOON (3310099)');
+  await expectHorseFact(page, 'Dam', 'RUSTIC PEPPY (3410088)');
 });
 
 test('review-stage "New horse" attaches to an existing match instead of duplicating', async ({ page }) => {
@@ -600,8 +610,8 @@ test('OCR identity: pixels naming a new subject cannot attach its paper to an ex
   await expect(row).toContainText('BLUE MOON');
   await row.getByRole('button', { name: 'New horse' }).click();
   await expect(page.locator('.xs-objhead__name')).toHaveText('BLUE MOON');
-  await expect(page.locator('.xs-kv')).toContainText('1234567');
-  await expect(page.locator('.xs-kv')).toContainText('SHINING SPARK (3344556)');
+  await expectHorseFact(page, 'Registry', /\b1234567\b/);
+  await expectHorseFact(page, 'Sire', 'SHINING SPARK (3344556)');
 
   const readState = (target: Page) =>
     target.evaluate(async () => {
@@ -682,7 +692,7 @@ test('OCR identity: conflicting review action refuses and a retry uses the corre
     .click();
   await row.getByRole('button', { name: 'New horse' }).click();
   await expect(page).toHaveURL(/\/horses\//);
-  await expect(page.locator('.xs-kv')).toContainText('1234567');
+  await expectHorseFact(page, 'Registry', /\b1234567\b/);
   const result = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
@@ -701,15 +711,15 @@ test('packet repair guidance targets the selected horse and retains buyer inputs
 }) => {
   await bootstrapWorkspace(page);
   await seedHorse(page, 'Packet Repair Horse');
-  await page.getByRole('link', { name: 'Sale Packets', exact: true }).click();
-  const row = page.locator('.xs-mrow').filter({ hasText: 'Packet Repair Horse' });
+  await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
+  const row = page.locator('.packet-detail').filter({ hasText: /Packet Repair Horse/i });
   await row.getByText(/What needs fixing/).click();
-  await expect(row.getByRole('list', { name: 'Packet requirements for Packet Repair Horse' })).toContainText(
-    'Ownership',
+  await expect(row.getByRole('list', { name: /Packet requirements for Packet Repair Horse/i })).toContainText(
+    /ownership/i,
   );
   await page.screenshot({ path: 'test-results/packet-remediation-studio.png', fullPage: true });
   await row.getByRole('button', { name: 'Build packet' }).click();
-  const wizard = page.getByRole('dialog', { name: 'Sale packet generator' });
+  const wizard = page.getByRole('dialog', { name: 'Buyer Packet' });
   await wizard.getByRole('button', { name: 'Continue' }).click();
   await expect(wizard.getByRole('button', { name: 'Continue' })).toBeDisabled();
   await page.screenshot({ path: 'test-results/packet-remediation-gate.png', fullPage: true });
@@ -881,13 +891,17 @@ test('ownership packet repair starts the requested horse record without opening 
     useXbarStore.setState({ ownershipRecords: retained });
     return { targetId: target.id as string, existing: JSON.stringify(retained[0]) };
   });
-  await page.getByRole('link', { name: 'Sale Packets', exact: true }).click();
+  await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
   await page
-    .locator('.xs-mrow')
-    .filter({ hasText: 'Missing Ownership Horse' })
+    .locator('.packet-rows')
+    .getByRole('button', { name: /Missing Ownership Horse/i })
+    .click();
+  await page
+    .locator('.packet-detail')
+    .filter({ hasText: /Missing Ownership Horse/i })
     .getByRole('button', { name: 'Build packet' })
     .click();
-  const wizard = page.getByRole('dialog', { name: 'Sale packet generator' });
+  const wizard = page.getByRole('dialog', { name: 'Buyer Packet' });
   await wizard.getByRole('button', { name: 'Continue' }).click();
   await wizard.getByRole('button', { name: 'Review ownership requirements' }).first().click();
   await expect(page).toHaveURL(new RegExp(`/ownership\\?horse=${encodeURIComponent(before.targetId)}`));
@@ -1138,10 +1152,10 @@ for (const conflict of ['cross-file', 'single-file'] as const) {
         await page.locator('#documents-intake input[type="file"]').setInputFiles(files);
         await page.getByRole('button', { name: 'Review only', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Create horse profiles', exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Add docs', exact: true }).click();
+        await page.getByRole('button', { name: 'Upload for Review', exact: true }).click();
       }
       await expect(page).toHaveURL(/\/app\/documents(?:\?|$)/);
-      await expect(page.getByRole('tab', { name: /^3\. Review/ })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: /^Review/ })).toHaveAttribute('aria-selected', 'true');
       const heldNames = conflict === 'cross-file' ? ['conflict-one', 'conflict-two'] : ['conflicting-subjects'];
       for (const name of heldNames) {
         await expect(page.getByRole('group', { name: `${name} review actions` })).toBeVisible();
@@ -1199,7 +1213,7 @@ test('unknown microchip text allows facts and approval while preserving the reco
   await drawer.locator('select').first().selectOption(horseId);
   await drawer.getByRole('button', { name: 'Upload for review' }).click();
   await expect(page).toHaveURL(/\/app\/documents(?:\?|$)/);
-  await expect(page.getByRole('tab', { name: /^3\. Review/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Review/ })).toHaveAttribute('aria-selected', 'true');
   const actions = page.getByRole('group', { name: 'unknown-chip-source review actions' });
   await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
   await expect(page.getByText('Facts applied to record', { exact: true })).toBeVisible();
@@ -1260,10 +1274,14 @@ test('a second chip in a source list blocks facts and approval without altering 
   expect(initialState).toBe('Matched');
   await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
   await expect(
-    page.getByText('The source microchip conflicts with this horse. Review the original and correct the record.', {
-      exact: true,
-    }),
+    // The toast repeats the conflict while visible. Verify the durable notice in the file being reviewed.
+    actions
+      .getByRole('status')
+      .getByText('The source microchip conflicts with this horse. Review the original and correct the record.', {
+        exact: true,
+      }),
   ).toBeVisible();
+  await expect(page.getByText('Facts need review', { exact: true })).toBeVisible();
   await actions.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Approval blocked', { exact: true })).toBeVisible();
   await expect(actions).toBeVisible();
@@ -1276,78 +1294,100 @@ test('a second chip in a source list blocks facts and approval without altering 
   expect(saved).toEqual({ color: '', chip: '900123456789012', documentState: initialState });
 });
 
-async function readyLocalPacketWizard(page: Page, logo = '') {
+async function readyLocalPacketWizard(page: Page, logo = '', withOriginals = false) {
   await bootstrapWorkspace(page);
   await seedHorse(page, 'Branded Packet Horse');
-  await page.evaluate(async (logo) => {
-    const modulePath = '/src/store/useXbarStore.ts';
-    const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
-    const reviewPath = '/src/lib/ownershipDocumentReview.ts';
-    const { ownershipDocumentReviewKey } = await import(/* @vite-ignore */ reviewPath);
-    const state = useXbarStore.getState();
-    const horse = state.horses[0];
-    const now = new Date().toISOString();
-    const specs = [
-      ['bill_of_sale', 'Bill of sale', 'Bill of Sale', 'Bill of sale. Buyer signature.'],
-      ['registration_certificate', 'Registration certificate', 'Registration', 'Certificate of registration.'],
-      ['transfer_form', 'Signed transfer form', 'Transfer Packet', 'Transfer of ownership. Buyer signature.'],
-      ['signature_page', 'Signature page', 'Ownership Memo', 'Ownership memo. Seller signature.'],
-    ];
-    const documents = specs.map(([kind, label, type, text]) => ({
-      id: `packet-proof-${kind}`,
-      horseId: horse.id,
-      title: label,
-      type,
-      state: 'Ready',
-      source: 'Manual Upload',
-      uploadedAt: now,
-      uploadedBy: 'Synthetic reviewer',
-      confidence: 1,
-      duplicateRisk: 'Low',
-      entities: { horseName: horse.name },
-      extractedTextPreview: `${text}\nRegistered Name: ${horse.name}`,
-      tags: [],
-      localFileKey: `synthetic-${kind}`,
-    }));
-    useXbarStore.setState({
-      workspaceProfile: { ...state.workspaceProfile, packetLogoDataUrl: logo },
-      horses: [{ ...horse, sale: { ...horse.sale, askPrice: 12000 } }],
-      documents,
-      ownershipRecords: [
-        {
-          id: 'packet-ownership',
-          horseId: horse.id,
-          legalOwner: 'Synthetic Ranch',
-          transferStatus: 'Clear',
-          pendingDocuments: [],
-          confidence: 100,
-          complianceDeadline: '',
-          auditTrail: [],
-          proofRequirements: specs.map(([kind, label]) => ({
-            id: `proof-${kind}`,
-            kind,
-            label,
-            status: 'verified',
-            documentId: `packet-proof-${kind}`,
-            verifiedBy: 'Synthetic reviewer',
-            verifiedAt: now,
-            reviewAttestedAt: now,
-            reviewedSourceKey: ownershipDocumentReviewKey(
-              documents.find((document) => document.id === `packet-proof-${kind}`),
-            ),
-          })),
-        },
-      ],
-    });
-    useXbarStore.getState().applySubscriptionTier('Professional');
-  }, logo);
-  await page.getByRole('link', { name: 'Sale Packets', exact: true }).click();
+  await page.evaluate(
+    async ({ logo, withOriginals }) => {
+      const modulePath = '/src/store/useXbarStore.ts';
+      const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
+      const reviewPath = '/src/lib/ownershipDocumentReview.ts';
+      const { ownershipDocumentReviewKey } = await import(/* @vite-ignore */ reviewPath);
+      const state = useXbarStore.getState();
+      const horse = state.horses[0];
+      const now = new Date().toISOString();
+      const specs = [
+        ['bill_of_sale', 'Bill of sale', 'Bill of Sale', 'Bill of sale. Buyer signature.'],
+        ['registration_certificate', 'Registration certificate', 'Registration', 'Certificate of registration.'],
+        ['transfer_form', 'Signed transfer form', 'Transfer Packet', 'Transfer of ownership. Buyer signature.'],
+        ['signature_page', 'Signature page', 'Ownership Memo', 'Ownership memo. Seller signature.'],
+      ];
+      const documents = specs.map(([kind, label, type, text]) => ({
+        id: `packet-proof-${kind}`,
+        horseId: horse.id,
+        title: label,
+        type,
+        state: 'Ready',
+        source: 'Manual Upload',
+        uploadedAt: now,
+        uploadedBy: 'Synthetic reviewer',
+        confidence: 1,
+        duplicateRisk: 'Low',
+        entities: { horseName: horse.name },
+        extractedTextPreview: `${text}\nRegistered Name: ${horse.name}`,
+        tags: [],
+        localFileKey: `synthetic-${kind}`,
+      }));
+      if (withOriginals) {
+        const vault = '/src/lib/localFileVault.ts';
+        const { storeLocalFile } = await import(/* @vite-ignore */ vault);
+        documents.push({
+          ...documents[0],
+          id: 'seller-only',
+          title: 'Private price agreement',
+          type: 'Breeding Contract',
+          extractedTextPreview: 'Confidential offer',
+        });
+        for (const doc of documents) {
+          doc.localFileKey = await storeLocalFile(
+            new Blob([doc.extractedTextPreview], { type: 'text/plain' }),
+            doc.id + '.txt',
+            'text/plain',
+            'local',
+          );
+        }
+      }
+      useXbarStore.setState({
+        workspaceProfile: { ...state.workspaceProfile, packetLogoDataUrl: logo },
+        horses: [{ ...horse, sale: { ...horse.sale, askPrice: 12000 } }],
+        documents,
+        ownershipRecords: [
+          {
+            id: 'packet-ownership',
+            horseId: horse.id,
+            legalOwner: 'Synthetic Ranch',
+            transferStatus: 'Clear',
+            pendingDocuments: [],
+            confidence: 100,
+            complianceDeadline: '',
+            auditTrail: [],
+            proofRequirements: specs.map(([kind, label]) => ({
+              id: `proof-${kind}`,
+              kind,
+              label,
+              status: 'verified',
+              documentId: `packet-proof-${kind}`,
+              verifiedBy: 'Synthetic reviewer',
+              verifiedAt: now,
+              reviewAttestedAt: now,
+              reviewedSourceKey: ownershipDocumentReviewKey(
+                documents.find((document) => document.id === `packet-proof-${kind}`),
+              ),
+            })),
+          },
+        ],
+      });
+      useXbarStore.getState().applySubscriptionTier('Professional');
+    },
+    { logo, withOriginals },
+  );
+  await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
   await page
-    .locator('.xs-mrow')
-    .filter({ hasText: 'Branded Packet Horse' })
+    .locator('.packet-detail')
+    .filter({ hasText: /Branded Packet Horse/i })
     .getByRole('button', { name: 'Build packet' })
     .click();
-  const wizard = page.getByRole('dialog', { name: 'Sale packet generator' });
+  const wizard = page.getByRole('dialog', { name: 'Buyer Packet' });
   await wizard.getByRole('button', { name: 'Continue' }).click();
   await wizard.getByRole('checkbox', { name: /No current Coggins/ }).check();
   await wizard.getByRole('button', { name: 'Continue' }).click();
@@ -1400,4 +1440,112 @@ test('a workspace round trip during raster validation cannot persist an old pack
   await expect(wizard.getByRole('alert')).toContainText('changed');
   await expect(wizard.getByRole('button', { name: 'Retry sale packet' })).toBeEnabled();
   expect(await packetPersistenceCounts(page)).toEqual(before);
+});
+
+test('buyer PDF preview and link exclude private records and retry without charging twice', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wizard = await readyLocalPacketWizard(page, '', true);
+  const button = (name: string) => wizard.getByRole('button', { name, exact: true });
+  await expect(wizard).not.toContainText('Private price agreement');
+  await button('Generate sale packet').click();
+  await expect(wizard.locator('canvas')).toBeVisible({ timeout: 15000 });
+  await expect(button('Copy Private Link')).toBeDisabled();
+  await expect(wizard).toContainText('connected cloud workspace');
+  const sheet = wizard.locator('.packet-sheet');
+  const canvas = wizard.locator('canvas');
+  const beforeZoom = await canvas.evaluate((el) => (el as HTMLCanvasElement).width);
+  await button('Zoom in').click();
+  await expect(canvas).toBeVisible();
+  expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).width)).toBeGreaterThan(beforeZoom);
+  expect(await sheet.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await button('Fit width').click();
+  await expect(canvas).toBeVisible();
+  expect(await sheet.evaluate((el) => el.scrollWidth)).toBe(await sheet.evaluate((el) => el.clientWidth));
+  await button('Read page text').click();
+  await expect(wizard.locator('.packet-readable')).toContainText(/Branded Packet Horse/i);
+  await expect(wizard.locator('.packet-readable')).not.toContainText(/Private price agreement|Confidential offer/);
+  await button('Show PDF').click();
+  await expect(canvas).toBeVisible();
+  const download = async () => {
+    const saved = page.waitForEvent('download');
+    await button('Download PDF').click();
+    return readFile(await (await saved).path());
+  };
+  const bytes = await download();
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBeGreaterThan(0);
+  for (let n = 1; n <= pdf.getPageCount(); n++) {
+    if (n > 1) await button('Next page').click();
+    await expect(wizard).toContainText('Page ' + n + ' of ' + pdf.getPageCount());
+    // Each canvas has a text equivalent extracted from that exact PDF page.
+    await expect(wizard.locator('.packet-viewer .sr-only')).not.toContainText(
+      /Private price agreement|Confidential offer/,
+    );
+  }
+  await button('Done').click();
+
+  // A synthetic signed endpoint exercises the real viewer and clipboard
+  // without writing to cloud storage, sending email, or charging a live plan.
+  const signed = 'https://buyer.example.invalid/test-packet.pdf';
+  let requests = 0;
+  let reads = 0;
+  await page.route('**/api/sale-packets', async (route) => {
+    requests++;
+    const input = route.request().postDataJSON();
+    expect(input.buyerEmail).toBeUndefined();
+    expect(input.documentIds).not.toContain('seller-only');
+    expect(input.documentIds).toHaveLength(4);
+    await route.fulfill({
+      json: {
+        ok: true,
+        packetId: 'test',
+        downloadUrl: signed,
+        includedDocumentIds: input.documentIds,
+        unavailableDocuments: [],
+        expiresInSeconds: 259200,
+      },
+    });
+  });
+  await page.route(signed, async (route) => {
+    reads++;
+    if (reads === 1) await route.fulfill({ status: 503 });
+    else
+      await route.fulfill({
+        body: bytes,
+        contentType: 'application/pdf',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
+  });
+  await page.evaluate(async () => {
+    const path = '/src/store/useCloudStore.ts';
+    const { useCloudStore } = await import(/* @vite-ignore */ path);
+    useCloudStore.setState({
+      workspaceId: 'test-workspace',
+      session: { user: { id: 'sample-user' }, access_token: 'test-only' },
+      workspaceRole: 'Admin',
+    });
+  });
+  await page.getByRole('button', { name: 'Build packet', exact: true }).click();
+  await button('Continue').click();
+  await wizard.getByRole('checkbox', { name: /No current Coggins/ }).check();
+  await button('Continue').click();
+  await expect(wizard.getByRole('checkbox')).toHaveCount(4);
+  await button('Continue').click();
+  await wizard.getByRole('textbox', { name: 'Buyer email' }).fill('buyer@example.invalid');
+  await button('Continue').click();
+  await button('Generate sale packet').click();
+  await expect(button('Retry preview')).toBeVisible();
+  await expect(button('Copy Private Link')).toBeDisabled();
+  await button('Retry preview').click();
+  await expect(wizard.locator('canvas')).toBeVisible();
+  expect(requests).toBe(1);
+  expect(reads).toBe(2);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await button('Copy Private Link').click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(signed);
+  expect((await download()).equals(bytes)).toBe(true);
 });

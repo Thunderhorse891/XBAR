@@ -659,7 +659,7 @@ export async function applyWatermark(pdf, watermarkText) {
 // Assembles a sale packet: cover sheet first, then every attachment (PDFs are
 // merged page-by-page, JPEG/PNG become full pages, anything else is listed on
 // an appendix note). The watermark is stamped on every page at the end.
-export async function assemblePacketPdf({ coverBytes, attachments = [], watermarkText = '' }) {
+export async function assemblePacketPdf({ coverBytes, attachments = [], watermarkText = '', onOmission }) {
   const pdf = await PDFDocument.create();
   const fallbackNotes = [];
 
@@ -674,6 +674,7 @@ export async function assemblePacketPdf({ coverBytes, attachments = [], watermar
   }
 
   if (fallbackNotes.length) {
+    fallbackNotes.forEach((note) => onOmission?.(note));
     const noteBytes = await createSectionedPdf({
       title: 'Appendix: Items Not Embedded',
       sections: [{ heading: 'Notes', lines: fallbackNotes }],

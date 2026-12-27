@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { type RemoteSalePacketSeal, createSalePacketRemote, hasBackendIdentity } from '@/lib/backendApi';
 import {
   type LocalSalePacket,
@@ -28,24 +23,26 @@ import {
 } from '@/lib/salePacketGuidance';
 import { clearPacketDraft, readPacketDraft, savePacketDraft } from '@/lib/salePacketDraft';
 import { buildSaleHold } from '@/lib/saleTrustEngine';
-import { openFacebookShareDialog } from '@/lib/facebookSharing';
-import { buildBadgeSnippet, buildShareText } from '@/lib/verificationBadge';
+import { documentsForReview, documentShareStatus } from '@/features/documents/review';
+import { PacketPreview } from './PacketPreview';
+import { HorseMediaPreview } from './HorseMediaPreview';
+import { primaryHorseMedia } from '@/lib/horseMedia';
+import { hasRoleCapability } from '@/lib/permissions';
+import { isNavigableFileUrl } from '@/lib/navigableFileUrl';
+import { ArrowRight, FileText } from 'lucide-react';
+import { buildShareText } from '@/lib/verificationBadge';
 import { realWorkspaceName } from '@/lib/workspaceIdentity';
-import { computeHorseEconomics } from '@/lib/businessIntelligence';
 import { CURRENT_COGGINS_DAYS, hasCurrentReadyDocument } from '@/lib/documentCurrency';
-import { formatCompactCurrency } from '@/lib/format';
 import { useCloudStore } from '@/store/useCloudStore';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
-import './confirmActionDialog.css';
 import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
 
 /*
  * The core paid workflow: select horse → release gate (title/transfer is a
  * HARD gate, stale Coggins requires explicit disclosure) → choose proof →
- * buyer + watermark → generate (real PDF in cloud workspaces, recorded build
- * in local mode) → buyer follow-up opens automatically (sales lead +
- * sales lead) with the next money action offered.
+ * buyer + watermark → preview the resulting PDF → explicitly copy or download.
+ * A named buyer also creates a follow-up lead. No email is sent on generation.
  */
 
 function packetIdentityKey() {
@@ -62,7 +59,7 @@ function packetIdentityKey() {
   ]);
 }
 
-const STEPS = ['Horse', 'Release gate', 'Documents', 'Buyer', 'Generate'] as const;
+const STEPS = ['Choose a horse', 'Review disclosures', 'Select records', 'Prepare a copy', 'Review selection'] as const;
 
 type BuyerPacketForm = {
   buyerName: string;
@@ -80,9 +77,9 @@ export function SalePacketWizard({
   onClose: () => void;
 }) {
   const horses = useXbarStore((state) => state.horses);
-  const documents = useXbarStore((state) => state.documents);
+  const storedDocuments = useXbarStore((state) => state.documents);
+  const documents = useMemo(() => documentsForReview(storedDocuments, horses), [storedDocuments, horses]);
   const ownershipRecords = useXbarStore((state) => state.ownershipRecords);
-  const expenseReceipts = useXbarStore((state) => state.expenseReceipts);
   const salesLeads = useXbarStore((state) => state.salesLeads);
   const createSalePacketBuild = useXbarStore((state) => state.createSalePacketBuild);
   const logBuyerRoomEvent = useXbarStore((state) => state.logBuyerRoomEvent);
@@ -116,6 +113,7 @@ export function SalePacketWizard({
       generation.current.epoch += 1;
       generation.current.busy = false;
       setIsGenerating(false);
+      setGenerated(null);
       if (wasBusy)
         setGenerationFailure(
           packetFailureGuidance(
@@ -154,11 +152,12 @@ export function SalePacketWizard({
   const [generated, setGenerated] = useState<{
     packetId: string;
     downloadUrl?: string;
-    localFileKey?: string;
+    blob?: Blob;
+    name: string;
+    notices: string[];
+    expiresAt?: number;
+    openOriginal: () => Promise<void>;
     sealCode?: string;
-    sealedAt?: string;
-    sealAnchor?: 'local' | 'server';
-    verifyUrl?: string;
   } | null>(null);
   const buyerForm = useForm<BuyerPacketForm>({
     defaultValues: { buyerName: '', buyerEmail: '', watermark: '' },
@@ -193,10 +192,15 @@ export function SalePacketWizard({
   const effectiveHorseId = horseId || initialHorseId || '';
   const horse = horses.find((item) => item.id === effectiveHorseId);
 
-  const economics = useMemo(
-    () => (horse ? computeHorseEconomics(horse, expenseReceipts) : null),
-    [horse, expenseReceipts],
-  );
+  const phase = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) phase.current?.focus();
+  }, [step, generated, open]);
+  const [logged, setLogged] = useState(false);
+  const [shareError, setShareError] = useState('');
+  const [previewReady, setPreviewReady] = useState(false);
+  const media = horse ? primaryHorseMedia(horse) : null;
+  const canManage = hasRoleCapability(currentRole, 'manageSales');
 
   // Title/transfer problems hard-block release; a stale Coggins can be
   // disclosed and acknowledged, never silently ignored.
@@ -226,7 +230,10 @@ export function SalePacketWizard({
    */
   const readyDocs = documents.filter(
     (document) =>
-      document.horseId === effectiveHorseId && document.state === 'Ready' && isBuyerSafeDocumentType(document.type),
+      document.horseId === effectiveHorseId &&
+      document.state === 'Ready' &&
+      isBuyerSafeDocumentType(document.type) &&
+      documentShareStatus(document) === 'Ready to Share',
   );
   const eligibleDocIds = new Set(readyDocs.map((document) => document.id));
   const staleSelectedDocIds = (selectedDocIds ?? []).filter((id) => !eligibleDocIds.has(id));
@@ -240,7 +247,7 @@ export function SalePacketWizard({
   const defaultWatermark = `Copy for ${buyerName.trim() || 'buyer review'} – ${new Date().toISOString().slice(0, 10)}`;
   const effectiveWatermark = watermark.trim() || defaultWatermark;
 
-  if (!open) return null;
+  if (!open || !canManage) return null;
 
   const reset = () => {
     generation.current.epoch += 1;
@@ -269,56 +276,33 @@ export function SalePacketWizard({
     navigate(`${to}${to.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(returnTo)}`);
   };
 
-  const copyToClipboard = async (text: string, successMessage: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      pushToast({ message: successMessage, tone: 'success' });
-    } catch {
-      pushToast({ title: 'Copy failed', message: 'Select and copy it manually.', tone: 'warning' });
-    }
-  };
-
-  // Native share sheet when the browser offers one (phones), else Facebook if
-  // configured, else copy the link. The share text is honest — verified/unaltered,
-  // never an appraisal. The ranch prefix is omitted when the workspace never
-  // set a real name: buildShareText already supports the unprefixed form, and
-  // a quick-start placeholder (My Ranch LLC, Main Ranch) is not the seller.
-  const shareVerification = async (verifyUrl: string, sealCode?: string) => {
-    if (!verifyUrl) return;
+  const sharePacket = async (url: string, sealCode?: string) => {
     const text = buildShareText(
       horse?.name ?? '',
       sealCode,
       realWorkspaceName(workspaceProfile.businessName) || realWorkspaceName(workspaceProfile.ranchName),
     );
-    const nav =
-      typeof navigator !== 'undefined'
-        ? (navigator as Navigator & { share?: (data: ShareData) => Promise<void> })
-        : undefined;
-    if (nav?.share) {
-      try {
-        await nav.share({ title: 'Verified by XBAR', text, url: verifyUrl });
-        return;
-      } catch {
-        // User dismissed the share sheet, or it failed — fall through to alternatives.
-      }
+    setShareError('');
+    try {
+      await navigator.share({ title: 'Buyer packet', text, url });
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        setShareError('Sharing failed. Copy the private link instead.');
     }
-    const fb = openFacebookShareDialog(`/verify/${generated?.packetId ?? ''}`);
-    if (fb.ok) return;
-    await copyToClipboard(verifyUrl, 'Verification link copied — share it with your buyer');
   };
 
-  const stepBlockReason =
-    step === 0 && !horse
-      ? 'Select a horse to continue.'
-      : step === 1 && ownershipBlockers.length
-        ? 'Complete each ownership requirement below before continuing.'
-        : step === 1 && (cogginsBlocked || careHold) && !cogginsDisclosed
-          ? 'Acknowledge the buyer disclosure to continue.'
-          : step === 2 && staleSelectedDocIds.length > 0
-            ? 'Some selected documents are no longer approved for this horse. Review the updated selection below.'
-            : step === 2 && docSelection.length === 0
-              ? 'Include at least one approved document.'
+  const stepBlockReason = !horse
+    ? 'Select a horse to continue.'
+    : step === 1 && ownershipBlockers.length
+      ? 'Complete each ownership requirement before continuing.'
+      : step === 1 && (cogginsBlocked || careHold) && !cogginsDisclosed
+        ? 'Acknowledge the buyer disclosure to continue.'
+        : step === 2 && staleSelectedDocIds.length > 0
+          ? 'Some selected documents are no longer approved for this horse. Review the updated selection.'
+          : step === 2 && docSelection.length === 0
+            ? 'Include at least one approved document.'
+            : step === 3 && buyerEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail.trim())
+              ? 'Enter a valid buyer email or leave it blank.'
               : '';
 
   const generate = async () => {
@@ -349,6 +333,9 @@ export function SalePacketWizard({
     generation.current.busy = true;
     setGenerationFailure(null);
     setIsGenerating(true);
+    setPreviewReady(false);
+    setShareError('');
+    setLogged(false);
     /*
      * The generated packet's bytes go into the on-device vault, and the record
      * that references them is only created by `createSalePacketBuild` further
@@ -361,7 +348,9 @@ export function SalePacketWizard({
       const auth = { workspaceId, accessToken: session?.access_token ?? '' };
       let downloadUrl: string | undefined;
       let serverSeal: RemoteSalePacketSeal | undefined;
-      let verifyUrl: string | undefined;
+      let expiresAt: number | undefined;
+      let preview: { blob: Blob; notices: string[] } | undefined;
+      let actualIds = docSelection;
       let localPacket: LocalSalePacket | undefined;
       let localSeal: SaleCredentialSeal | undefined;
       let localFileKey: string | undefined;
@@ -382,7 +371,8 @@ export function SalePacketWizard({
         const remote = await createSalePacketRemote(auth, {
           horseId: horse.id,
           buyerName: buyerName.trim() || undefined,
-          buyerEmail: buyerEmail.trim() || undefined,
+          // The API sends an email immediately when buyerEmail is supplied.
+          // Keep the follow-up contact private until the seller chooses to share.
           watermarkText: effectiveWatermark,
           documentIds: docSelection,
         });
@@ -391,9 +381,18 @@ export function SalePacketWizard({
           setGenerationFailure(packetFailureGuidance(remote, canPresentPurchaseFlow));
           return;
         }
+        if (!isNavigableFileUrl(remote.downloadUrl) || !/^https:\/\//i.test(remote.downloadUrl)) {
+          setGenerationFailure({
+            message: 'The service did not return a private PDF link.',
+            help: 'Check saved packets before retrying. A packet may already count toward your plan.',
+          });
+          return;
+        }
         downloadUrl = remote.downloadUrl;
+        actualIds = remote.includedDocumentIds;
+        expiresAt = Date.now() + remote.expiresInSeconds * 1000;
         serverSeal = remote.seal;
-        verifyUrl = remote.verifyUrl;
+
         remoteUnavailable = remote.unavailableDocuments ?? [];
       } else {
         /*
@@ -412,7 +411,7 @@ export function SalePacketWizard({
         // Coggins and no registration in it, and nothing saying so.
         const resolved = await resolvePacketAttachments(
           docSelection
-            .map((id) => documents.find((record) => record.id === id))
+            .map((id) => readyDocs.find((record) => record.id === id))
             .filter((record): record is DocumentRecord => Boolean(record)),
           ownerAtStart,
         );
@@ -430,6 +429,20 @@ export function SalePacketWizard({
           unattached: resolved.unattached,
         });
         if (!current()) return;
+        const { renderBuyerPdf } = await import('@/lib/buyerPacketPdf');
+        preview = await renderBuyerPdf({
+          horse,
+          profile: workspaceProfile,
+          ownershipRecord: ownershipRecords.find((item) => item.horseId === horse.id),
+          buyer: buyerName.trim(),
+          watermark: effectiveWatermark,
+          missingCoggins: cogginsBlocked,
+          careHold,
+          files: resolved.attachments,
+          missing: resolved.unattached,
+        });
+        if (!current()) return;
+        actualIds = resolved.attachments.map((file) => file.id);
         localSeal = { ...localPacket.credential, anchor: 'local' as const };
 
         // Kept in the on-device vault rather than only as an object URL: a
@@ -445,8 +458,8 @@ export function SalePacketWizard({
             // verifier the CSP allows. An uploaded .html never gets that.
             { generated: true },
           );
-        } catch (error) {
-          console.error('Storing the generated packet on this device failed.', error);
+        } catch {
+          throw new Error('Could not save the packet on this device. Check available storage and retry.');
         }
       }
 
@@ -457,8 +470,8 @@ export function SalePacketWizard({
         buyerName: buyerName.trim() || undefined,
         buyerEmail: buyerEmail.trim() || undefined,
         watermark: effectiveWatermark,
-        documentIds: docSelection,
-        includesBillOfSale: false,
+        documentIds: actualIds,
+        includesBillOfSale: readyDocs.some((doc) => doc.type === 'Bill of Sale' && actualIds.includes(doc.id)),
         createdBy: currentRole,
         downloadUrl,
         serverSeal,
@@ -486,105 +499,86 @@ export function SalePacketWizard({
         }
       }
 
-      // Whether a tab actually opened, which is not the same as whether the packet
-      // exists. This branch runs after attachment resolution and an IndexedDB
-      // write, so the click is long past counting as user activation and browsers
-      // commonly refuse — the summary below used to announce a tab that was never
-      // there, directly contradicting the warning the seller had just been shown.
-      /*
-       * What actually happened, not what was attempted.
-       *
-       * A file that must not run as a document is downloaded and no tab exists,
-       * so reporting every success as a tab sent the seller looking for a window
-       * that was never opened — the same defect as the blocked-popup case this
-       * variable was introduced for, arriving by a different route.
-       */
-      let packetDelivery: 'tab' | 'download' | 'none' = 'none';
-      if (downloadUrl && typeof window !== 'undefined') {
-        /*
-         * The cloud path had the same defect the local path was fixed for.
-         *
-         * This runs after `createSalePacketRemote` awaited a network request, so
-         * the click no longer counts as user activation and browsers commonly
-         * refuse the popup. The `null` was discarded and the summary announced a
-         * PDF that had opened in a tab nobody could see — the seller's only clue
-         * that the packet existed at all.
-         */
-        packetDelivery = window.open(downloadUrl, '_blank', 'noopener,noreferrer') ? 'tab' : 'none';
-        if (packetDelivery === 'none') {
-          pushToast({
-            title: 'Packet ready — tab was blocked',
-            message: 'Your browser blocked the new tab. Use the download button below to open the packet.',
-            tone: 'warning',
-          });
+      // Opening the stored original now requires an explicit click. The
+      // normal preview renders inline without starting a download or a popup.
+      const original = build.packet;
+      const openOriginal = async () => {
+        if (!current()) return;
+        let packetDelivery: 'tab' | 'download' | 'none' = 'none';
+        if (downloadUrl && typeof window !== 'undefined') {
+          packetDelivery = window.open(downloadUrl, '_blank', 'noopener,noreferrer') ? 'tab' : 'none';
+          if (packetDelivery === 'none') {
+            pushToast({
+              title: 'Packet ready — tab was blocked',
+              message: 'Your browser blocked the new tab. Use the download button below to open the packet.',
+              tone: 'warning',
+            });
+          }
+        } else if (localFileKey) {
+          const opened = await openStoredFileInTab(original);
+          packetDelivery = opened.ok ? opened.delivery : 'none';
+          if (!opened.ok) {
+            pushToast({ title: 'Packet could not be opened', message: opened.message, tone: 'warning' });
+          }
         }
-      } else if (localFileKey) {
-        const opened = await openStoredFileInTab(build.packet);
-        packetDelivery = opened.ok ? opened.delivery : 'none';
-        if (!opened.ok) {
-          pushToast({ title: 'Packet could not be opened', message: opened.message, tone: 'warning' });
-        }
-      }
-      if (!current()) return;
+        if (!current()) return;
+        const packetStored = Boolean(downloadUrl || localFileKey);
+        pushToast({
+          title: downloadUrl
+            ? remoteUnavailable.length
+              ? 'Sale packet PDF ready — some files not included'
+              : 'Sale packet PDF ready'
+            : localFileKey
+              ? localPacket?.unattachedDocuments.length
+                ? 'Sale packet ready — some files not included'
+                : 'Sale packet ready on this device'
+              : 'Sale packet recorded',
+          message: downloadUrl
+            ? /*
+               * Read off the delivery, exactly as the local branch below does.
+               *
+               * Recording `packetDelivery` on the cloud path was only half the fix:
+               * the summary still announced a tab unconditionally, so a seller
+               * whose popup was blocked got "your browser blocked the new tab"
+               * immediately followed by "opened in a new tab" — and the second one
+               * is the reassuring one. Two toasts, one of them false, about whether
+               * the buyer packet is on screen.
+               *
+               * Two outcomes rather than the local branch's three: this path only
+               * ever sets 'tab' or 'none', because `window.open` cannot report a
+               * download.
+               */
+              `Watermarked PDF ${packetDelivery === 'tab' ? 'opened in a new tab' : 'is ready — use the download button below to open it'}.${remoteUnavailable.length ? ` Not included: ${remoteUnavailable.join(', ')}.` : ''}`
+            : localFileKey
+              ? // Says what is in it. A count the seller can check against what they
+                // selected is the difference between finding a missing Coggins now
+                // and the buyer finding it.
+                `${localPacket?.attachedFiles ?? 0} of ${docSelection.length} document${docSelection.length === 1 ? '' : 's'} embedded in the packet, saved on this device${packetDelivery === 'tab' ? ' and opened in a new tab' : packetDelivery === 'download' ? ' and downloaded to this device' : ' — open it from Sale packets when you are ready'}.${localPacket?.unattachedDocuments.length ? ` Not included: ${localPacket.unattachedDocuments.map((item) => item.title).join(', ')}.` : ''}`
+              : `${build.message} The packet could not be saved on this device, so only the record was kept. Buyer follow-up is tracking this buyer either way.`,
+          /*
+           * A packet nothing could open is not a success, on either path. Both
+           * branches push their own warning toast when delivery fails, and a
+           * success-toned summary beside it says the opposite.
+           */
+          tone:
+            packetStored &&
+            packetDelivery !== 'none' &&
+            !localPacket?.unattachedDocuments.length &&
+            !remoteUnavailable.length
+              ? 'success'
+              : 'warning',
+        });
+      };
       clearPacketDraft(draftScope, effectiveHorseId);
       setGenerated({
-        packetId: build.packet.id,
+        packetId: original.id,
+        name: (original.fileName ?? 'buyer-packet.pdf').replace(/\.html?$/i, '.pdf'),
         downloadUrl,
-        localFileKey,
-        sealCode: build.packet.credential?.sealCode,
-        sealedAt: build.packet.credential?.sealedAt,
-        sealAnchor: build.packet.credential?.anchor,
-        verifyUrl,
-      });
-
-      // Three genuinely different outcomes, said plainly. The old copy had two,
-      // and told a seller with a finished packet in front of them to sign in to
-      // the cloud to get one.
-      const packetStored = Boolean(downloadUrl || localFileKey);
-      pushToast({
-        title: downloadUrl
-          ? remoteUnavailable.length
-            ? 'Sale packet PDF ready — some files not included'
-            : 'Sale packet PDF ready'
-          : localFileKey
-            ? localPacket?.unattachedDocuments.length
-              ? 'Sale packet ready — some files not included'
-              : 'Sale packet ready on this device'
-            : 'Sale packet recorded',
-        message: downloadUrl
-          ? /*
-             * Read off the delivery, exactly as the local branch below does.
-             *
-             * Recording `packetDelivery` on the cloud path was only half the fix:
-             * the summary still announced a tab unconditionally, so a seller
-             * whose popup was blocked got "your browser blocked the new tab"
-             * immediately followed by "opened in a new tab" — and the second one
-             * is the reassuring one. Two toasts, one of them false, about whether
-             * the buyer packet is on screen.
-             *
-             * Two outcomes rather than the local branch's three: this path only
-             * ever sets 'tab' or 'none', because `window.open` cannot report a
-             * download.
-             */
-            `Watermarked PDF ${packetDelivery === 'tab' ? 'opened in a new tab' : 'is ready — use the download button below to open it'}.${remoteUnavailable.length ? ` Not included: ${remoteUnavailable.join(', ')}.` : ''} Buyer activity is now tracked in Buyer follow-up.`
-          : localFileKey
-            ? // Says what is in it. A count the seller can check against what they
-              // selected is the difference between finding a missing Coggins now
-              // and the buyer finding it.
-              `${localPacket?.attachedFiles ?? 0} of ${docSelection.length} document${docSelection.length === 1 ? '' : 's'} embedded in the packet, saved on this device${packetDelivery === 'tab' ? ' and opened in a new tab' : packetDelivery === 'download' ? ' and downloaded to this device' : ' — open it from Sale packets when you are ready'}.${localPacket?.unattachedDocuments.length ? ` Not included: ${localPacket.unattachedDocuments.map((item) => item.title).join(', ')}.` : ''}`
-            : `${build.message} The packet could not be saved on this device, so only the record was kept. Buyer follow-up is tracking this buyer either way.`,
-        /*
-         * A packet nothing could open is not a success, on either path. Both
-         * branches push their own warning toast when delivery fails, and a
-         * success-toned summary beside it says the opposite.
-         */
-        tone:
-          packetStored &&
-          packetDelivery !== 'none' &&
-          !localPacket?.unattachedDocuments.length &&
-          !remoteUnavailable.length
-            ? 'success'
-            : 'warning',
+        expiresAt,
+        blob: preview?.blob,
+        notices: preview?.notices ?? remoteUnavailable,
+        openOriginal,
+        sealCode: serverSeal?.sealCode,
       });
     } catch (error) {
       if (!current()) return;
@@ -604,575 +598,360 @@ export function SalePacketWizard({
     }
   };
 
+  const cogginsAction = horse && packetDocumentAction(horse.id, documents, ['Coggins'], 'Coggins');
+  const logSharing = () => {
+    if (!horse || !generated || logged) return;
+    const result = logBuyerRoomEvent({
+      horseId: horse.id,
+      kind: 'packet-shared',
+      actor: currentRole,
+      packetId: generated.packetId,
+      note: `Seller confirmed the packet was shared. Recipient: ${[buyerName.trim(), buyerEmail.trim()].filter(Boolean).join(' — ') || 'not specified'}.`,
+    });
+    if (result.ok) setLogged(true);
+    pushToast({
+      title: result.ok ? 'Sharing logged' : 'Sharing not logged',
+      message: result.message,
+      tone: result.ok ? 'success' : 'error',
+    });
+  };
+  const failure =
+    generationFailure ??
+    (planBlock
+      ? packetFailureGuidance({ message: planBlock, code: 'sale_packet_limit_reached' }, canPresentPurchaseFlow)
+      : null);
+  const next = () => {
+    if (stepBlockReason) return;
+    if (step === 2) setSelectedDocIds(docSelection);
+    setGenerationFailure(null);
+    setStep(step + 1);
+  };
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !isGenerating) close();
+      onOpenChange={(value) => {
+        if (!value && !isGenerating) close();
       }}
     >
-      <DialogContent className="confirm-dialog" style={{ width: 'min(640px, 100%)' }}>
-        <DialogHeader>
-          <DialogTitle className="confirm-dialog__title">Sale packet generator</DialogTitle>
-          <DialogDescription>
-            Build a buyer packet, open Buyer follow-up, and keep the sale organized.
-          </DialogDescription>
-        </DialogHeader>
-        <div style={{ display: 'flex', gap: 6, marginTop: 12 }} aria-label={`Step ${step + 1} of ${STEPS.length}`}>
-          {STEPS.map((label, index) => (
-            <div key={label} style={{ flex: 1 }}>
-              <div
-                style={{ height: 4, borderRadius: 2, background: index <= step ? '#18a8ff' : 'rgba(96,124,154,0.3)' }}
-              />
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: '0.1em',
-                  textTransform: 'uppercase',
-                  color: index === step ? '#1466d8' : '#8aa0b8',
-                }}
-              >
-                {label}
-              </span>
-            </div>
-          ))}
+      <DialogContent
+        className={generated ? 'catalog packet-modal packet-preview-mode' : 'catalog packet-modal'}
+        aria-label="Buyer Packet"
+      >
+        <div className="packet-top">
+          <div className="cat-eyebrow">Buyer Packet {generated ? '' : ' · ' + (step + 1) + ' of ' + STEPS.length}</div>
+          <DialogTitle className="sr-only">Buyer Packet</DialogTitle>
+          <h2>{generated ? 'Buyer preview' : STEPS[step]}</h2>
+          <DialogDescription className="sr-only">{horse?.name ?? 'Select a horse'}</DialogDescription>
         </div>
-
-        <div style={{ marginTop: 16, minHeight: 220 }}>
-          {step === 0 && (
-            <div className="confirm-dialog__acks">
-              <Select
-                value={effectiveHorseId}
-                onValueChange={(value) => {
-                  generation.current.epoch += 1;
-                  generation.current.busy = false;
-                  setIsGenerating(false);
-                  setHorseId(value);
-                  setSelectedDocIds(null);
-                  setCogginsDisclosed(false);
-                }}
-              >
-                <SelectTrigger aria-label="Select horse for sale packet">
-                  <SelectValue placeholder="Select a sale horse" />
-                </SelectTrigger>
-                <SelectContent>
-                  {horses
-                    .filter(
-                      (item) =>
-                        (item.sale?.askPrice ?? 0) > 0 || item.status === 'Sale Prep' || item.id === effectiveHorseId,
-                    )
-                    .map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name} ·{' '}
-                        {item.sale?.askPrice ? formatCompactCurrency(item.sale.askPrice) : 'No asking price'} ·{' '}
-                        {item.status}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              {horse ? (
-                <p>
-                  <strong>{horse.name}</strong> is selected for release-gate review.
-                </p>
-              ) : null}
-              {horses.length === 0 && <p>No horses yet. Close this and add your first horse to begin a sale.</p>}
+        <div key={generated ? 'preview' : step} className="packet-body" ref={phase} tabIndex={-1}>
+          {step === 0 ? (
+            <div className="packet-fields">
+              <label>
+                Horse
+                <select
+                  value={effectiveHorseId}
+                  onChange={(e) => {
+                    setHorseId(e.target.value);
+                    setSelectedDocIds(null);
+                    setCogginsDisclosed(false);
+                    buyerForm.reset();
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose a horse
+                  </option>
+                  {horses.map((item) => (
+                    <option value={item.id} key={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {horse && media ? (
+                <div className="packet-cover">
+                  <HorseMediaPreview
+                    {...media}
+                    name={horse.name}
+                    imageClassName="packet-image"
+                    fallbackClassName="packet-image"
+                    emptyLabel=""
+                  />
+                  <div>
+                    <h3>{horse.name}</h3>
+                    <p>{[horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}</p>
+                  </div>
+                </div>
+              ) : (
+                <p>That horse is unavailable. Choose another record.</p>
+              )}
+              <p>
+                {readyDocs.length} {readyDocs.length === 1 ? 'record' : 'records'} ready to share. Seller-only files
+                stay private.
+              </p>
             </div>
-          )}
+          ) : null}
 
           {step === 1 && horse && (
-            <div>
-              {ownershipBlockers.length > 0 ? (
-                <>
-                  <p className="confirm-dialog__hint" style={{ color: 'var(--xbar-danger)', marginTop: 0 }}>
-                    Ownership review needed before building this packet.
-                  </p>
-                  <ul className="confirm-dialog__consequences">
-                    {[
-                      ...new Map(
-                        ownershipBlockers.map((blocker) => {
-                          const action = packetHoldAction(blocker, horse, documents);
-                          return [action.to, action] as const;
-                        }),
-                      ).values(),
-                    ].map((action) => (
-                      <li key={action.to}>
-                        <button
-                          className="button button--ghost button--compact"
-                          type="button"
-                          onClick={() => goToRepair(action.to)}
-                        >
-                          {action.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+            <div className="packet-fields">
+              <h3>{horse.name}</h3>
+              {ownershipBlockers.length ? (
+                <div className="packet-warning">
+                  <strong>Ownership review needed before building this packet.</strong>
+                  {[
+                    ...new Map(
+                      ownershipBlockers.map((blocker) => {
+                        const action = packetHoldAction(blocker, horse, documents);
+                        return [action.to, action] as const;
+                      }),
+                    ).values(),
+                  ].map((action) => (
+                    <button key={action.to} type="button" className="packet-link" onClick={() => goToRepair(action.to)}>
+                      {action.label}
+                      <ArrowRight size={16} />
+                    </button>
+                  ))}
                   <details>
                     <summary>See {ownershipBlockers.length} open requirements</summary>
-                    <ul className="confirm-dialog__consequences">
-                      {ownershipBlockers.map((blocker) => (
-                        <li key={blocker}>{blocker}</li>
+                    <ul>
+                      {ownershipBlockers.map((reason) => (
+                        <li key={reason}>{reason}</li>
                       ))}
                     </ul>
                   </details>
-                  <p className="confirm-dialog__hint">
-                    Your packet details stay saved while you fix these. Return here when ready.
-                  </p>
-                </>
-              ) : (
-                <p style={{ fontSize: 14, color: '#303842', marginTop: 0 }}>
-                  Ownership source review is complete. Review any buyer disclosures before continuing.
-                </p>
-              )}
-              {(cogginsBlocked || careHold) && ownershipBlockers.length === 0 && (
-                <div className="confirm-dialog__acks" style={{ marginTop: 8 }}>
-                  <label className="confirm-dialog__ack" htmlFor="wizard-coggins-disclosure">
-                    <Checkbox
-                      id="wizard-coggins-disclosure"
+                </div>
+              ) : cogginsBlocked || careHold ? (
+                <div>
+                  <label className="packet-check">
+                    <input
+                      type="checkbox"
                       checked={cogginsDisclosed}
-                      onCheckedChange={(value) => setCogginsDisclosed(Boolean(value))}
+                      onChange={(e) => setCogginsDisclosed(e.target.checked)}
                     />
                     <span>
-                      {cogginsBlocked && careHold
-                        ? 'No current Coggins is on file and this horse is under active medical review. I will disclose both to the buyer.'
-                        : careHold
-                          ? `${horse.name} is under active medical review. I will disclose the care hold to the buyer.`
-                          : 'No current Coggins is on file. I will disclose this to the buyer in the packet.'}
-                      {cogginsBlocked && (
-                        <>
-                          {' '}
-                          (Or{' '}
-                          <button
-                            type="button"
-                            className="button button--ghost button--compact"
-                            onClick={() => {
-                              goToRepair(packetDocumentAction(horse.id, documents, ['Coggins'], 'Coggins').to);
-                            }}
-                          >
-                            {packetDocumentAction(horse.id, documents, ['Coggins'], 'Coggins').label}
-                          </button>
-                          .)
-                        </>
-                      )}
-                      {careHold && (
-                        <>
-                          {' '}
-                          (Or{' '}
-                          <button
-                            type="button"
-                            className="button button--ghost button--compact"
-                            onClick={() => {
-                              goToRepair(`/medical?horse=${encodeURIComponent(horse.id)}`);
-                            }}
-                          >
-                            review the care hold
-                          </button>
-                          .)
-                        </>
-                      )}
+                      {cogginsBlocked ? 'No current Coggins is on file. ' : ''}
+                      {careHold ? 'This horse is under medical review. ' : ''}I will disclose this to the buyer.
                     </span>
                   </label>
-                </div>
-              )}
-              {economics && (
-                <div className="confirm-dialog__proof" style={{ marginTop: 14 }}>
-                  <strong>Pricing:</strong> cost to date {formatCompactCurrency(economics.costToDate)} · recorded
-                  monthly avg{' '}
-                  {economics.monthlyBurn === null ? 'Unknown' : formatCompactCurrency(economics.monthlyBurn)}/mo ·
-                  break-even{' '}
-                  {economics.breakEvenPrice === null ? 'Unknown' : formatCompactCurrency(economics.breakEvenPrice)} ·{' '}
-                  <strong>
-                    recorded-cost floor{' '}
-                    {economics.safeDiscountFloor === null
-                      ? 'Unknown'
-                      : formatCompactCurrency(economics.safeDiscountFloor)}
-                  </strong>
-                  {economics.askPrice > 0 ? (
-                    <>
-                      {' '}
-                      · margin at ask{' '}
-                      {economics.projectedMargin === null
-                        ? 'Unknown'
-                        : formatCompactCurrency(economics.projectedMargin)}{' '}
-                      ({economics.marginPercent === null ? 'cost records missing' : `${economics.marginPercent}%`})
-                    </>
-                  ) : (
-                    ' · set an asking price on the horse record'
+                  {cogginsBlocked && cogginsAction && (
+                    <button className="packet-link" onClick={() => goToRepair(cogginsAction.to)}>
+                      {cogginsAction.label}
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
+                  {careHold && (
+                    <button
+                      className="packet-link"
+                      onClick={() => goToRepair('/medical?horse=' + encodeURIComponent(horse.id))}
+                    >
+                      Review medical hold <ArrowRight size={16} />
+                    </button>
                   )}
                 </div>
+              ) : (
+                <p>No pending ownership or Coggins actions for this packet.</p>
               )}
             </div>
           )}
-
           {step === 2 && (
-            <div className="confirm-dialog__acks">
+            <div>
               {staleSelectedDocIds.length > 0 && (
-                <div role="alert">
-                  <p>
-                    {staleSelectedDocIds.length} previously selected document(s) can no longer be included. They may
-                    have been archived, reassigned, or sent back for review.
-                  </p>
-                  <button
-                    type="button"
-                    className="button button--ghost button--compact"
-                    onClick={() => setSelectedDocIds(docSelection)}
-                  >
+                <div className="packet-warning" role="alert">
+                  Some selected records changed. Confirm the new selection.
+                  <button className="packet-link" onClick={() => setSelectedDocIds(docSelection)}>
                     Use current approved selection
                   </button>
-                  <button
-                    type="button"
-                    className="button button--ghost button--compact"
-                    onClick={() => goToRepair(`/documents?horse=${encodeURIComponent(effectiveHorseId)}&stage=Review`)}
-                  >
-                    Review changed documents
-                  </button>
                 </div>
               )}
-              {readyDocs.length === 0 && (
-                <p style={{ fontSize: 14, color: '#303842' }}>
-                  No approved documents for this horse yet.{' '}
-                  <button
-                    type="button"
-                    className="button button--ghost button--compact"
-                    onClick={() => {
-                      goToRepair(
-                        `/documents?horse=${encodeURIComponent(effectiveHorseId)}&stage=${documents.some((document) => document.horseId === effectiveHorseId && document.state !== 'Archived' && isBuyerSafeDocumentType(document.type)) ? 'Review' : 'Upload'}`,
-                      );
-                    }}
-                  >
-                    Open Documents to upload or review
-                  </button>
-                </p>
-              )}
-              {readyDocs.length > 0 ? (
-                <Table aria-label="Approved sale packet documents">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Include</TableHead>
-                      <TableHead>Document</TableHead>
-                      <TableHead>Type</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {readyDocs.map((document) => (
-                      <TableRow key={document.id}>
-                        <TableCell>
-                          <Checkbox
-                            aria-label={`Include ${document.title}`}
-                            checked={docSelection.includes(document.id)}
-                            onCheckedChange={(value) =>
-                              setSelectedDocIds(
-                                value
-                                  ? [...docSelection, document.id]
-                                  : docSelection.filter((id) => id !== document.id),
-                              )
-                            }
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <strong>{document.title}</strong>
-                        </TableCell>
-                        <TableCell>{document.type}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : null}
-            </div>
-          )}
-
-          {step === 3 && (
-            <Form {...buyerForm}>
-              <form
-                className="confirm-dialog__type-check"
-                style={{ marginTop: 0, gap: 10 }}
-                onSubmit={(event) => event.preventDefault()}
-              >
-                <FormField
-                  control={buyerForm.control}
-                  name="buyerName"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Buyer name</FormLabel>
-                      <FormControl>
-                        <Input {...field} placeholder="John Smith" />
-                      </FormControl>
-                      <FormDescription>Opens Buyer follow-up and creates a buyer lead.</FormDescription>
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={buyerForm.control}
-                  name="buyerEmail"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Buyer email</FormLabel>
-                      <FormControl>
-                        <Input {...field} type="email" placeholder="buyer@example.com" />
-                      </FormControl>
-                      <FormDescription>Optional. Used for packet attribution and follow-up.</FormDescription>
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={buyerForm.control}
-                  name="watermark"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Watermark</FormLabel>
-                      <FormControl>
-                        <Input {...field} placeholder={defaultWatermark} />
-                      </FormControl>
-                      <FormDescription>Stamped on every released page.</FormDescription>
-                    </FormItem>
-                  )}
-                />
-              </form>
-            </Form>
-          )}
-
-          {step === 4 && !generated && horse && (
-            <div>
-              {(ownershipBlockers.length > 0 || staleSelectedDocIds.length > 0) && (
-                <p role="alert">
-                  The records changed while you were preparing this packet. Generate will return you to the requirements
-                  that need review.
-                </p>
-              )}
-              {(generationFailure || planBlock) &&
-                (() => {
-                  const failure =
-                    generationFailure ??
-                    packetFailureGuidance(
-                      { message: planBlock!, code: 'sale_packet_limit_reached' },
-                      canPresentPurchaseFlow,
-                    );
-                  return (
-                    <div role="alert" className="confirm-dialog__proof">
-                      <strong>Packet needs attention</strong>
-                      <p>{failure.message}</p>
-                      <p>{failure.help}</p>
-                      {failure.action && (
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() => goToRepair(failure.action!.to)}
-                        >
-                          {failure.action.label}
-                        </button>
-                      )}
+              {readyDocs.length ? (
+                <>
+                  <p>Open each file and check for private details before including it.</p>
+                  {readyDocs.map((doc) => (
+                    <div key={doc.id} className="packet-check">
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={'Include ' + doc.title}
+                          checked={docSelection.includes(doc.id)}
+                          onChange={(e) =>
+                            setSelectedDocIds(
+                              e.target.checked ? [...docSelection, doc.id] : docSelection.filter((id) => id !== doc.id),
+                            )
+                          }
+                        />
+                        <span>
+                          {doc.title}
+                          {doc.type.toLowerCase() !== doc.title.toLowerCase() && <small>{doc.type}</small>}
+                          {hasBackendIdentity({ workspaceId, accessToken: session?.access_token ?? '' }) &&
+                            doc.mimeType &&
+                            !['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'].includes(
+                              doc.mimeType.toLowerCase(),
+                            ) && (
+                              <small>
+                                The packet lists this file without its contents. Upload a PDF, JPEG or PNG to include
+                                its contents.
+                              </small>
+                            )}
+                        </span>
+                      </label>
+                      <button
+                        className="packet-link"
+                        aria-label={'Open ' + doc.title}
+                        type="button"
+                        onClick={() =>
+                          void openStoredFileInTab(doc).then((result) => {
+                            if (!result.ok)
+                              pushToast({ title: 'File unavailable', message: result.message, tone: 'error' });
+                          })
+                        }
+                      >
+                        Open
+                      </button>
                     </div>
-                  );
-                })()}
-              <ul className="confirm-dialog__consequences">
-                <li>
-                  {docSelection.length} approved document{docSelection.length === 1 ? '' : 's'} bundled for {horse.name}
-                  .
-                </li>
-                <li>Watermark “{effectiveWatermark}” on every page.</li>
-                <li>
-                  {buyerName.trim()
-                    ? `A sales lead is created for ${buyerName.trim()}. Log sharing after you send the packet.`
-                    : 'No buyer named — packet generates without a buyer follow-up entry.'}
-                </li>
-                <li>The build and buyer attribution are written to the audit log.</li>
-              </ul>
+                  ))}
+                </>
+              ) : (
+                <p>No shareable records for this horse.</p>
+              )}
               <button
-                className="confirm-dialog__confirm confirm-dialog__confirm--legal"
-                type="button"
-                style={{ width: '100%', marginTop: 14 }}
-                disabled={isGenerating}
-                onClick={() => void generate()}
+                className="packet-link"
+                onClick={() =>
+                  goToRepair(
+                    '/documents?horse=' +
+                      encodeURIComponent(effectiveHorseId) +
+                      '&stage=' +
+                      (documents.some((d) => d.horseId === effectiveHorseId && d.state === 'Needs Review')
+                        ? 'Review'
+                        : 'Upload'),
+                  )
+                }
               >
-                {isGenerating ? 'Assembling packet…' : generationFailure ? 'Retry sale packet' : 'Generate sale packet'}
+                Upload or review records <ArrowRight size={16} />
               </button>
             </div>
           )}
-
-          {step === 4 && generated && horse && (
-            <div>
-              <p style={{ fontSize: 14, fontWeight: 700, color: '#1466d8', marginTop: 0 }}>
-                Packet ready. Next money action:
-              </p>
-              {generated.sealCode && (
-                <div
-                  style={{
-                    border: '1px solid var(--xbar-border, #d8dee6)',
-                    borderRadius: 8,
-                    padding: '10px 12px',
-                    margin: '0 0 12px',
-                    background: 'var(--xbar-surface-muted, #f7fafc)',
-                  }}
-                >
-                  <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, letterSpacing: '0.08em' }}>
-                    {generated.sealCode}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--xbar-text-muted, #526273)', marginTop: 2 }}>
-                    {generated.sealAnchor === 'server'
-                      ? 'Verifiable seal — sealed by XBAR from your records and stored on our servers, so it is tamper-proof. Give this code to your buyer to verify against XBAR.'
-                      : 'Verifiable seal — fingerprints every fact in this packet. Give this code to your buyer; if the packet is ever altered, the seal no longer matches. (Sign in to the cloud to have XBAR anchor it server-side.)'}
-                  </div>
-                  {generated.verifyUrl && (
-                    <div style={{ marginTop: 10 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-                        Share this verification — every buyer who taps it lands on your sealed record:
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        <a
-                          className="button button--ghost button--compact"
-                          href={generated.verifyUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Open verify page
-                        </a>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() => void copyToClipboard(generated.verifyUrl ?? '', 'Verification link copied')}
-                        >
-                          Copy link
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() =>
-                            void copyToClipboard(
-                              buildBadgeSnippet(generated.verifyUrl ?? '', generated.sealCode ?? ''),
-                              'Badge code copied — paste it into your listing',
-                            )
-                          }
-                        >
-                          Copy “Verified by XBAR” badge
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--compact"
-                          onClick={() => void shareVerification(generated.verifyUrl ?? '', generated.sealCode)}
-                        >
-                          Share…
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="confirm-dialog__acks">
-                {generated.downloadUrl ? (
-                  <a
-                    className="button button--primary button--compact"
-                    href={generated.downloadUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Download packet PDF
-                  </a>
-                ) : generated.localFileKey ? (
-                  // Not an <a href>: the packet lives in this device's vault,
-                  // and the object URL that reaches it has to be created on
-                  // demand and released afterwards.
-                  <button
-                    className="button button--primary button--compact"
-                    type="button"
-                    onClick={() => {
-                      void openStoredFileInTab({ localFileKey: generated.localFileKey }).then((result) => {
-                        if (!result.ok) {
-                          pushToast({ title: 'Packet unavailable', message: result.message, tone: 'error' });
-                        }
-                      });
-                    }}
-                  >
-                    Open packet
-                  </button>
-                ) : null}
-                <button
-                  className="button button--ghost button--compact"
-                  type="button"
-                  onClick={() => {
-                    close();
-                    navigate('/shared-access');
-                  }}
-                >
-                  Open Listings sharing for {horse.name}
-                </button>
-                <button
-                  className="button button--ghost button--compact"
-                  type="button"
-                  onClick={() => {
-                    close();
-                    navigate('/sales');
-                  }}
-                >
-                  Open Sales to track {buyerName.trim() || 'this buyer'}
-                </button>
-                <button
-                  className="button button--ghost button--compact"
-                  type="button"
-                  onClick={() => {
-                    const result = logBuyerRoomEvent({
-                      horseId: horse.id,
-                      kind: 'packet-shared',
-                      actor: currentRole,
-                      packetId: generated.packetId,
-                      note: `Seller confirmed the packet was shared. Recipient: ${
-                        [buyerName.trim(), buyerEmail.trim()].filter(Boolean).join(' — ') || 'not specified'
-                      }.`,
-                    });
-                    pushToast({
-                      title: result.ok ? 'Sharing logged' : 'Sharing not logged',
-                      message: result.message,
-                      tone: result.ok ? 'success' : 'error',
-                    });
-                  }}
-                >
-                  Log that I shared the packet
-                </button>
-                <button
-                  className="button button--ghost button--compact"
-                  type="button"
-                  onClick={() => {
-                    logBuyerRoomEvent({
-                      horseId: horse.id,
-                      kind: 'packet-viewed',
-                      actor: buyerName.trim() || 'Buyer',
-                      packetId: generated.packetId,
-                    });
-                    pushToast({
-                      title: 'Buyer view logged',
-                      message: 'Buyer follow-up now shows the packet was viewed.',
-                      tone: 'success',
-                    });
-                  }}
-                >
-                  Log that the buyer viewed it
-                </button>
-              </div>
+          {step === 3 && (
+            <div className="packet-fields">
+              <label>
+                Buyer name
+                <input {...buyerForm.register('buyerName')} placeholder="Optional" />
+                <small>A name adds a buyer to Sales.</small>
+              </label>
+              <label>
+                Buyer email
+                <input {...buyerForm.register('buyerEmail')} type="email" placeholder="Optional" />
+                <small>For your records. No email will be sent.</small>
+              </label>
+              <label>
+                Watermark
+                <input {...buyerForm.register('watermark')} maxLength={96} placeholder={defaultWatermark} />
+                <small>Appears on every PDF page.</small>
+              </label>
             </div>
           )}
+          {step === 4 && !generated && horse && (
+            <div className="packet-fields">
+              <h3>{horse.name}</h3>
+              <p>Watermark · {effectiveWatermark}</p>
+              <div>
+                {readyDocs
+                  .filter((doc) => docSelection.includes(doc.id))
+                  .map((doc) => (
+                    <div className="packet-doc" key={doc.id}>
+                      <FileText size={16} />
+                      {doc.title}
+                    </div>
+                  ))}
+              </div>
+              {failure ? (
+                <div className="packet-warning" role="alert">
+                  <strong>{failure.message}</strong>
+                  <p>{failure.help}</p>
+                  {failure.action && (
+                    <button className="packet-link" type="button" onClick={() => goToRepair(failure.action!.to)}>
+                      {failure.action.label}
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p>Generating uses one packet from your plan. Preview the PDF before sharing.</p>
+              )}
+              {isGenerating && <p role="status">Building the PDF…</p>}
+            </div>
+          )}
+          {generated && (
+            <PacketPreview onShareReady={setPreviewReady} source={{ ...generated, url: generated.downloadUrl }} />
+          )}
+          {stepBlockReason && <p className="packet-hint">{stepBlockReason}</p>}
         </div>
-
-        <div className="confirm-dialog__actions">
-          <button
-            className="confirm-dialog__cancel"
-            type="button"
-            disabled={isGenerating}
-            onClick={step === 0 || generated ? close : () => setStep(step - 1)}
-          >
-            {step === 0 || generated ? 'Close' : 'Back'}
-          </button>
-          {step < 4 && (
+        <footer className="packet-footer">
+          {generated ? (
+            <details>
+              <summary>More actions</summary>
+              <button className="packet-link" type="button" onClick={() => void generated.openOriginal()}>
+                {generated.downloadUrl ? 'Open original PDF' : 'Open saved HTML original'}
+              </button>
+              {generated.downloadUrl && typeof navigator.share === 'function' && (
+                <button
+                  className="packet-link"
+                  type="button"
+                  disabled={!previewReady}
+                  onClick={() => void sharePacket(generated.downloadUrl!, generated.sealCode)}
+                >
+                  Share from device
+                </button>
+              )}
+              {shareError && <p role="alert">{shareError}</p>}
+              <button className="packet-link" type="button" onClick={logSharing} disabled={logged}>
+                {logged ? 'Sharing logged' : 'Log that I shared the packet'}
+              </button>
+              <button
+                className="packet-link"
+                type="button"
+                onClick={() => {
+                  close();
+                  navigate('/sales');
+                }}
+              >
+                Open Sales
+              </button>
+            </details>
+          ) : (
             <button
-              className="confirm-dialog__confirm confirm-dialog__confirm--legal"
               type="button"
-              disabled={Boolean(stepBlockReason)}
-              title={stepBlockReason || undefined}
-              onClick={() => setStep(step + 1)}
+              className="cat-btn"
+              onClick={
+                step === 0
+                  ? close
+                  : () => {
+                      setStep(step - 1);
+                      setGenerationFailure(null);
+                    }
+              }
+              disabled={isGenerating}
             >
-              Continue
+              {step === 0 ? 'Cancel' : 'Back'}
             </button>
           )}
-        </div>
-        {stepBlockReason && <p className="confirm-dialog__hint">{stepBlockReason}</p>}
+          {generated ? (
+            <button type="button" className="cat-btn" onClick={close}>
+              Done
+            </button>
+          ) : step === 4 ? (
+            <button
+              type="button"
+              className="cat-btn cat-primary"
+              disabled={isGenerating || !horse}
+              onClick={() => void generate()}
+            >
+              {isGenerating ? 'Building PDF…' : generationFailure ? 'Retry sale packet' : 'Generate sale packet'}
+            </button>
+          ) : (
+            <button type="button" className="cat-btn cat-primary" disabled={Boolean(stepBlockReason)} onClick={next}>
+              Continue <ArrowRight size={16} />
+            </button>
+          )}
+        </footer>
       </DialogContent>
     </Dialog>
   );

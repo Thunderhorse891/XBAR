@@ -26,7 +26,7 @@
 .clean-login-visual::before {
   z-index: 1;
   inset: 0;
-  background: linear-gradient(180deg, transparent 32%, #080b10 69%);
+  background: none;
   mask-image: none;
 }
 .clean-login-visual::after {
@@ -40,7 +40,7 @@
   height: auto;
   object-fit: contain;
   filter: brightness(1.65);
-  mask-image: linear-gradient(180deg, transparent, #000 10%, #000 75%, transparent);
+  mask-image: none;
 }
 .clean-login-visual .clean-login-visual__copy {
   width: 100%;
@@ -365,4 +365,142 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+}
+
+/* Keep the form within reach on small screens. */
+.clean-entry-shell.clean-entry-shell--brand-auth {
+  background: var(--xbar-warm-white);
+  font-family:
+    'DM Sans',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+.clean-entry-shell--brand-auth .clean-login-layout {
+  border-color: var(--xbar-muted-sand);
+  border-radius: 10px;
+  box-shadow: 0 12px 34px -23px var(--xbar-steel);
+}
+.clean-entry-shell--brand-auth .clean-auth-card__header h1,
+.clean-entry-shell--brand-auth .clean-login-visual .clean-login-visual__copy h2 {
+  font-family: 'Newsreader', Georgia, serif;
+  font-weight: 500;
+  font-size: clamp(2.5rem, 4.1vw, 3.75rem);
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+}
+.clean-entry-shell--brand-auth .clean-auth-card__header h1 {
+  color: var(--xbar-graphite);
+}
+.clean-entry-shell--brand-auth .clean-auth-card--login input {
+  min-height: 48px;
+  font: inherit;
+  font-size: 1rem;
+  border-color: var(--xbar-steel);
+  border-radius: 7px;
+}
+.clean-entry-shell--brand-auth .clean-auth-card--login .clean-primary-button {
+  background: color-mix(in srgb, var(--xbar-blue) 52%, var(--xbar-gunmetal));
+  color: var(--xbar-white);
+  min-height: 48px;
+  border-radius: 7px;
+}
+.clean-entry-shell--brand-auth .clean-auth-card--login .clean-primary-button:hover {
+  background: var(--xbar-gunmetal);
+}
+@media (max-width: 900px) {
+  .clean-entry-shell.clean-entry-shell--brand-auth {
+    align-items: start;
+    padding: env(safe-area-inset-top, 0) max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom, 0)
+      max(12px, env(safe-area-inset-left));
+  }
+  .clean-entry-shell--brand-auth .clean-login-layout:not(.clean-login-layout--confirmation) {
+    width: min(100%, 540px);
+    display: flex;
+    flex-direction: column-reverse;
+    min-height: 0;
+    margin-block: 14px;
+  }
+  .clean-entry-shell--brand-auth .clean-auth-card--login {
+    gap: 24px;
+    padding: 24px 20px 12px;
+  }
+  .clean-entry-shell--brand-auth .clean-login-visual__art-frame {
+    max-width: 220px;
+    align-self: center;
+  }
+}
+.clean-entry-shell.clean-entry-shell--brand-auth {
+  --entry-blue: color-mix(in srgb, var(--xbar-blue) 52%, var(--xbar-gunmetal));
+}
+.clean-entry-shell--brand-auth .clean-auth-options {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.clean-entry-shell--brand-auth .clean-auth-options label {
+  gap: 0;
+  cursor: pointer;
+}
+.clean-entry-shell--brand-auth .clean-auth-options button,
+.clean-entry-shell--brand-auth .clean-auth-options label,
+.clean-entry-shell--brand-auth .clean-password-field button {
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+.clean-entry-shell--brand-auth .clean-auth-options input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-items: center start;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+.clean-entry-shell--brand-auth .clean-auth-options input[type='checkbox']::before {
+  content: '';
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--xbar-steel);
+  border-radius: 4px;
+}
+.clean-entry-shell--brand-auth .clean-auth-options input[type='checkbox']:checked::before {
+  content: '✓';
+  color: var(--xbar-white);
+  border-color: var(--entry-blue);
+  background: var(--entry-blue);
+}
+.clean-entry-shell--brand-auth :is(button, a, input):focus-visible {
+  outline: 3px solid var(--entry-blue);
+  outline-offset: 2px;
+}
+.clean-entry-shell--brand-auth .clean-password-field {
+  border-color: var(--xbar-steel);
+}
+.clean-entry-shell--brand-auth .clean-password-field :focus-visible {
+  outline-offset: -3px;
+}
+.clean-entry-shell--brand-auth .clean-auth-footer > span {
+  color: var(--xbar-steel);
+  font-size: 0.75rem;
+}
+.clean-entry-shell--brand-auth .clean-auth-card--login .clean-primary-button:disabled,
+.clean-entry-shell--brand-auth .clean-auth-options button:disabled {
+  opacity: 1;
+  color: var(--xbar-steel);
+}
+.clean-entry-shell--brand-auth .clean-auth-card--login .clean-primary-button:disabled {
+  background: var(--xbar-warm-white);
+  border: 1px solid var(--xbar-steel);
+}
+.clean-entry-shell--brand-auth .clean-auth-options input[type='checkbox'] {
+  background: transparent;
+  box-shadow: none;
 }

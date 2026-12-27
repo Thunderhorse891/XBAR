@@ -11,24 +11,8 @@ import { validatePacketLogoRaster } from '../../api/_lib/packet-branding-raster.
 import type { LocalPacketAttachment, UnattachedDocument } from './localPacketAttachments.js';
 import type { DocumentRecord, HorseRecord, OwnershipRecord, WorkspaceProfile } from '../types/xbar.js';
 
-/**
- * Document types a buyer may see.
- *
- * An allowlist, not a blocklist: a type nobody has classified is withheld
- * rather than sent. `Breeding Contract` is deliberately absent — it is a
- * commercial agreement between the owner and a third party, and the buyer of
- * the horse is not a party to it.
- */
-const buyerSafeDocumentTypes = new Set<DocumentRecord['type']>([
-  'Registration',
-  'Bill of Sale',
-  'Vet Record',
-  'Coggins',
-  'Transfer Packet',
-  'Media Kit',
-  'Insurance',
-  'Ownership Memo',
-]);
+import { isBuyerSafeDocumentType } from '../../api/_lib/packet-types.js';
+export { isBuyerSafeDocumentType };
 
 /*
  * The packet stylesheet, byte-for-byte identical in every packet.
@@ -42,10 +26,6 @@ const buyerSafeDocumentTypes = new Set<DocumentRecord['type']>([
  * from this text.
  */
 export const PACKET_STYLESHEET = `@page{margin:0.65in}body{font-family:Arial,sans-serif;margin:0;color:#15202b;background:#fff;line-height:1.5}.packet{position:relative;padding:34px}.watermark{position:fixed;top:44%;left:50%;width:74vw;line-height:1.06;text-align:center;letter-spacing:.18em;color:rgba(17,38,66,.06);transform:translate(-50%,-50%) rotate(-22deg);transform-origin:center;font-weight:800;z-index:0;pointer-events:none}.watermark--tight{font-size:78px}.watermark--wide{font-size:clamp(32px,5vw,54px)}.content{position:relative;z-index:1}header{border-bottom:3px solid #17202a;padding-bottom:18px;margin-bottom:22px}.eyebrow{text-transform:uppercase;letter-spacing:.18em;font-size:11px;color:#315a86;font-weight:700}h1{font-size:28px;margin:8px 0 4px}h2{font-size:15px;margin:24px 0 8px;text-transform:uppercase;letter-spacing:.08em;color:#17202a}.meta{display:flex;gap:12px;flex-wrap:wrap;color:#526273;font-size:12px}.notice{border:1px solid #d7c37a;background:#fff9e6;padding:12px;margin:14px 0}.blocker{border:1px solid #e6a1a1;background:#fff1f1;padding:12px;margin:14px 0}.clear{border:1px solid #9fd7b1;background:#effaf3;padding:12px;margin:14px 0}.seal{border:2px solid #17202a;border-radius:8px;background:#f7fafc;padding:16px;margin:0 0 18px}.seal__code{font-family:'Courier New',monospace;font-size:22px;font-weight:800;letter-spacing:.12em;color:#17202a}.seal__meta{font-size:12px;color:#526273;margin-top:2px}.seal__note{font-size:12px;margin:10px 0}.seal__facts{margin:8px 0 0;font-size:12px}.seal__facts ul{margin:6px 0 0}.seal__facts li{margin-bottom:3px}.seal__digest{font-family:'Courier New',monospace;font-size:10px;color:#64748b;word-break:break-all;margin-top:10px;border-top:1px dashed #cbd5e1;padding-top:8px}.verify{margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:10px;font-size:12px}.verify__lead{margin:6px 0}.verify__btn{font:inherit;font-weight:700;padding:7px 13px;border:1px solid #17202a;border-radius:5px;background:#17202a;color:#fff;cursor:pointer}.verify__out{margin-top:8px;padding:9px 11px;border:1px solid #d8dee6;background:#fff;white-space:pre-wrap;word-break:break-word;font-family:'Courier New',monospace;font-size:11px}.verify__out[data-state="pass"]{border-color:#9fd7b1;background:#effaf3}.verify__out[data-state="fail"]{border-color:#e6a1a1;background:#fff1f1}.verify__manual{margin-top:10px}.verify__manual summary{cursor:pointer;font-weight:700}.verify__manual code{background:#eef2f6;padding:1px 4px}.verify__payload{white-space:pre-wrap;word-break:break-all;font-family:'Courier New',monospace;font-size:10px;background:#fff;border:1px solid #d8dee6;padding:9px;max-height:260px;overflow:auto}@media print{.verify__btn{display:none}.verify__manual[open] .verify__payload{max-height:none}}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #d8dee6;padding:8px;text-align:left;vertical-align:top;font-size:12px}th{width:30%;background:#f4f7fa}ul{margin-top:8px}li{margin-bottom:4px}.doc-card{border:1px solid #d8dee6;padding:10px;margin:8px 0}.doc-card strong{display:block}.file-list{list-style:none;padding:0;margin:10px 0 0}.file-list li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;border:1px solid #d8dee6;padding:9px 11px;margin-bottom:6px}.file-list a{color:#1d4e7c;font-weight:700;word-break:break-word}.file-size{color:#64748b;font-size:11px;white-space:nowrap}.disclosure-note{font-size:12px;color:#526273;margin:10px 0 0}.footer{margin-top:26px;border-top:1px solid #d8dee6;padding-top:10px;font-size:11px;color:#64748b}.signature-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:24px}.signature-line{border-top:1px solid #17202a;padding-top:8px;font-size:12px}@media print{body{background:#fff}.packet{padding:0}}`;
-
-export function isBuyerSafeDocumentType(type: DocumentRecord['type']): boolean {
-  return buyerSafeDocumentTypes.has(type);
-}
 
 export type LocalSalePacketDocument = {
   id: string;
@@ -150,7 +130,7 @@ export function getBuyerSafePacketDocuments(documents: DocumentRecord[], horseId
         uploadedAt: record.uploadedAt,
         summary: record.summary,
         confidence: record.confidence,
-        buyerSafe: buyerSafeDocumentTypes.has(record.type),
+        buyerSafe: isBuyerSafeDocumentType(record.type),
       }))
   );
 }

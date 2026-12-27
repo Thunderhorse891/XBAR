@@ -16,6 +16,7 @@
   },
   "include": [
     "api/_lib/packet-branding.js",
+    "api/_lib/packet-types.js",
     "api/_lib/packet-branding-raster.js",
     "api/_lib/workspace-identity.js",
     "api/_lib/printed-date.js",

@@ -44,7 +44,7 @@ async function createWorkspace(page: Page) {
 
   // Wait for the workspace to actually exist before moving on; navigating while
   // creation is still in flight lands back on /setup.
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Thunder Horse Ranch' })).toBeVisible({
     timeout: 30_000,
   });
 }

@@ -218,7 +218,7 @@ async function getPdfJs() {
   return pdfJsPromise;
 }
 
-async function ensurePdfWorkerConfigured() {
+export async function ensurePdfWorkerConfigured() {
   const pdfJs = await getPdfJs();
   if (typeof window === 'undefined') {
     return pdfJs;

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Panel, Pill } from '@/components/app-ui';
-import { EmptyState } from '@/components/EmptyState';
+import { documentShareStatus } from '@/features/documents/review';
 import { hasStoredFile, storedFileLabel } from '@/lib/storedFiles';
 import type { DocumentRecord, HorseRecord } from '@/types/xbar';
 
@@ -24,31 +23,22 @@ export function DocumentLibrary({
   const activeCount = documents.filter((document) => document.state !== 'Archived').length;
   const visible = documents.filter((document) => (document.state === 'Archived') === archived);
   return (
-    <Panel title="Document library" description="View current and archived originals.">
+    <section className="cat-panel cd-library">
+      <h2>Document library</h2>
       <div className="inline-actions" role="group" aria-label="Document library filter">
-        <button
-          className={`button button--${archived ? 'ghost' : 'primary'} button--compact`}
-          aria-pressed={!archived}
-          onClick={() => setArchived(false)}
-        >
+        <button className="cat-btn" aria-pressed={!archived} onClick={() => setArchived(false)}>
           Active ({activeCount})
         </button>
-        <button
-          className={`button button--${archived ? 'primary' : 'ghost'} button--compact`}
-          aria-pressed={archived}
-          onClick={() => setArchived(true)}
-        >
+        <button className="cat-btn" aria-pressed={archived} onClick={() => setArchived(true)}>
           Archived ({documents.length - activeCount})
         </button>
       </div>
       {archived ? (
-        <p className="stack-item__copy">
-          Archived originals stay here. Restore and move controls aren’t available yet.
-        </p>
+        <p className="cd-label">Archived originals stay here. Restore and move controls aren’t available yet.</p>
       ) : null}
       {visible.length ? (
-        <div className="table-shell">
-          <table className="data-table">
+        <div className="cd-table-wrap">
+          <table className="cd-table">
             <thead>
               <tr>
                 <th>Document</th>
@@ -61,18 +51,18 @@ export function DocumentLibrary({
               {visible.map((document) => (
                 <tr key={document.id} aria-label={`${document.title} library actions`}>
                   <td>
-                    {document.title}
-                    <div className="stack-item__copy">{storedFileLabel(document)}</div>
+                    <strong>{document.fileName || document.title}</strong>
+                    <div className="cd-label">{storedFileLabel(document)}</div>
                   </td>
                   <td>{horses.find((horse) => horse.id === document.horseId)?.name ?? 'Unassigned'}</td>
                   <td>
-                    <Pill tone="slate">{document.state}</Pill>
+                    {archived ? 'Archived' : document.state === 'Queued' ? 'Reading' : documentShareStatus(document)}
                   </td>
                   <td>
                     <div className="inline-actions inline-actions--card">
                       {hasStoredFile(document) ? (
                         <button
-                          className="button button--ghost button--compact"
+                          className="cat-btn"
                           disabled={Boolean(openingDocumentId)}
                           onClick={() => onOpen(document)}
                         >
@@ -83,7 +73,7 @@ export function DocumentLibrary({
                       )}
                       {onDownload && hasStoredFile(document) ? (
                         <button
-                          className="button button--ghost button--compact"
+                          className="cat-btn"
                           disabled={Boolean(openingDocumentId)}
                           onClick={() => onDownload(document)}
                         >
@@ -91,8 +81,12 @@ export function DocumentLibrary({
                         </button>
                       ) : null}
                       {!archived ? (
-                        <button className="button button--ghost button--compact" onClick={() => onReview(document)}>
-                          Review
+                        <button className="cat-btn" onClick={() => onReview(document)}>
+                          {document.state === 'Ready'
+                            ? 'Ownership'
+                            : document.state === 'Queued'
+                              ? 'Reading'
+                              : 'Review'}
                         </button>
                       ) : null}
                     </div>
@@ -103,15 +97,8 @@ export function DocumentLibrary({
           </table>
         </div>
       ) : (
-        <EmptyState
-          title={archived ? 'No archived documents' : 'No active documents'}
-          description={
-            archived
-              ? 'Documents removed from review appear here.'
-              : 'Upload a file, or check Archived for retained originals.'
-          }
-        />
+        <p>{archived ? 'No archived documents' : 'No active documents'}</p>
       )}
-    </Panel>
+    </section>
   );
 }

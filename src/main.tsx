@@ -14,6 +14,7 @@ import {
   usesHashRouting,
 } from './lib/routeCanon';
 import './styles/brandTokens.css';
+import './styles/ledgerType.css';
 import './index.css';
 import './styles/motion.css';
 import './mobilePolish.css';

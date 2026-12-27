@@ -5,7 +5,6 @@ import {
   Boxes,
   Calculator,
   CalendarClock,
-  ChevronDown,
   ClipboardList,
   Coins,
   FileText,
@@ -20,14 +19,13 @@ import {
   Search,
   Settings as SettingsIcon,
   ShieldCheck,
-  Sparkles,
   Stethoscope,
   Sprout,
   TrendingUp,
   Users,
   Wheat,
 } from 'lucide-react';
-import { ProgressRing, QuickCreateMenu } from '@/components/saas';
+import { QuickCreateMenu } from '@/components/saas';
 import { XbarMark } from '@/components/BrandMark';
 import { HorsesIcon } from '@/components/icons';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -42,6 +40,8 @@ import { useCloudStore } from '@/store/useCloudStore';
 import { useOwnerAccess } from '@/hooks/useOwnerAccess';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
+import { documentsForReview } from '@/features/documents/review';
+import '@/styles/catalog.css';
 import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 
 type NavItem = {
@@ -58,14 +58,16 @@ const navGroups: NavGroup[] = [
     items: [
       { label: 'Dashboard', path: '/', icon: LayoutDashboard },
       { label: 'Horses', path: '/horses', icon: HorsesIcon },
-      { label: 'Care Tasks', path: '/today', icon: ClipboardList },
-      { label: 'Groups', path: '/herd-groups', icon: Users },
-      { label: 'Pastures', path: '/pastures', icon: Map },
+      { label: 'Documents', path: '/documents', icon: FolderOpen, badgeKey: 'docs' },
+      { label: 'Buyer Packet', path: '/sale-packets', icon: FileText },
     ],
   },
   {
-    heading: 'Care',
+    heading: 'Operations',
     items: [
+      { label: 'Care Tasks', path: '/today', icon: ClipboardList },
+      { label: 'Groups', path: '/herd-groups', icon: Users },
+      { label: 'Pastures', path: '/pastures', icon: Map },
       { label: 'Health', path: canonicalRoutes.health, icon: Stethoscope, badgeKey: 'care' },
       { label: 'Breeding', path: canonicalRoutes.breeding, icon: Sprout },
       { label: 'Feed & Supplies', path: '/feed', icon: Wheat },
@@ -76,16 +78,13 @@ const navGroups: NavGroup[] = [
     items: [
       { label: 'Money', path: '/financials', icon: TrendingUp },
       { label: 'Costs', path: '/costs', icon: Calculator },
-      { label: 'Sales', path: '/sales', icon: Gauge },
       { label: 'Buyer follow-up', path: buyerFollowUpPath(), icon: Users },
-      { label: 'Sale Packets', path: '/sale-packets', icon: FileText },
       { label: 'Ownership', path: '/ownership-chain', icon: ShieldCheck, badgeKey: 'transfers' },
     ],
   },
   {
     heading: 'Records',
     items: [
-      { label: 'Documents', path: '/documents', icon: FolderOpen, badgeKey: 'docs' },
       { label: 'Expiring soon', path: '/expiring', icon: CalendarClock, badgeKey: 'expiring' },
       { label: 'Equipment', path: canonicalRoutes.equipment, icon: Boxes },
       { label: 'Expenses', path: '/expenses', icon: Coins },
@@ -103,10 +102,9 @@ const navGroups: NavGroup[] = [
 
 const mobileItems: { label: string; path: string; icon: LucideIcon | typeof HorsesIcon }[] = [
   { label: 'Home', path: '/', icon: LayoutDashboard },
-  { label: 'Work', path: '/today', icon: ClipboardList },
   { label: 'Horses', path: '/horses', icon: HorsesIcon },
-  { label: 'Sales', path: '/sales', icon: Gauge },
   { label: 'Documents', path: '/documents', icon: FolderOpen },
+  { label: 'Buyer Packet', path: '/sale-packets', icon: FileText },
 ];
 
 export default function MainLayout() {
@@ -128,7 +126,11 @@ export default function MainLayout() {
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const openQuickCreate = useUiStore((state) => state.openQuickCreate);
 
-  const pendingReview = documents.filter((d) => d.state === 'Needs Review' || d.state === 'Matched').length;
+  const pendingReview = useMemo(
+    () =>
+      documentsForReview(documents, horses).filter((d) => d.state === 'Needs Review' || d.state === 'Matched').length,
+    [documents, horses],
+  );
   const pendingTransfers = ownershipRecords.filter((r) => r.transferStatus !== 'Clear').length;
   const careBoard = useMemo(
     () => buildCareBoardRows(horses, documents, expenseReceipts),
@@ -156,14 +158,6 @@ export default function MainLayout() {
     .replace(/@.*/, '')
     .slice(0, 2)
     .toUpperCase();
-  const ranchInitials =
-    ranchName
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((w) => w[0])
-      .slice(0, 2)
-      .join('')
-      .toUpperCase() || 'XB';
   const setupSteps = [
     Boolean(workspaceProfile.ranchName),
     horses.length > 0,
@@ -171,7 +165,6 @@ export default function MainLayout() {
     Boolean(workspaceProfile.defaultOwnerName),
   ];
   const setupDoneCount = setupSteps.filter(Boolean).length;
-  const setupProgress = Math.round((setupDoneCount / setupSteps.length) * 100);
 
   async function handleSignOut() {
     const result = await signOutCloud();
@@ -203,7 +196,11 @@ export default function MainLayout() {
               >
                 <Icon width={17} height={17} className="xs-nav__icon" />
                 <span className="xs-nav__label">{item.label}</span>
-                {badge > 0 ? <span className="xs-nav__badge">{badge}</span> : null}
+                {badge > 0 ? (
+                  <span aria-hidden="true" className="xs-nav__badge">
+                    {badge}
+                  </span>
+                ) : null}
               </NavLink>
             );
           })}
@@ -213,47 +210,36 @@ export default function MainLayout() {
   );
 
   return (
-    <div className="xs-shell">
-      {/* ---------------------------------------------------------- Sidebar */}
+    <div className="xs-shell catalog">
+      <a
+        className="cat-skip"
+        href="#workspace"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('workspace')?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <div className="xs-sidebar" role="complementary" aria-label="Workspace sidebar">
         <NavLink to="/" className="xs-brand" aria-label="XBAR dashboard">
           <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
-          <span className="xs-brand__sub">Ranch workspace</span>
         </NavLink>
 
-        <button type="button" className="xs-workspace" onClick={() => navigate('/settings')}>
-          <span className="xs-workspace__logo">{ranchInitials}</span>
-          <span className="xs-workspace__body">
-            <span className="xs-workspace__name">{ranchName}</span>
-            <span className="xs-workspace__plan">
-              <Sparkles size={11} /> {planTier}
-            </span>
-          </span>
-          <ChevronDown size={16} className="xs-workspace__chev" />
-        </button>
-
-        <button type="button" className="xs-setupbar" onClick={() => navigate('/getting-started')}>
-          <ProgressRing value={setupProgress} size={32} />
-          <span className="xs-setupbar__body">
-            <span className="xs-setupbar__top">Workspace basics</span>
-            <span className="xs-setupbar__sub">
-              {setupDoneCount} of {setupSteps.length} complete
-            </span>
-          </span>
-        </button>
-
         {renderNavigation('Primary')}
-
-        <div className="xs-sidebar__footer">
-          <div className="xs-ranchcard">
-            <span className="xs-ranchcard__avatar">{ranchInitials}</span>
-            <span>
-              <div className="xs-ranchcard__name">{ranchName}</div>
-              <div className="xs-ranchcard__meta">{planTier} plan</div>
-            </span>
-          </div>
-          <div className="xs-version">Your horses. Your records.</div>
-        </div>
+        <button type="button" className="xs-setupbar" onClick={() => navigate('/getting-started')}>
+          <span>Workspace basics</span>
+          <span>
+            {setupDoneCount} of {setupSteps.length} complete
+          </span>
+        </button>
+        <button className="cat-account" type="button" onClick={() => navigate('/settings')}>
+          <span>
+            <strong className="xs-ranchcard__name">{ranchName}</strong>
+            <small>{planTier} plan</small>
+          </span>
+          <SettingsIcon size={18} aria-hidden />
+        </button>
       </div>
 
       {/* -------------------------------------------------------------- Main */}
@@ -263,10 +249,10 @@ export default function MainLayout() {
             <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}>
               <SheetTrigger asChild>
                 <button type="button" className="xs-iconbtn xs-mobile-menu" aria-label="Open navigation">
-                  <Menu size={20} />
+                  <Menu size={23} />
                 </button>
               </SheetTrigger>
-              <SheetContent side="left" className="xs-navigation-sheet">
+              <SheetContent side="left" className="xs-navigation-sheet catalog">
                 <SheetTitle className="sr-only">Ranch navigation</SheetTitle>
                 <SheetDescription className="sr-only">Open any area of your ranch workspace.</SheetDescription>
                 <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
@@ -274,9 +260,8 @@ export default function MainLayout() {
               </SheetContent>
             </Sheet>
             <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR dashboard">
-              <XbarMark width={64} height={36} />
+              <XbarMark width={108} height={61} title="XBAR" />
             </NavLink>
-            <span className="xs-topbar__ranch">{ranchName}</span>
           </div>
 
           {/* Opens the command palette — real global search across horses,
@@ -298,8 +283,9 @@ export default function MainLayout() {
             <QuickCreateMenu
               items={createItems}
               trigger={(open) => (
-                <button type="button" className="xs-btn xs-btn--primary" onClick={open}>
-                  <Plus size={15} /> Create
+                <button type="button" className="cat-btn cat-create" aria-label="Create" onClick={open}>
+                  <Plus size={18} />
+                  <span>Create</span>
                 </button>
               )}
             />
@@ -320,7 +306,7 @@ export default function MainLayout() {
                   : []),
                 { label: 'Notifications', onSelect: () => navigate('/reminders') },
                 { label: 'Settings', onSelect: () => navigate('/settings') },
-                { label: 'Invite team', onSelect: () => navigate('/settings') },
+                { label: 'Workspace basics', onSelect: () => navigate('/getting-started') },
                 { label: 'Help & search', onSelect: () => setCommandPaletteOpen(true) },
                 { label: 'Billing', onSelect: () => navigate(billingPath) },
                 ...(cloudSession
@@ -354,7 +340,15 @@ export default function MainLayout() {
             entrance (fade + rise) on .xs-page itself — no wrapper div, so the
             page's flex-column/gap still applies to the route's sections.
             Respects prefers-reduced-motion. */}
-        <main key={location.pathname} className="xs-page motion-in">
+        <main
+          id="workspace"
+          tabIndex={-1}
+          key={location.pathname}
+          className={
+            'xs-page motion-in' +
+            (/^\/(?:documents|sale-packets|horses(?:\/[^/]+)?)?\/?$/.test(location.pathname) ? ' cat-work' : '')
+          }
+        >
           <Outlet />
         </main>
 
@@ -370,7 +364,7 @@ export default function MainLayout() {
                 end={path === '/'}
                 className={`xs-mobilebar__btn${active ? ' xs-mobilebar__btn--active' : ''}`}
               >
-                <Icon width={18} height={18} />
+                <Icon width={21} height={21} />
                 {label}
               </NavLink>
             );

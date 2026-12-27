@@ -37,8 +37,8 @@ test('Open Group passes the canonical Young Stock filter and excludes archived h
 });
 test('horse profile preserves its horse for document upload and packet creation', async () => {
   const f = await renderRoute('AnimalProfile');
-  action(f, 'Upload Doc');
-  action(f, 'Build Sale Packet');
+  action(f, 'Upload Records');
+  action(f, 'Buyer Packet');
   assert.deepEqual(f.calls, [
     ['navigate', '/documents?horse=horse-context&from=profile&upload=1'],
     ['navigate', '/sale-packets?horse=horse-context'],
@@ -46,8 +46,13 @@ test('horse profile preserves its horse for document upload and packet creation'
 });
 test('Young Stock URL is a real roster filter, not an unrecognized value falling back to All', async () => {
   const f = await renderRoute('Horses', {}, 'segment=Young+Stock');
-  const tabs = nodes(f.tree, (n) => n.type === 'SurfaceTabs' && n.props.active === 'Young Stock');
-  assert.equal(tabs.length, 1);
+  const programs = nodes(f.tree, (n) => n.type === 'select' && n.props['aria-label'] === 'Filter by program');
+  assert.equal(programs.length, 1);
+  assert.equal(programs[0].props.value, 'Young Stock');
+  assert.equal(nodes(f.tree, (n) => n.type === 'option' && n.props.value === 'Young Stock').length, 1);
+  programs[0].props.onChange({ target: { value: 'All' } });
+  f.render();
+  assert.equal(f.params, '');
 });
 
 test('Equipment category selection changes the visible records and preserves the URL filter', async () => {

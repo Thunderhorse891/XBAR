@@ -11,6 +11,7 @@
 // the buyer is who finds out.
 
 import { BUYER_FILE_UNAVAILABLE, SELLER_FILE_REFUSED, SELLER_FILE_UNREADABLE } from './document-storage.js';
+import { isBuyerSafeDocumentType } from './packet-types.js';
 import { reviewedDocument } from './document-review.js';
 
 /**
@@ -37,6 +38,18 @@ export function selectPacketDocuments(documents, requestedIds, maxAttachments, {
       if (!found.has(id)) unavailable.push(`${id} (no longer attached to this horse)`);
     }
   }
+
+  // Recheck the current server-side type. An old selection must never
+  // disclose a reclassified record, even by name on the omissions page.
+  packetDocs = packetDocs.filter((doc) => {
+    if (
+      isBuyerSafeDocumentType(doc.document_type) &&
+      (doc.payload?.type === undefined || doc.payload.type === doc.document_type)
+    )
+      return true;
+    if (requestedSet) unavailable.push('A selected record is no longer eligible for buyers.');
+    return false;
+  });
 
   // Apply the same authoritative review gate as the packet's health facts
   // before reading bytes or using an attachment slot. Selection is not review.
@@ -83,6 +96,8 @@ export function selectPacketDocuments(documents, requestedIds, maxAttachments, {
 const SELLER_ONLY_REASONS = [SELLER_FILE_REFUSED, SELLER_FILE_UNREADABLE];
 
 export function buyerFacingOmission(item) {
+  if (item.endsWith(' (source review required)') || item.endsWith(' (no longer attached to this horse)'))
+    return 'One selected document is no longer available.';
   for (const reason of SELLER_ONLY_REASONS) {
     const suffix = ` (${reason})`;
     if (item.endsWith(suffix)) return `${item.slice(0, -suffix.length)} (${BUYER_FILE_UNAVAILABLE})`;

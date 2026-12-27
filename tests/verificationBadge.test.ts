@@ -41,8 +41,8 @@ test('share text is honest and includes the horse and seal', () => {
   const text = buildShareText('Docs Smokin Gun', 'SEAL-BA78-16BF-8F01');
   assert.ok(text.includes('Docs Smokin Gun'));
   assert.ok(text.includes('SEAL-BA78-16BF-8F01'));
-  assert.ok(/verified by xbar/i.test(text));
-  assert.ok(/unaltered/i.test(text));
+  assert.doesNotMatch(text, /verified by xbar/i);
+  assert.match(text, /Seller-provided records/);
   assert.ok(!/apprais|guarantee/i.test(text));
 });
 
@@ -56,8 +56,7 @@ test('share text names the ranch and the seal code without double-prefixing', ()
   const text = buildShareText('Bella', 'SEAL-AB12-CD34-EF56', 'Rocking R Ranch');
   assert.equal(
     text,
-    'Rocking R Ranch: sale packet for Bella verified by XBAR (seal code SEAL-AB12-CD34-EF56). ' +
-      "Confirm it's unaltered before you buy:",
+    'Rocking R Ranch: sale packet for Bella (seal code SEAL-AB12-CD34-EF56). Seller-provided records. Please keep this link private.',
   );
   assert.ok(!text.includes('SEAL-SEAL-'), 'seal code must not be double-prefixed');
   assert.ok(!/apprais|guarantee/i.test(text));
@@ -65,8 +64,8 @@ test('share text names the ranch and the seal code without double-prefixing', ()
 
 test('share text without a ranch still reads honestly', () => {
   const text = buildShareText('Bella', 'SEAL-AB12-CD34-EF56');
-  assert.ok(text.startsWith('Bella: sale packet verified by XBAR (seal code SEAL-AB12-CD34-EF56).'));
-  assert.ok(/unaltered/i.test(text));
+  assert.ok(text.startsWith('Bella: sale packet (seal code SEAL-AB12-CD34-EF56).'));
+  assert.match(text, /Seller-provided records/);
 });
 
 /* The native-share caption must never carry a quick-start placeholder.
@@ -109,5 +108,5 @@ test('realWorkspaceName treats quick-start placeholders as absent', async () => 
     realWorkspaceName('My Ranch LLC') || realWorkspaceName('Main Ranch'),
   );
   assert.ok(!text.includes('My Ranch LLC') && !text.includes('Main Ranch'));
-  assert.ok(text.startsWith('Bella: sale packet verified by XBAR'));
+  assert.ok(text.startsWith('Bella: sale packet (seal code'));
 });

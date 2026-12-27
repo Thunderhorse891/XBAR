@@ -32,6 +32,13 @@ declare module '*/api/_lib/pdf.js' {
     reference?: string;
   }): Promise<Uint8Array>;
 
+  export function assemblePacketPdf(input: {
+    coverBytes: Uint8Array;
+    attachments: Array<{ label: string; mimeType: string; bytes: Uint8Array }>;
+    watermarkText: string;
+    onOmission?: (reason: string) => void;
+  }): Promise<Uint8Array<ArrayBuffer>>;
+
   export function asField(part: string): { label: string; value: string } | null;
   export function fieldsInLine(line: string): { label: string; value: string }[] | null;
   export function wrapLine(text: string, font: unknown, size: number, maxWidth: number): string[];

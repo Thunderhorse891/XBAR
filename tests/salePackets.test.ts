@@ -109,9 +109,11 @@ test('a document type buyers may not see is never offered, selected, or embedded
   // Ready document on the horse, so it was ticked by default and — once the
   // packet started embedding files — its full contents were sent to a stranger
   // under the heading "approved documents".
+  const types = await readFile('api/_lib/packet-types.js', 'utf8');
+  assert.match(generator, /from '\.\.\/\.\.\/api\/_lib\/packet-types\.js'/);
   assert.doesNotMatch(
-    generator,
-    /const buyerSafeDocumentTypes = new Set<DocumentRecord\['type'\]>\(\[[^\]]*'Breeding Contract'/s,
+    types,
+    /const buyerSafeDocumentTypes = new Set\(\[[^\]]*'Breeding Contract'/s,
     'a breeding contract must not be classified buyer-safe',
   );
 
@@ -125,7 +127,7 @@ test('a document type buyers may not see is never offered, selected, or embedded
 
   assert.match(
     wizard,
-    /document\.state === 'Ready' && isBuyerSafeDocumentType\(document\.type\)/,
+    /document\.state === 'Ready' &&\s+isBuyerSafeDocumentType\(document\.type\)/,
     'the wizard must not offer or default-select a document buyers may not see',
   );
 });

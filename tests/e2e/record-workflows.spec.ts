@@ -52,13 +52,19 @@ test('profile upload and packet actions keep the selected horse', async ({ page 
   await setup(page);
   const profile = await addHorse(page);
   const id = new URL(profile).pathname.split('/').at(-1)!;
-  await page.getByRole('button', { name: 'Upload Doc', exact: true }).click();
+  const profilePage = page.locator('.horse-detail');
+  await expect(profilePage.getByRole('heading', { name: 'YOUNG TEST HORSE' })).toBeVisible();
+  await expect(profilePage.getByText('Missing', { exact: true }).first()).toBeVisible();
+  await expect(profilePage).not.toContainText(/readiness score|out of 100|to reach \d+|verified by XBAR/i);
+  await page.getByRole('button', { name: 'Upload Records', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`horse=${id}.*upload=1`));
   await expect(page.getByText('Documents for YOUNG TEST HORSE and unassigned uploads')).toBeVisible();
   await page.goto(profile);
-  await page.getByRole('button', { name: 'Build Sale Packet', exact: true }).click();
+  await page.getByRole('button', { name: 'Buyer Packet', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`sale-packets\\?horse=${id}`));
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Buyer Packet' }).getByRole('combobox', { name: 'Horse' })).toHaveValue(
+    id,
+  );
 });
 
 test('Open Group keeps Young Stock filter across reload and excludes other groups', async ({ page }, testInfo) => {
@@ -72,9 +78,28 @@ test('Open Group keeps Young Stock filter across reload and excludes other group
     .getByRole('button', { name: 'Open Group', exact: true })
     .click();
   await expect(page).toHaveURL(/segment=Young\+Stock/);
-  await expect(page.getByRole('tab', { name: 'Young Stock', exact: true })).toBeVisible();
+  const program = page.getByRole('combobox', { name: 'Filter by program', exact: true });
+  await expect(program).toBeVisible();
+  await expect(program).toHaveValue('Young Stock');
   await expect(page.locator('.horse-card')).toHaveCount(1);
   await page.reload();
+  await expect(program).toHaveValue('Young Stock');
   await expect(page.locator('.horse-card')).toHaveCount(1);
+  const card = page.locator('.horse-card');
+  await expect(card).toContainText(/Young Test Horse/i);
+  await expect(card).not.toContainText(/Other Test Horse/i);
+  await expect(page.getByRole('button', { name: 'Document gaps (1)', exact: true })).toBeVisible();
+  const placeholder = card.locator('.horse-media-fallback__label');
+  await expect(placeholder).toBeVisible();
+  const caption = card.locator('.horse-card__media-bottom');
+  await expect(caption).toBeVisible();
+  const bounds = await placeholder.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await caption.boundingBox())!.y);
+  await expect(card.locator('.horse-card__fact strong')).toHaveCount(3);
+  for (const label of await card.locator('.horse-card__fact strong').all()) {
+    expect(
+      await label.evaluate((el) => el.scrollHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))),
+    ).toBe(true);
+  }
   await page.screenshot({ path: testInfo.outputPath('ranch-young-stock-filter.png'), fullPage: true });
 });

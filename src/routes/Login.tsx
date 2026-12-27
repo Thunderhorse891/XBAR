@@ -333,7 +333,7 @@ export default function Login() {
         setBusy('');
         return;
       }
-      report(result.ok ? 'Welcome back' : 'We could not sign you in', result, 'session');
+      report(result.ok ? 'Welcome back' : 'We could not sign you in', result, 'session', !result.ok);
       setBusy('');
       return;
     }
@@ -437,7 +437,7 @@ export default function Login() {
   const submitEmailCode = async () => {
     setBusy('verify');
     const result = await cloud.verifyEmailCode(email, emailCode);
-    report(result.ok ? 'Welcome back' : 'That code did not work', result, 'session');
+    report(result.ok ? 'Welcome back' : 'That code did not work', result, 'session', !result.ok);
     if (result.ok) setEmailCode('');
     setBusy('');
   };

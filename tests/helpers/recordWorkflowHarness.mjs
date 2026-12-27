@@ -105,7 +105,7 @@ export async function renderRoute(name, changes = {}, params = '', options = {})
             else if (path === '@/lib/recordsOwner') code = 'export const readRecordsOwner=()=>f.recordsOwner;';
             else if (path.startsWith('@/hooks/'))
               code =
-                'export const useEffectiveSubscription=()=>f.state.subscription;export const useHorseMediaUrl=(_p,src)=>src;export const useHorsePhotoSelection=()=>({});export const useHorseArchiveActions=()=>({});';
+                'export const useEffectiveSubscription=()=>f.state.subscription;export const defaultHorseMediaResolver=async()=>null;export const useHorseMediaUrl=(_p,src)=>src;export const useHorsePhotoSelection=()=>({});export const useHorseArchiveActions=()=>({});';
             else
               code = [...componentNames]
                 .filter((x) => x !== 'default')
@@ -159,7 +159,16 @@ export function nodes(tree, predicate) {
   return found;
 }
 export function action(f, label) {
-  const matches = nodes(f.tree, (n) => n.props.children === label && typeof n.props.onClick === 'function');
+  const matches = nodes(f.tree, (n) => {
+    if (typeof n.props.onClick !== 'function') return false;
+    const children = n.props.children;
+    return Array.isArray(children)
+      ? children
+          .filter((child) => typeof child === 'string')
+          .join('')
+          .trim() === label
+      : children === label;
+  });
   assert.ok(matches.length, `Missing action ${label}`);
   matches[0].props.onClick();
 }

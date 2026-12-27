@@ -533,31 +533,18 @@ test('a stale operational identity flag requires document reapproval before trut
 
 test('Documents presents fresh source names and facts while keeping flagged approvals in review', async () => {
   const { readFile } = await import('node:fs/promises');
-  const ts = await import('typescript');
-  const { runInNewContext } = await import('node:vm');
-  const { documentWithFreshSource, documentIdentityCacheNeedsReview } =
-    await import('../../src/lib/ownershipDocumentReview.ts');
+  const { documentsForReview } = await import('../../src/features/documents/review.ts');
   const route = await readFile('src/routes/Documents.tsx', 'utf8');
-  const sourceView = route.slice(
-    route.indexOf('  const documents = useMemo('),
-    route.indexOf('  const intakeBatches ='),
-  );
-  assert.ok(sourceView.includes('documentWithFreshSource'));
+  assert.match(route, /documentsForReview\(storedDocuments, horses\)/);
   const legacy = {
     ...source,
     identityReviewRequired: true,
     entities: { horseName: 'OLD WRONG CACHE', registrationNumber: '9999999', ownerName: 'Unsupported Owner' },
   };
-  const executable = ts.transpileModule(`${sourceView}\ndocuments`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const documents = runInNewContext(executable, {
-    storedDocuments: [legacy, { ...legacy, id: 'cache-only-source', identityReviewRequired: false }],
-    horses: [horse],
-    documentWithFreshSource,
-    documentIdentityCacheNeedsReview,
-    useMemo: (read) => read(),
-  });
+  const documents = documentsForReview(
+    [legacy, { ...legacy, id: 'cache-only-source', identityReviewRequired: false }],
+    [horse],
+  );
   assert.equal(documents[0].entities.horseName, horse.name);
   assert.equal(documents[0].entities.registrationNumber, horse.registrationNumber);
   assert.equal(documents[0].entities.ownerName, undefined);
@@ -1218,4 +1205,17 @@ test('new-horse creation keeps default first-promotion behavior for ready docume
     assert.equal(created.horse.activity.length, 2);
     assert.ok(created.horse.documentFacts.some((fact) => fact.sourceDocumentId === source.id));
   }
+});
+
+test('the review labels withhold seller-only, missing, unassigned and unapproved papers', async () => {
+  const { documentShareStatus } = await import('../../src/features/documents/review.ts');
+  assert.equal(documentShareStatus(source), 'Ready to Share');
+  assert.equal(documentShareStatus({ ...source, type: 'Breeding Contract' }), 'Seller only');
+  assert.equal(documentShareStatus({ ...source, type: 'Unclassified' }), 'Seller only');
+  assert.equal(documentShareStatus({ ...source, state: 'Matched' }), 'Needs Review');
+  assert.equal(documentShareStatus({ ...source, identityReviewRequired: true }), 'Needs Review');
+  assert.equal(documentShareStatus({ ...source, horseId: undefined }), 'Needs Review');
+  assert.equal(documentShareStatus({ ...source, localFileKey: undefined }), 'Missing');
+  assert.equal(documentShareStatus({ ...source, state: 'Archived' }), 'Missing');
+  assert.equal(documentShareStatus(undefined), 'Missing');
 });
