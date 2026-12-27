@@ -53,7 +53,13 @@ for (const width of [390, 430, 1440]) {
       }));
       useXbarStore.setState({ documents });
     }, horseId);
-    await page.getByRole('link', { name: width < 1024 ? 'Home' : 'Dashboard', exact: true }).click();
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    if (width < 1024) await page.getByRole('button', { name: 'Open navigation' }).click();
+    const sidebar = page.getByRole('navigation', { name: width < 1024 ? 'All sections' : 'Primary', exact: true });
+    const documents = sidebar.getByRole('link', { name: 'Documents', exact: true });
+    await expect(documents.locator('.xs-nav__badge')).toHaveText('2');
+    await expect(documents.locator('.xs-nav__badge')).toHaveCSS('background-color', 'rgb(35, 52, 72)');
+    if (width < 1024) await page.keyboard.press('Escape');
     const second = main.getByRole('link', { name: /Second/ });
     await expect(second).toBeInViewport();
     await second.press('Enter');

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 // Real local-first product flows with disposable example data. These images are
 // a design review of the app bundle, not evidence of production cloud sync.
@@ -46,16 +46,28 @@ async function noPageOverflow(page: Page) {
   expect(size.width).toBeLessThanOrEqual(size.viewport);
 }
 
+async function checkRanchMenu(container: Locator) {
+  const signature = container.getByRole('img', { name: 'XBAR', exact: true });
+  await expect(signature).toBeVisible();
+  await expect(signature).toHaveAttribute('src', '/brand/xbar-night.jpg');
+  await expect(signature).toHaveJSProperty('naturalWidth', 762);
+  await expect(signature).toHaveJSProperty('naturalHeight', 232);
+  await expect(signature).toHaveCSS('border-top-width', '0px');
+  const home = container.getByRole('link', { name: 'Home', exact: true });
+  await expect(home.locator('svg.lucide-house')).toBeVisible();
+  await expect(home).toHaveAttribute('aria-current', 'page');
+  await expect(home).toHaveCSS('background-color', 'rgb(21, 54, 84)');
+  await expect(home).toHaveCSS('color', 'rgb(116, 209, 255)');
+  await expect(
+    container.getByRole('link', { name: 'Buyer Packet', exact: true }).locator('svg.lucide-briefcase-business'),
+  ).toBeVisible();
+}
+
 test('desktop workspace preserves brand, horse creation and navigation', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setupWorkspace(page);
-  const signature = page.locator('.xs-sidebar .xs-brand__signature');
-  await expect(signature).toBeVisible();
-  await expect(signature.locator('image')).toHaveAttribute('href', '/brand/xbar-original-lockup-480.png');
-  await expect(signature.locator('path, text')).toHaveCount(0);
-  await expect(signature).toHaveAttribute('width', '96');
-  await expect(signature).toHaveAttribute('height', '54');
+  await checkRanchMenu(page.locator('.xs-sidebar'));
   await expect(page.locator('.xs-hero__wm')).toHaveCount(0);
   await expect(page.locator('.ranch-home h1')).toHaveCSS('color', 'rgb(23, 27, 32)');
   await expect(page.locator('.xs-ranchcard__name')).toHaveCSS('color', 'rgb(245, 242, 236)');
@@ -138,7 +150,7 @@ test('desktop workspace preserves brand, horse creation and navigation', async (
   await expect(page.locator('.horse-card__image')).toBeVisible();
   await page
     .getByRole('navigation', { name: 'Primary', exact: true })
-    .getByRole('link', { name: 'Dashboard', exact: true })
+    .getByRole('link', { name: 'Home', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: 'Cedar Ridge Ranch' })).toBeVisible();
   await screenshot(page, info, 'dashboard-populated-desktop');
@@ -157,6 +169,16 @@ test('mobile all-sections navigation closes, restores focus, and preserves recor
   await expect(navigation).toBeVisible();
   await expect(navigation).toHaveCSS('background-color', 'rgb(23, 27, 32)');
   await expect(navigation.getByRole('link', { name: 'Horses', exact: true })).toHaveCSS('color', 'rgb(245, 242, 236)');
+  await checkRanchMenu(navigation);
+  const close = navigation.getByRole('button', { name: 'Close', exact: true });
+  await expect(close).toHaveCSS('border-radius', '50%');
+  await expect(close).toHaveCSS('box-shadow', 'none');
+  const buttonBox = (await close.boundingBox())!;
+  const iconBox = (await close.locator('svg').boundingBox())!;
+  expect(buttonBox.width).toBeGreaterThanOrEqual(44);
+  expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+  expect(iconBox.x + iconBox.width / 2).toBeCloseTo(buttonBox.x + buttonBox.width / 2);
+  expect(iconBox.y + iconBox.height / 2).toBeCloseTo(buttonBox.y + buttonBox.height / 2);
   await screenshot(page, info, 'navigation-mobile');
   await navigation.getByRole('link', { name: 'Documents', exact: true }).click();
   await expect(navigation).toBeHidden();

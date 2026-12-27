@@ -9,10 +9,8 @@ import {
   CalendarClock,
   ClipboardList,
   Coins,
-  FileText,
   FolderOpen,
   Gauge,
-  LayoutDashboard,
   type LucideIcon,
   Map,
   Plus,
@@ -28,7 +26,6 @@ import {
   Wheat,
 } from 'lucide-react';
 import { QuickCreateMenu } from '@/components/saas';
-import { XbarMark } from '@/components/BrandMark';
 import { HorsesIcon } from '@/components/icons';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { GlobalCreateDrawer, createActions } from '@/components/saas/flows';
@@ -57,16 +54,16 @@ type NavItem = {
 };
 type NavGroup = { heading: string; items: NavItem[] };
 
+// Keep the four primary links identical in the drawer, sidebar and bottom bar.
+const ranchItems: NavItem[] = [
+  { label: 'Home', path: '/', icon: House },
+  { label: 'Horses', path: '/horses', icon: HorsesIcon },
+  { label: 'Documents', path: '/documents', icon: FolderOpen, badgeKey: 'docs' },
+  { label: 'Buyer Packet', path: '/sale-packets', icon: BriefcaseBusiness },
+];
+
 const navGroups: NavGroup[] = [
-  {
-    heading: 'Ranch',
-    items: [
-      { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-      { label: 'Horses', path: '/horses', icon: HorsesIcon },
-      { label: 'Documents', path: '/documents', icon: FolderOpen, badgeKey: 'docs' },
-      { label: 'Buyer Packet', path: '/sale-packets', icon: FileText },
-    ],
-  },
+  { heading: 'Ranch', items: ranchItems },
   {
     heading: 'Operations',
     items: [
@@ -105,12 +102,17 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-const mobileItems: { label: string; path: string; icon: LucideIcon | typeof HorsesIcon }[] = [
-  { label: 'Home', path: '/', icon: House },
-  { label: 'Horses', path: '/horses', icon: HorsesIcon },
-  { label: 'Documents', path: '/documents', icon: FolderOpen },
-  { label: 'Buyer Packet', path: '/sale-packets', icon: BriefcaseBusiness },
-];
+function WorkspaceLogo({ night, className }: { night: boolean; className?: string }) {
+  return (
+    <img
+      className={className}
+      src={import.meta.env.BASE_URL + (night ? 'brand/xbar-night.jpg' : 'brand/xbar-day.jpg')}
+      width={762}
+      height={232}
+      alt="XBAR"
+    />
+  );
+}
 
 let introPlayed = false;
 
@@ -221,7 +223,7 @@ export default function MainLayout() {
                 end={item.path === '/'}
                 className={({ isActive }) => `xs-nav__item${isActive ? ' xs-nav__item--active' : ''}`}
               >
-                <Icon width={17} height={17} className="xs-nav__icon" />
+                <Icon width={19} height={19} className="xs-nav__icon" />
                 <span className="xs-nav__label">{item.label}</span>
                 {badge > 0 ? (
                   <span aria-hidden="true" className="xs-nav__badge">
@@ -250,8 +252,8 @@ export default function MainLayout() {
         Skip to content
       </a>
       <div className="xs-sidebar" role="complementary" aria-label="Workspace sidebar">
-        <NavLink to="/" className="xs-brand" aria-label="XBAR dashboard">
-          <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
+        <NavLink to="/" className="xs-brand" aria-label="XBAR home">
+          <WorkspaceLogo night className="xs-brand__signature" />
         </NavLink>
 
         {renderNavigation('Primary')}
@@ -283,17 +285,12 @@ export default function MainLayout() {
               <SheetContent side="left" className="xs-navigation-sheet catalog">
                 <SheetTitle className="sr-only">Ranch navigation</SheetTitle>
                 <SheetDescription className="sr-only">Open any area of your ranch workspace.</SheetDescription>
-                <XbarMark title="XBAR" className="xs-brand__signature" width={96} height={54} />
+                <WorkspaceLogo night className="xs-brand__signature" />
                 {renderNavigation('All sections')}
               </SheetContent>
             </Sheet>
-            <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR dashboard">
-              <img
-                src={import.meta.env.BASE_URL + (night ? 'brand/xbar-night.jpg' : 'brand/xbar-day.jpg')}
-                width={762}
-                height={232}
-                alt="XBAR"
-              />
+            <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR home">
+              <WorkspaceLogo night={night} />
             </NavLink>
           </div>
 
@@ -390,7 +387,7 @@ export default function MainLayout() {
         <GlobalCreateDrawer />
 
         <nav className="xs-mobilebar" aria-label="Mobile navigation">
-          {mobileItems.map(({ label, path, icon: Icon }) => {
+          {ranchItems.map(({ label, path, icon: Icon }) => {
             const active = path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
             return (
               <NavLink

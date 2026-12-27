@@ -75,6 +75,13 @@
   --xb-midnight: #0b1626;
   --xb-navy: #102844;
   --xb-cobalt: #063f97;
+  /* The charcoal ranch menu uses night accents in both workspace themes. */
+  --xb-night-muted: #afc3dd;
+  --xb-night-brand: #74d1ff;
+  --xb-night-frost: #153654;
+  --xb-menu-glow: #132a43;
+  --xb-menu-count: #c2e5ff;
+  --xb-menu-count-bg: #233448;
   --xb-shadow: 0 4px 16px rgb(0 30 80 / 7%);
   --xb-glow: 0 4px 14px rgb(3 102 226 / 17%);
 }
@@ -82,11 +89,11 @@
 body:has(.xs-shell.xb-night) .catalog:not(.xs-shell) {
   --xb-paper: var(--xb-midnight);
   --xb-ink: #f5f9ff;
-  --xb-muted: #afc3dd;
+  --xb-muted: var(--xb-night-muted);
   --xb-line: #2a405a;
   --xb-soft: #16273c;
-  --xb-brand: #74d1ff;
-  --xb-frost: #153654;
+  --xb-brand: var(--xb-night-brand);
+  --xb-frost: var(--xb-night-frost);
   --xb-mist: linear-gradient(123deg, #112f50, #153c62);
   --xb-shadow: none;
 }
