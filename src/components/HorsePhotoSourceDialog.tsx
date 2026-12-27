@@ -37,7 +37,7 @@ export function HorsePhotoSourceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-[calc(100vw-2rem)] sm:max-w-md"
+        className="catalog horse-dialog max-w-[calc(100vw-2rem)] sm:max-w-md"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onRestoreFocus();
@@ -46,8 +46,7 @@ export function HorsePhotoSourceDialog({
         <DialogHeader>
           <DialogTitle>Add horse photos</DialogTitle>
           <DialogDescription>
-            Choose existing photos or take a new one. The first uploaded photo becomes the profile image; additional
-            photos join the gallery.
+            The first photo becomes the profile image. Additional photos join the gallery.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -80,9 +79,6 @@ export function HorsePhotoSourceDialog({
             );
           })}
         </div>
-        <p className="text-sm text-muted-foreground">
-          Available pickers depend on your device. Use Upload Doc for PDFs and other records.
-        </p>
         <DialogFooter>
           <button type="button" className="xs-btn" style={{ minHeight: 44 }} onClick={() => onOpenChange(false)}>
             Cancel

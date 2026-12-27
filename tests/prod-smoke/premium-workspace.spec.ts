@@ -16,7 +16,7 @@ async function setupWorkspace(page: Page) {
   await page.getByPlaceholder('Barn A').fill('Main Barn');
   await page.getByPlaceholder('Pasture 1').fill('North Pasture');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cedar Ridge Ranch' })).toBeVisible();
 }
 
 async function addHorse(page: Page) {
@@ -57,7 +57,7 @@ test('desktop workspace preserves brand, horse creation and navigation', async (
   await expect(signature).toHaveAttribute('width', '96');
   await expect(signature).toHaveAttribute('height', '54');
   await expect(page.locator('.xs-hero__wm')).toHaveCount(0);
-  await expect(page.locator('.xs-hero__headline')).toHaveCSS('color', 'rgb(32, 36, 40)');
+  await expect(page.locator('.ranch-home h1')).toHaveCSS('color', 'rgb(23, 27, 32)');
   await expect(page.locator('.xs-ranchcard__name')).toHaveCSS('color', 'rgb(245, 242, 236)');
   await expect(page.locator('.xs-sidebar')).toHaveCSS('background-color', 'rgb(23, 27, 32)');
   await noPageOverflow(page);
@@ -140,7 +140,7 @@ test('desktop workspace preserves brand, horse creation and navigation', async (
     .getByRole('navigation', { name: 'Primary', exact: true })
     .getByRole('link', { name: 'Dashboard', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'Your ranch at a glance.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cedar Ridge Ranch' })).toBeVisible();
   await screenshot(page, info, 'dashboard-populated-desktop');
   await noPageOverflow(page);
 });
@@ -166,7 +166,7 @@ test('mobile all-sections navigation closes, restores focus, and preserves recor
   await expect(navigation).toBeHidden();
   await expect(menu).toBeFocused();
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cedar Ridge Ranch' })).toBeVisible();
   await addHorse(page);
   await noPageOverflow(page);
   await screenshot(page, info, 'horse-mobile');
@@ -209,7 +209,7 @@ test('touch feedback honors reduced motion and narrow screens', async ({ page })
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setupWorkspace(page);
   await noPageOverflow(page);
-  const firstStep = page.getByRole('button', { name: 'Add your first horse' });
+  const firstStep = page.getByRole('button', { name: 'Add Horse', exact: true });
   await firstStep.hover();
   await expect(firstStep).toHaveCSS('transform', 'none');
   await expect(page.locator('.xs-page')).toHaveCSS('animation-name', 'none');

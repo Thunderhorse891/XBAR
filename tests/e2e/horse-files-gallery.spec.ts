@@ -139,6 +139,6 @@ test('horse Documents shows linked files without extracted facts and downloads t
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: /Upload document for/i }).click();
+  await page.getByRole('button', { name: 'Upload Records', exact: true }).click();
   await expect(page).toHaveURL(/horse=.*upload=1/);
 });

@@ -395,7 +395,7 @@ test('every roster readiness figure is the computed score, and a private listing
   assert.match(gate, /PRIVATE_LISTING_BLOCKER =\s*'Listing: [^']*asking price[^']*'/);
 });
 
-test('the profile suggests the next step from the computed score, never the stored blockers', async () => {
+test('the profile offers current record actions without displaying scores or stored blockers', async () => {
   const fresh = complete({ documents: [], horse: cared([]), ownershipRecord: undefined });
   const top = fresh.topActions[0]!;
   assert.equal(readinessNextStep(fresh, 'COPPER CANYON'), `${top.label} to reach ${top.reach}`);
@@ -409,7 +409,8 @@ test('the profile suggests the next step from the computed score, never the stor
   // The stored blockers are seeded at creation and never cleared, so a
   // complete horse would still read "Registration not verified".
   const profile = await readFile('src/routes/AnimalProfile.tsx', 'utf8');
-  assert.match(profile, /readinessNextStep\(saleReadiness, animal\.name\)/);
+  assert.match(profile, /readiness=\{saleReadiness\}/);
+  assert.doesNotMatch(profile, /readinessNextStep|identity\.percent|saleReadiness\.score/);
   assert.doesNotMatch(profile, /animal\.readiness\?\.blockers/);
 });
 
@@ -429,7 +430,8 @@ test('"every record is in place" is said only when every record is', async () =>
   });
 
   const card = await readFile('src/components/SaleReadinessCard.tsx', 'utf8');
-  assert.match(card, /const headline = readinessHeadline\(readiness\);/);
+  assert.match(card, /readiness\.actions\.map/);
+  assert.doesNotMatch(card, /readinessHeadline|readiness\.score|action\.reach|ProgressRing|ProgressBar/);
   assert.doesNotMatch(card, /Every record a buyer checks/);
 });
 
@@ -561,7 +563,11 @@ test('the Sale Packets page follows the computed verdict, with no second checkli
   const studio = await readFile('src/routes/SalePacketStudio.tsx', 'utf8');
   assert.doesNotMatch(studio, /const REQUIRED = \[/, 'no second requirements list');
   assert.doesNotMatch(studio, /missing\.length/, 'nothing overrides the verdict with missing slots');
-  assert.doesNotMatch(studio, /'Needs Review'/, 'a row is ready or blocked, as the gate says');
+  assert.doesNotMatch(
+    studio,
+    /(?:state|status)\s*[:=]\s*'Needs Review'/,
+    'the horse verdict only has two states, even when individual document links route to review',
+  );
   assert.match(studio, /const state: 'Ready' \| 'Blocked' = score\.proofPacketReady \? 'Ready' : 'Blocked';/);
   assert.match(studio, /const blockers = score\.proofPacketBlocker \? \[score\.proofPacketBlocker\] : \[\];/);
 });
@@ -587,7 +593,8 @@ test('a step waiting on a file still being read opens Documents where that file 
   assert.equal(stageFromParam('Nonsense'), null, 'an unknown stage opens the default, not a blank tab');
 
   const card = await readFile('src/components/SaleReadinessCard.tsx', 'utf8');
-  assert.match(card, /case 'processing-documents':\s*navigate\(documentsStageUrl\('Processing'\)\);/);
+  assert.match(card, /case 'processing-documents':\s*navigate\(horseDocumentsPath\('Processing'\)\);/);
+  assert.match(card, /new URLSearchParams\(\{ horse: horseId, from: 'profile' \}\)/);
   const documents = await readFile('src/routes/Documents.tsx', 'utf8');
   assert.match(documents, /stageFromParam\(searchParams\.get\('stage'\)\)/);
 });

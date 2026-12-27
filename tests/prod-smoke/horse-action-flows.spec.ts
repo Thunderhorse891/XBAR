@@ -100,11 +100,11 @@ test('upload blocks repeated submits, preserves failed files, and exposes a real
       },
     });
   });
-  await page.getByRole('button', { name: 'Add docs', exact: true }).evaluate((button: HTMLButtonElement) => {
+  await page.getByRole('button', { name: 'Upload for Review', exact: true }).evaluate((button: HTMLButtonElement) => {
     button.click();
     button.click();
   });
-  await expect(page.getByRole('button', { name: 'Adding files…', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Uploading…', exact: true })).toBeDisabled();
   await expect(page.getByLabel('Attach to horse')).toBeDisabled();
   await expect(page.getByRole('alert').filter({ hasText: 'Upload needs attention' })).toContainText(
     'file selection is still here',
@@ -117,11 +117,11 @@ test('upload blocks repeated submits, preserves failed files, and exposes a real
     delete (File.prototype as { arrayBuffer?: unknown }).arrayBuffer;
   });
   await page.getByRole('button', { name: 'Retry upload', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Intake finished' })).toContainText(
+  await expect(page.getByRole('status').filter({ hasText: 'Added to review queue' })).toContainText(
     '1 file entered the document queue',
   );
   await page.getByRole('tab', { name: /Upload/ }).click();
-  await expect(page.getByRole('button', { name: 'Add docs', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Upload for Review', exact: true })).toBeDisabled();
   expect(
     await page.getByLabel('Files', { exact: true }).evaluate((input: HTMLInputElement) => input.files?.length),
   ).toBe(0);
@@ -143,8 +143,8 @@ test('changing the contextual upload horse keeps the banner, scope, and saved ta
     mimeType: 'text/plain',
     buffer: Buffer.from('Registration certificate\nHorse name: COPPER CANYON\nRegistration number: 1234567'),
   });
-  await page.getByRole('button', { name: 'Add docs', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Intake finished' })).toContainText('1 file entered');
+  await page.getByRole('button', { name: 'Upload for Review', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added to review queue' })).toContainText('1 file entered');
   await page.getByRole('tab', { name: /Library/ }).click();
   await expect(page.getByRole('row', { name: /Copper-Canyon-registration.*library actions/ })).toContainText(
     second.name,
@@ -165,8 +165,8 @@ test('a delayed duplicate upload cannot replace a newer Library stage selection'
     buffer: Buffer.from('Registration certificate\nHorse name: BLUE DOLLY\nRegistration number: 1234567'),
   };
   await page.getByLabel('Files', { exact: true }).setInputFiles(file);
-  await page.getByRole('button', { name: 'Add docs', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Intake finished' })).toBeVisible();
+  await page.getByRole('button', { name: 'Upload for Review', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added to review queue' })).toBeVisible();
   await page.getByRole('tab', { name: /Upload/ }).click();
   await page.getByLabel('Files', { exact: true }).setInputFiles(file);
   await page.evaluate(() => {
@@ -179,13 +179,15 @@ test('a delayed duplicate upload cannot replace a newer Library stage selection'
       return read.call(this);
     };
   });
-  await page.getByRole('button', { name: 'Add docs', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Adding files…', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Upload for Review', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Uploading…', exact: true })).toBeDisabled();
   const library = page.getByRole('tab', { name: /Library/ });
   await library.click();
   await expect(library).toHaveAttribute('aria-selected', 'true');
   await page.evaluate(() => (window as Window & { releaseIntakeRead?: () => void }).releaseIntakeRead?.());
-  await expect(page.getByRole('status').filter({ hasText: 'Intake finished' })).toContainText('duplicate warning');
+  await expect(page.getByRole('status').filter({ hasText: 'Added to review queue' })).toContainText(
+    'duplicate warning',
+  );
   await expect(library).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('row', { name: /Blue-Dolly-registration.*library actions/ })).toHaveCount(2);
 });

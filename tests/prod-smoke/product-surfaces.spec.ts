@@ -47,14 +47,20 @@ test('documents pipeline renders five workflow stages and the read-only library'
   await completeLocalOnboarding(page);
   await goToRoute(page, '/app/documents');
 
-  await expect(page.getByText('Your Documents')).toBeVisible({ timeout: 15_000 });
-  const tabs = page.getByRole('tablist', { name: 'Document pipeline stages' }).getByRole('tab');
+  await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible({ timeout: 15_000 });
+  const tabs = page.getByRole('tablist', { name: 'Document views' }).getByRole('tab');
   await expect(tabs).toHaveCount(6);
-  for (const label of ['Upload', 'Text extraction', 'Review', 'Ownership', 'Share', 'Library']) {
+  for (const label of ['Upload', 'Reading', 'Review', 'Ownership', 'Share', 'Library']) {
     await expect(tabs.filter({ hasText: label }).first()).toBeVisible();
   }
 
-  // Stage switching is client-state only and must not throw.
+  // Switching views keeps the current workspace and supports the keyboard.
+  const upload = tabs.filter({ hasText: 'Upload' }).first();
+  await upload.focus();
+  await upload.press('ArrowRight');
+  const reading = tabs.filter({ hasText: 'Reading' }).first();
+  await expect(reading).toBeFocused();
+  await expect(reading).toHaveAttribute('aria-selected', 'true');
   await tabs.filter({ hasText: 'Review' }).first().click();
   await tabs.filter({ hasText: 'Library' }).first().click();
   await page.getByRole('button', { name: 'Archived (0)', exact: true }).click();

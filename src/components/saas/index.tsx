@@ -104,7 +104,14 @@ export function QuickCreateMenu({
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
-    const onEsc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const opener = ref.current?.querySelector<HTMLButtonElement>(':scope > button');
+    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        opener?.focus({ preventScroll: true });
+      }
+    };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onEsc);
     return () => {
@@ -114,10 +121,35 @@ export function QuickCreateMenu({
   }, [open]);
 
   return (
-    <div className="xs-menu" ref={ref}>
+    <div
+      className="xs-menu"
+      ref={ref}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       {trigger(() => setOpen((v) => !v))}
       {open ? (
-        <div className="xs-menu__pop" role="menu">
+        <div
+          className="xs-menu__pop"
+          role="menu"
+          onKeyDown={(event) => {
+            const entries = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+            const i = entries.indexOf(document.activeElement as HTMLButtonElement);
+            const next = (
+              {
+                ArrowDown: (i + 1) % entries.length,
+                ArrowUp: (i + entries.length - 1) % entries.length,
+                Home: 0,
+                End: entries.length - 1,
+              } as Record<string, number>
+            )[event.key];
+            if (typeof next === 'number') {
+              event.preventDefault();
+              entries[next]?.focus();
+            }
+          }}
+        >
           {items.map((item) => (
             <button
               key={item.label}
@@ -296,7 +328,7 @@ export function SlideOverDrawer({
             }
           }}
         >
-          <aside className="xs-drawer">
+          <aside className="xs-drawer catalog">
             <div className="xs-drawer__head">
               <div>
                 <DialogPrimitive.Title asChild>

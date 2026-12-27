@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileText, Plus } from 'lucide-react';
-import { ActionButton, Card, PageHead, StatusChip } from '@/components/saas';
+import { FileText, Plus, ChevronRight, ArrowRight } from 'lucide-react';
+import { HorseMediaPreview } from '@/components/HorseMediaPreview';
+import { primaryHorseMedia } from '@/lib/horseMedia';
+import { hasRoleCapability } from '@/lib/permissions';
+import { documentsForReview, documentShareStatus } from '@/features/documents/review';
+import '@/styles/catalogPacket.css';
 import { SalePacketWizard } from '@/components/SalePacketWizard';
 import { useXbarStore } from '@/store/useXbarStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -21,17 +25,20 @@ function formatDate(value: string) {
 
 export default function SalePacketStudio() {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const horses = useXbarStore((s) => s.horses);
-  const documents = useXbarStore((s) => s.documents);
+  const storedDocuments = useXbarStore((s) => s.documents);
+  const documents = useMemo(() => documentsForReview(storedDocuments, horses), [storedDocuments, horses]);
   const salePacketBuilds = useXbarStore((s) => s.salePacketBuilds);
   const expenseReceipts = useXbarStore((s) => s.expenseReceipts);
   const ownershipRecords = useXbarStore((s) => s.ownershipRecords);
   // ?horse= lets Buyer Follow-up (and horse records) open the builder with
   // that horse preselected so the packet flow keeps its buyer context.
   const requestedHorseId = params.get('horse');
-  const [wizardHorseId, setWizardHorseId] = useState<string | null>(requestedHorseId);
-  const [wizardOpen, setWizardOpen] = useState<boolean>(Boolean(requestedHorseId));
+  const role = useXbarStore((state) => state.currentRole);
+  const canBuild = hasRoleCapability(role, 'manageSales');
+  const [selected, setSelected] = useState(requestedHorseId);
+  const [query, setQuery] = useState('');
   const [openingPacketId, setOpeningPacketId] = useState('');
   const pushToast = useUiStore((state) => state.pushToast);
 
@@ -48,7 +55,9 @@ export default function SalePacketStudio() {
   const readiness = useMemo(
     () =>
       horses.map((horse) => {
-        const readyDocs = documents.filter((d) => d.horseId === horse.id && d.state === 'Ready');
+        const readyDocs = documents.filter(
+          (d) => d.horseId === horse.id && documentShareStatus(d) === 'Ready to Share',
+        );
         // The computed sale readiness score decides the row, the same answer the
         // horse profile gives: its verdict is the release gate the generated
         // packet prints. The stored `readiness.blockers` are set when a horse is
@@ -79,149 +88,217 @@ export default function SalePacketStudio() {
     [horses, documents, expenseReceipts, ownershipRecords],
   );
 
-  const readyCount = readiness.filter((r) => r.state === 'Ready').length;
-  const blockedCount = readiness.filter((r) => r.state === 'Blocked').length;
-
-  const openWizard = (horseId?: string) => {
-    setWizardHorseId(horseId ?? null);
-    setWizardOpen(true);
+  const matching = readiness.filter((item) => item.horse.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const active = matching.find((item) => item.horse.id === (requestedHorseId || selected)) ?? matching[0];
+  const horse = active?.horse;
+  const repairs =
+    active?.repairs.filter(
+      (item, index, all) => !/score/i.test(item.reason) && all.findIndex((other) => other.to === item.to) === index,
+    ) ?? [];
+  const photo = horse ? primaryHorseMedia(horse) : null;
+  const choose = (id: string) => {
+    setSelected(id);
+    if (requestedHorseId) setParams({}, { replace: true });
+  };
+  const openWizard = (id: string) => {
+    setSelected(id);
+    setParams({ horse: id });
   };
 
-  if (!horses.length) {
-    return (
-      <>
-        <PageHead
-          eyebrow="Selling"
-          title="Sale Packets"
-          subtitle="Build a watermarked packet from approved documents and share it with a buyer."
-        />
-        <Card>
-          <div className="xs-empty">
-            <span className="xs-empty__icon">
-              <FileText size={26} />
-            </span>
-            <div className="xs-empty__title">No horses to prepare yet</div>
-            <div className="xs-empty__sub">
-              Add a horse and its documents, then build a sale packet from the approved records.
-            </div>
-            <ActionButton variant="primary" onClick={() => navigate('/horses?new=1')}>
-              Add first horse
-            </ActionButton>
-          </div>
-        </Card>
-      </>
-    );
-  }
-
   return (
-    <>
-      <PageHead
-        eyebrow="Selling"
-        title="Sale Packets"
-        subtitle={`${readyCount} of ${horses.length} horses are ready for a proof packet${blockedCount ? ` · ${blockedCount} blocked` : ''}.`}
-        actions={
-          <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => openWizard()}>
-            Build packet
-          </ActionButton>
-        }
-      />
-
-      <Card title="Horse readiness">
-        <div className="xs-mlist">
-          {readiness.map(({ horse, blockers, state, readyDocs, repairs }) => (
-            <div key={horse.id} className="xs-mrow">
-              <span className="xs-mrow__main" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span className="xs-mrow__title">{horse.name}</span>
-                <span className="xs-mrow__meta">
-                  {readyDocs.length} approved document{readyDocs.length === 1 ? '' : 's'}
-                  {blockers.length ? ` · ${blockers[0]}` : ' · ready for a proof packet'}
-                </span>
+    <div className="cat-page packet-studio">
+      <header className="cat-header">
+        <div>
+          <div className="cat-eyebrow">Sales</div>
+          <h1 className="cat-title">Buyer Packet</h1>
+        </div>
+      </header>
+      {!horses.length ? (
+        <section className="cat-panel packet-empty">
+          <FileText size={24} />
+          <h2>No horses yet</h2>
+          {hasRoleCapability(role, 'createHorse') ? (
+            <button className="cat-btn cat-primary" onClick={() => navigate('/horses?new=1')}>
+              <Plus size={18} />
+              Add Horse
+            </button>
+          ) : (
+            <p>Ask a ranch administrator to add a horse.</p>
+          )}
+        </section>
+      ) : (
+        <div className="packet-layout">
+          <div className="packet-list">
+            <label htmlFor="packet-horse" className="cat-eyebrow">
+              Choose a horse
+            </label>
+            <input
+              id="packet-horse"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search horses"
+            />
+            {matching.length === 0 ? (
+              <div className="packet-empty">
+                <p>No matching horses.</p>
+                <button className="cat-btn" onClick={() => setQuery('')}>
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <>
+                <select
+                  aria-label="Selected horse"
+                  className="packet-selector"
+                  value={horse?.id}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  {matching.map(({ horse }) => (
+                    <option key={horse.id} value={horse.id}>
+                      {horse.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="packet-rows">
+                  {matching.map((item) => (
+                    <button key={item.horse.id} aria-pressed={item === active} onClick={() => choose(item.horse.id)}>
+                      <span>
+                        <strong>{item.horse.name}</strong>
+                        <small>{item.readyDocs.length} ready to share</small>
+                      </span>
+                      <ChevronRight size={17} />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          {horse && active && photo && (
+            <article className="cat-panel packet-detail">
+              <header>
+                <HorseMediaPreview
+                  {...photo}
+                  name={horse.name}
+                  imageClassName="packet-image"
+                  fallbackClassName="packet-image"
+                  emptyLabel=""
+                />
+                <div>
+                  <div className="cat-eyebrow">Selected horse</div>
+                  <h2>{horse.name}</h2>
+                  <p>
+                    {[horse.foaledOn?.slice(0, 4), horse.breed, horse.sex, horse.color].filter(Boolean).join(' · ')}
+                  </p>
+                  {canBuild ? (
+                    <button className="cat-btn cat-primary packet-start" onClick={() => openWizard(horse.id)}>
+                      Build packet <ArrowRight size={18} />
+                    </button>
+                  ) : (
+                    <p>Ask a sales lead or administrator to prepare the packet.</p>
+                  )}
+                </div>
+              </header>
+              <div className="packet-manifest">
+                <div className="packet-label">
+                  <h3>Ready to share</h3>
+                  <span>{active.readyDocs.length}</span>
+                </div>
+                {active.readyDocs.map((doc) => (
+                  <div key={doc.id} className="packet-doc">
+                    <FileText size={18} />
+                    <span>
+                      {doc.title}
+                      {doc.type.toLowerCase() !== doc.title.toLowerCase() && <small>{doc.type}</small>}
+                    </span>
+                  </div>
+                ))}
+                {!active.readyDocs.length && <p>No shareable documents for this horse.</p>}
+                <button
+                  className="packet-link"
+                  onClick={() =>
+                    navigate(
+                      '/documents?horse=' +
+                        encodeURIComponent(horse.id) +
+                        '&stage=' +
+                        (documents.some((d) => d.horseId === horse.id && documentShareStatus(d) === 'Needs Review')
+                          ? 'Review'
+                          : 'Upload'),
+                    )
+                  }
+                >
+                  Manage records <ArrowRight size={16} />
+                </button>
+                {active.state === 'Blocked' && repairs.length > 0 && (
+                  <details className="packet-repairs">
+                    <summary>What needs fixing ({repairs.length})</summary>
+                    <ul aria-label={'Packet requirements for ' + horse.name}>
+                      {repairs.map((item) => (
+                        <li key={item.to}>
+                          {item.reason}
+                          <button className="packet-link" onClick={() => navigate(item.to)}>
+                            {item.label}
+                            <ArrowRight size={16} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            </article>
+          )}
+        </div>
+      )}
+      {salePacketBuilds.length > 0 && (
+        <section className="packet-history">
+          <h2>Saved packets</h2>
+          {salePacketBuilds.map((packet) => (
+            <div key={packet.id} className="packet-saved">
+              <span>
+                <strong>{horses.find((h) => h.id === packet.horseId)?.name ?? 'Horse removed'}</strong>
+                <small>
+                  {formatDate(packet.createdAt)} · {packet.documentIds.length} records{' '}
+                  {packet.buyerName ? ' · ' + packet.buyerName : ''}
+                </small>
               </span>
-              <StatusChip tone={state === 'Ready' ? 'success' : 'danger'}>{state}</StatusChip>
-              {state === 'Blocked' ? (
-                <details style={{ maxWidth: 360 }}>
-                  <summary className="xs-btn xs-btn--sm">What needs fixing ({repairs.length})</summary>
-                  <ul style={{ margin: '8px 0', paddingLeft: 18 }} aria-label={`Packet requirements for ${horse.name}`}>
-                    {repairs.map((repair, index) => (
-                      <li key={`${repair.reason}-${index}`} style={{ marginBottom: 10 }}>
-                        <div>{repair.reason}</div>
-                        <ActionButton size="sm" onClick={() => navigate(repair.to)}>
-                          {repair.label}
-                        </ActionButton>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-              <ActionButton size="sm" variant="primary" onClick={() => openWizard(horse.id)}>
-                Build packet
-              </ActionButton>
+              {isNavigableFileUrl(packet.downloadUrl) ? (
+                <a
+                  className="cat-btn"
+                  href={packet.downloadUrl}
+                  download={packet.fileName}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open PDF
+                </a>
+              ) : packet.localFileKey ? (
+                <button
+                  className="cat-btn"
+                  type="button"
+                  onClick={() => void openPacket(packet)}
+                  disabled={openingPacketId === packet.id}
+                >
+                  {openingPacketId === packet.id ? 'Opening…' : 'Open original'}
+                </button>
+              ) : (
+                <small>File unavailable. Build a new packet.</small>
+              )}
             </div>
           ))}
-        </div>
-      </Card>
-
-      <Card title="Generated packets">
-        {salePacketBuilds.length ? (
-          <div className="xs-mlist">
-            {salePacketBuilds.map((packet) => {
-              const horse = horses.find((h) => h.id === packet.horseId);
-              return (
-                <div key={packet.id} className="xs-mrow">
-                  <span className="xs-mrow__main" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span className="xs-mrow__title">
-                      {horse?.name ?? 'Horse record removed'} · {formatDate(packet.createdAt)}
-                    </span>
-                    <span className="xs-mrow__meta">
-                      {packet.documentIds.length} document{packet.documentIds.length === 1 ? '' : 's'}
-                      {packet.includesBillOfSale ? ' + Bill of Sale' : ''}
-                      {packet.buyerName ? ` · for ${packet.buyerName}` : ''}
-                      {` · watermark "${packet.watermark}"`}
-                    </span>
-                  </span>
-                  <StatusChip tone={packet.status === 'shared' ? 'info' : 'success'}>
-                    {packet.status === 'shared' ? 'Shared' : 'Generated'}
-                  </StatusChip>
-                  {/* Scheme-checked: an imported packet's downloadUrl is untrusted, and
-                      `download` does not stop a browser running a `javascript:` href. */}
-                  {isNavigableFileUrl(packet.downloadUrl) ? (
-                    <a className="xs-btn xs-btn--sm" href={packet.downloadUrl} download={packet.fileName}>
-                      Download
-                    </a>
-                  ) : packet.localFileKey ? (
-                    // Generated in the browser and kept in this device's vault.
-                    // Its address is created on demand: an object URL saved at
-                    // generation time is dead by the next page load, which is
-                    // when a seller comes back to this list to send the packet.
-                    <button
-                      className="xs-btn xs-btn--sm"
-                      type="button"
-                      onClick={() => void openPacket(packet)}
-                      disabled={openingPacketId === packet.id}
-                    >
-                      {openingPacketId === packet.id ? 'Opening...' : 'Open'}
-                    </button>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="xs-muted" style={{ fontSize: 13, margin: 0 }}>
-            No packets yet. Build one from a horse with approved documents — the packet is watermarked, logged, and
-            saved here.
-          </p>
-        )}
-      </Card>
-
-      <SalePacketWizard
-        open={wizardOpen}
-        initialHorseId={wizardHorseId}
-        onClose={() => {
-          setWizardOpen(false);
-          setWizardHorseId(null);
-        }}
-      />
-    </>
+        </section>
+      )}
+      {requestedHorseId && canBuild && (
+        <SalePacketWizard
+          key={requestedHorseId}
+          open
+          initialHorseId={requestedHorseId}
+          onClose={() => {
+            setSelected(requestedHorseId);
+            setParams({}, { replace: true });
+          }}
+        />
+      )}
+    </div>
   );
 }

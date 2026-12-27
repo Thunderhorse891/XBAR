@@ -32,13 +32,59 @@ test('horse Documents passes actual linked originals to the existing library eve
   assert.equal(typeof library.props.onDownload, 'function');
   assert.equal(typeof library.props.onOpen, 'function');
   library.props.onReview(library.props.documents[0]);
-  assert.deepEqual(f.calls, [['navigate', '/documents?horse=horse-context&from=profile&stage=Review']]);
+  assert.deepEqual(f.calls, [['navigate', '/documents?horse=horse-context&from=profile&stage=Review&document=linked']]);
 });
 test('horse Documents upload uses the current horse and Upload stage', async () => {
-  const f = await renderRoute('components/HorseDocuments');
-  const upload = nodes(f.tree, (n) => n.type === 'ActionButton')[0];
-  upload.props.onClick();
+  const f = await renderRoute('AnimalProfile');
+  action(f, 'Documents');
+  f.render();
+  assert.equal(nodes(f.tree, (n) => n.type === 'HorseDocuments').length, 1);
+  action(f, 'Upload Records');
   assert.deepEqual(f.calls, [['navigate', '/documents?horse=horse-context&from=profile&upload=1']]);
+});
+test('the overview distinguishes buyer-safe files, private files, pending review and missing records for this horse', async () => {
+  const { horse } = await renderRoute('components/HorseDocuments');
+  const doc = (id, type, state = 'Ready', horseId = horse.id) => ({
+    id,
+    type,
+    state,
+    horseId,
+    title: id,
+    summary: '',
+    extractedTextPreview: '',
+    entities: {},
+    localFileKey: id,
+  });
+  const f = await renderRoute(
+    'components/HorseDocuments',
+    {
+      documents: [
+        doc('private', 'Breeding Contract'),
+        doc('available', 'Vet Record'),
+        doc('review', 'Coggins', 'Needs Review'),
+        doc('retired', 'Registration', 'Archived'),
+        doc('elsewhere', 'Coggins', 'Ready', 'other-horse'),
+      ],
+    },
+    '',
+    { exportName: 'HorseDocumentSummary', props: { horse, onShowAll: () => {} } },
+  );
+  const rows = nodes(f.tree, (n) => n.props.className === 'horse-doc-row').map((node) => ({
+    target: new URL(node.props.to, 'https://example.test').searchParams,
+    status: nodes(node, (child) => child.props['data-status'])[0].props['data-status'],
+  }));
+  assert.equal(rows[0].target.get('document'), 'review');
+  assert.equal(rows[0].target.get('stage'), 'Review');
+  assert.deepEqual(
+    rows.filter(({ target }) => target.has('document')).map(({ target, status }) => [target.get('document'), status]),
+    [
+      ['review', 'Needs Review'],
+      ['private', 'Seller only'],
+      ['available', 'Ready to Share'],
+    ],
+  );
+  assert.ok(rows.some(({ target, status }) => status === 'Missing' && target.get('upload') === '1'));
+  assert.ok(rows.every(({ target }) => target.get('horse') === horse.id));
 });
 test('gallery exposes all active photos and requires confirmation before recoverable removal', async () => {
   const f = await renderRoute('components/HorsePhotoGallery');

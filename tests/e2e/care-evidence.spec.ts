@@ -25,8 +25,8 @@ async function bootstrapWorkspace(page: Page) {
   await page.getByRole('button', { name: 'Create workspace' }).click();
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
-  // Fresh workspace lands on the plain-language getting-started dashboard (no seeded records).
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible({
+  // Fresh workspace lands on the ranch dashboard (no seeded records).
+  await expect(page.getByRole('heading', { name: 'Thunder Horse Ranch' })).toBeVisible({
     timeout: 15_000,
   });
 }

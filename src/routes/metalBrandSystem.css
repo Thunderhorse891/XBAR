@@ -27,14 +27,14 @@
   --radius-md: 11px;
 }
 
-body {
+body:not(:has(.xs-shell.catalog)) {
   background:
     radial-gradient(circle at 76% -12%, rgba(24, 168, 255, 0.09), transparent 30rem),
     radial-gradient(circle at 10% 30%, rgba(174, 185, 197, 0.12), transparent 24rem),
     linear-gradient(155deg, #f4f9fe 0%, #eef5fb 48%, #e6eef6 100%) !important;
 }
 
-body::before {
+body:not(:has(.xs-shell.catalog))::before {
   content: '';
   position: fixed;
   inset: 0;
@@ -53,15 +53,16 @@ body::before {
 
 /* Machined silver panels on the light workspace. */
 
-.panel,
-.metric-card,
-.stack-item,
-.empty-state,
-.horse-card,
-.table-shell,
-.context-menu,
-.ownership-panel,
-.ownership-workspace {
+/* Catalog screens and dialogs supply their own flat surface and control styles. */
+.panel:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.stack-item:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.empty-state:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.context-menu:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.ownership-panel:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.ownership-workspace:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   border-color: var(--xbar-metal-border) !important;
   background: var(--xbar-metal-panel) !important;
   box-shadow:
@@ -73,17 +74,17 @@ body::before {
 /* The sheen overlays below are absolutely positioned with inset: 0 — their
    hosts MUST establish a positioning context, or the gradients anchor to the
    viewport and wash out the sidebar (the "white film on the left panel" bug). */
-.panel,
-.metric-card,
-.horse-card,
-.table-shell {
+.panel:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   position: relative;
 }
 
-.panel::after,
-.metric-card::after,
-.horse-card::after,
-.table-shell::after {
+.panel:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
+.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
+.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
+.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *))::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -98,10 +99,10 @@ body::before {
   );
 }
 
-.panel::before,
-.metric-card::before,
-.horse-card::before,
-.table-shell::before {
+.panel:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
+.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
+.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
+.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *))::before {
   background: linear-gradient(
     90deg,
     transparent,
@@ -118,10 +119,10 @@ body::before {
 
 /* Steel controls with electric-blue active energy. */
 
-.button,
-.icon-button,
-button[class*='border'],
-a[class*='border'] {
+.button:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.icon-button:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+button[class*='border']:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+a[class*='border']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   border-color: rgba(96, 124, 154, 0.36) !important;
   background: linear-gradient(180deg, #ffffff, #eaf1f8) !important;
   box-shadow:
@@ -129,9 +130,9 @@ a[class*='border'] {
     0 8px 18px -12px rgba(17, 21, 27, 0.4) !important;
 }
 
-.button--primary,
-button[class*='bg-[#1155dd]'],
-a[class*='bg-[#1155dd]'] {
+.button--primary:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+button[class*='bg-[#1155dd]']:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+a[class*='bg-[#1155dd]']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   border-color: rgba(92, 196, 255, 0.78) !important;
   background: var(--accent-ink) !important;
   box-shadow:
@@ -143,10 +144,10 @@ a[class*='bg-[#1155dd]'] {
 
 /* Inset machined inputs — light. */
 
-input,
-select,
-textarea,
-.field-input {
+input:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+select:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+textarea:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+.field-input:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   border-color: rgba(96, 124, 154, 0.38) !important;
   background: #ffffff !important;
   box-shadow:
@@ -154,16 +155,16 @@ textarea,
     inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
 }
 
-thead,
-th {
+thead:not(:where(.cat-work *, .catalog[role='dialog'] *)),
+th:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   background: linear-gradient(180deg, #f4f9fe, #eaf1f8) !important;
   border-color: rgba(96, 124, 154, 0.26) !important;
 }
 
-tbody tr {
+tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
   background: #ffffff !important;
 }
 
-tbody tr:hover {
+tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)):hover {
   background: rgba(24, 168, 255, 0.08) !important;
 }

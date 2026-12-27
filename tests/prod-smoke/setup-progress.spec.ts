@@ -8,7 +8,7 @@ async function createWorkspace(page: Page) {
   await page.getByLabel('Business name').fill('Checklist Test Ranch');
   await page.getByLabel('Ranch name').fill('Checklist Test Ranch');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Get your horse records in order.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checklist Test Ranch' })).toBeVisible();
 }
 
 async function openChecklist(page: Page) {

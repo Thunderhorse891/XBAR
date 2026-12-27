@@ -15,6 +15,7 @@ import { buyerFacingOmission, packetOmissionSection, selectPacketDocuments } fro
 
 const doc = (id, title, storagePath = `docs/${id}.pdf`) => ({
   document_id: id,
+  document_type: 'Registration',
   title,
   storage_path: storagePath,
   state: 'Ready',
@@ -243,4 +244,26 @@ test('the seller is told how to fix a missing file; the buyer cover does not des
   assert.match(cover, /3\. Registration \(no stored file -- upload it to include it\)/);
   // A title that merely mentions the words is left alone.
   assert.equal(buyerFacingOmission('Notes on storage'), 'Notes on storage');
+});
+
+test('seller-only and unclassified records never reach PDF attachments or the buyer omission list', () => {
+  const documents = [
+    { ...doc('public', 'Horse papers'), document_type: 'Registration' },
+    { ...doc('private', 'Confidential price'), document_type: 'Breeding Contract' },
+    { ...doc('missing', 'Tax receipt'), document_type: undefined },
+    { ...doc('future', 'Internal agreement'), document_type: 'Future private type' },
+    { ...doc('changed', 'Draft invoice'), document_type: 'Registration', payload: { type: 'Breeding Contract' } },
+  ];
+  for (const ids of [[], documents.map((item) => item.document_id)]) {
+    const { packetDocs, unavailable } = selectPacketDocuments(documents, ids, 20);
+    assert.deepEqual(
+      packetDocs.map((item) => item.document_id),
+      ['public'],
+    );
+    assert.doesNotMatch(
+      JSON.stringify(packetOmissionSection(unavailable)),
+      /Confidential|Tax receipt|Internal|Draft invoice/,
+    );
+    if (ids.length) assert.equal(unavailable.length, 4);
+  }
 });

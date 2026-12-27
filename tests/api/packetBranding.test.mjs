@@ -181,6 +181,8 @@ for (const [horseFields, expected] of [
 }
 
 for (const [label, override] of [
+  ['seller-only record', { document_type: 'Breeding Contract' }],
+  ['unknown type', { document_type: 'Unclassified' }],
   ['pending', { state: 'Needs Review' }],
   ['missing state', { state: undefined }],
   ['review flag', { needs_review: true }],
@@ -223,7 +225,15 @@ for (const [label, override] of [
     const seal = JSON.parse(result.body.seal.payload);
     assert.ok(!JSON.stringify(seal.documents).includes('unreviewed'));
     const rendered = await inspectPdf(fixture.uploads[0].bytes);
-    assert.match(rendered.text, /Unreviewed source \(source review required\)/);
+    // Naming a private or unreviewed record on the cover would disclose it
+    // even if the PDF never embeds the source bytes. Warn without publishing
+    // the internal title. The seller still sees the omission in the response.
+    assert.equal(result.body.unavailableDocuments.length, 1);
+    assert.match(rendered.text, /One selected document is no longer available|A selected record is no longer eligible/);
+    assert.doesNotMatch(rendered.text, /Unreviewed source/);
+    assert.doesNotMatch(result.body.seal.payload, /Unreviewed source/);
+    assert.match(rendered.text, /Reviewed source/);
+    assert.match(rendered.text, /Synthetic attachment/);
   });
 }
 let counter = 0;

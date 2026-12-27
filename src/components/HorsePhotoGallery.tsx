@@ -56,7 +56,7 @@ export function HorsePhotoGallery({
     <Card title="Photo gallery">
       {canManage ? (
         <ActionButton size="sm" disabled={uploading} onClick={onAdd}>
-          {uploading ? 'Uploading…' : 'Add photos'}
+          {uploading ? 'Uploading…' : photos.length ? 'Add photos' : 'Add Photo'}
         </ActionButton>
       ) : null}
       {!photos.length ? (
@@ -67,7 +67,7 @@ export function HorsePhotoGallery({
             <div key={asset.id}>
               <button
                 type="button"
-                className="button button--ghost"
+                className="horse-gallery-preview"
                 style={{ padding: 0, width: '100%' }}
                 onClick={(event) => {
                   opener.current = event.currentTarget;
@@ -115,13 +115,11 @@ export function HorsePhotoGallery({
               ) : null}
               {canManage ? (
                 <div className="inline-actions" style={{ marginTop: 8 }}>
-                  <ActionButton
-                    size="sm"
-                    disabled={uploading || primary?.id === asset.id}
-                    onClick={() => act(asset.id, 'primary')}
-                  >
-                    Make primary
-                  </ActionButton>
+                  {primary?.id !== asset.id && (
+                    <ActionButton size="sm" disabled={uploading} onClick={() => act(asset.id, 'primary')}>
+                      Make primary
+                    </ActionButton>
+                  )}
                   <ActionButton
                     size="sm"
                     disabled={uploading}
@@ -165,7 +163,7 @@ export function HorsePhotoGallery({
         }}
       >
         <DialogContent
-          className="max-w-3xl"
+          className="catalog horse-dialog max-w-3xl"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             opener.current?.focus();

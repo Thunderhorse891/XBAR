@@ -52,13 +52,19 @@ test('profile upload and packet actions keep the selected horse', async ({ page 
   await setup(page);
   const profile = await addHorse(page);
   const id = new URL(profile).pathname.split('/').at(-1)!;
-  await page.getByRole('button', { name: 'Upload Doc', exact: true }).click();
+  const profilePage = page.locator('.horse-detail');
+  await expect(profilePage.getByRole('heading', { name: 'YOUNG TEST HORSE' })).toBeVisible();
+  await expect(profilePage.getByText('Missing', { exact: true }).first()).toBeVisible();
+  await expect(profilePage).not.toContainText(/readiness score|out of 100|to reach \d+|verified by XBAR/i);
+  await page.getByRole('button', { name: 'Upload Records', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`horse=${id}.*upload=1`));
   await expect(page.getByText('Documents for YOUNG TEST HORSE and unassigned uploads')).toBeVisible();
   await page.goto(profile);
-  await page.getByRole('button', { name: 'Build Sale Packet', exact: true }).click();
+  await page.getByRole('button', { name: 'Buyer Packet', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`sale-packets\\?horse=${id}`));
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Buyer Packet' }).getByRole('combobox', { name: 'Horse' })).toHaveValue(
+    id,
+  );
 });
 
 test('Open Group keeps Young Stock filter across reload and excludes other groups', async ({ page }, testInfo) => {

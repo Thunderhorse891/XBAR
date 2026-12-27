@@ -37,8 +37,8 @@ test('Open Group passes the canonical Young Stock filter and excludes archived h
 });
 test('horse profile preserves its horse for document upload and packet creation', async () => {
   const f = await renderRoute('AnimalProfile');
-  action(f, 'Upload Doc');
-  action(f, 'Build Sale Packet');
+  action(f, 'Upload Records');
+  action(f, 'Buyer Packet');
   assert.deepEqual(f.calls, [
     ['navigate', '/documents?horse=horse-context&from=profile&upload=1'],
     ['navigate', '/sale-packets?horse=horse-context'],

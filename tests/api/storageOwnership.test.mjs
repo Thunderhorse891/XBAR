@@ -400,12 +400,14 @@ test('packet assembly names a refused file before the cap, so it never takes a r
     document_id: id,
     title: id,
     state: 'Ready',
+    document_type: 'Registration',
     storage_path: `${WORKSPACE}/documents/${id}/f.pdf`,
   });
   const forged = {
     document_id: 'forged',
     title: 'Forged',
     state: 'Ready',
+    document_type: 'Registration',
     storage_path: `${OTHER_WORKSPACE}/documents/x/f.pdf`,
   };
   const refused = [];
@@ -428,8 +430,14 @@ test('packet assembly names a refused file before the cap, so it never takes a r
 
 test('reviewed packet assembly without a refuse rule keeps its earlier selection behaviour', () => {
   const docs = [
-    { document_id: 'a', title: 'A', state: 'Ready', storage_path: `${WORKSPACE}/documents/a/f.pdf` },
-    { document_id: 'b', title: 'B', state: 'Ready', storage_path: '' },
+    {
+      document_id: 'a',
+      title: 'A',
+      state: 'Ready',
+      document_type: 'Registration',
+      storage_path: `${WORKSPACE}/documents/a/f.pdf`,
+    },
+    { document_id: 'b', title: 'B', state: 'Ready', document_type: 'Registration', storage_path: '' },
   ];
   const { packetDocs } = selectPacketDocuments(docs, [], 20);
   assert.deepEqual(
