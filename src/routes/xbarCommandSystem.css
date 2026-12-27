@@ -104,9 +104,9 @@ main.flex.flex-col {
 
 .page-title,
 .panel__title,
-h1:not(.xs-hero__headline),
-h2,
-h3 {
+h1:not(.xs-hero__headline):not(:where(.cat-page *)),
+h2:not(:where(.cat-page *)),
+h3:not(:where(.cat-page *)) {
   color: #0d1420 !important;
   letter-spacing: -0.03em;
 }

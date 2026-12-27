@@ -761,7 +761,7 @@ export function SalePacketWizard({
               )}
               {readyDocs.length ? (
                 <>
-                  <p>Selected originals go into the PDF. Check each file for private details.</p>
+                  <p>Open each file and check for private details before including it.</p>
                   {readyDocs.map((doc) => (
                     <div key={doc.id} className="packet-check">
                       <label>
@@ -778,6 +778,16 @@ export function SalePacketWizard({
                         <span>
                           {doc.title}
                           {doc.type.toLowerCase() !== doc.title.toLowerCase() && <small>{doc.type}</small>}
+                          {hasBackendIdentity({ workspaceId, accessToken: session?.access_token ?? '' }) &&
+                            doc.mimeType &&
+                            !['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'].includes(
+                              doc.mimeType.toLowerCase(),
+                            ) && (
+                              <small>
+                                The packet lists this file without its contents. Upload a PDF, JPEG or PNG to include
+                                its contents.
+                              </small>
+                            )}
                         </span>
                       </label>
                       <button
