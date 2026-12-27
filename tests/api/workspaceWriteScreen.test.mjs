@@ -35,9 +35,12 @@ const result = await build({
           const sources = {
             'react/jsx-runtime':
               'export const jsx=(type,props)=>({type,props});export const jsxs=jsx;export const Fragment="fragment";',
-            'react-router-dom': 'export const Link="link";export const useLocation=()=>({pathname:f.pathname});',
+            'react-router-dom':
+              'export const Navigate="redirect";export const Link="link";export const useLocation=()=>({pathname:f.pathname});',
             '@/components/BrandMark': 'export const XbarMark="brand";',
             '@/lib/recordsOwner': 'export const readRecordsOwner=()=>f.owner;',
+            '@/store/useXbarStore':
+              'export const useWorkspaceHydrated=()=>!f.cold;export const useWorkspaceReady=()=>!!f.profile;',
             '@/store/useCloudStore': 'export const useCloudStore=()=>f.cloud;',
           };
           if (path.endsWith('.css')) return { contents: '' };
@@ -139,4 +142,49 @@ test('verified legacy account snapshots with no relational ranch remain editable
   assert.match(JSON.stringify(render()), /editable-workflow/);
   fixture.cloud.recoveryContext = undefined;
   assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/, 'an unverified first setup still waits');
+});
+
+test('home offers setup automatically only for a reconciled empty account with no existing profile', () => {
+  fixture.pathname = '/';
+  fixture.owner = 'account:user';
+  const fresh = {
+    status: 'signed-in',
+    session: { user: { id: 'user' } },
+    workspaceReady: true,
+    workspaceId: '',
+    workspaceRole: 'Pending access',
+    autosaveReady: true,
+    autosaveUnlocked: true,
+    syncState: 'idle',
+  };
+  fixture.cloud = fresh;
+  assert.deepEqual(render(), { type: 'redirect', props: { to: '/setup', replace: true } });
+  const scope = { userId: 'user', workspaceId: null, workspaceRole: 'Pending access' };
+  fixture.cloud = { ...fresh, recoveryContext: scope };
+  assert.deepEqual(render(), { type: 'redirect', props: { to: '/setup', replace: true } });
+  for (const override of [
+    { recoveryContext: { ...scope, userId: 'other' } },
+    { recoveryContext: { ...scope, workspaceRole: 'Admin' } },
+    { recoveryContext: { ...scope, workspaceId: undefined } },
+    { workspaceReady: false },
+    { workspaceId: 'ranch' },
+    { autosaveReady: false },
+    { autosaveUnlocked: false },
+    { syncConflict: true },
+    { syncState: 'error' },
+    { recoveryContext: { userId: 'user', workspaceId: 'ranch', workspaceRole: 'Admin' } },
+  ]) {
+    fixture.cloud = { ...fresh, ...override };
+    assert.notEqual(render().type, 'redirect');
+    assert.doesNotMatch(JSON.stringify(render()), /editable-workflow/);
+  }
+  fixture.cloud = fresh;
+  fixture.cold = true;
+  assert.notEqual(render().type, 'redirect');
+  fixture.cold = false;
+  fixture.profile = true;
+  assert.notEqual(render().type, 'redirect');
+  fixture.profile = false;
+  fixture.owner = 'account:other';
+  assert.notEqual(render().type, 'redirect');
 });
