@@ -590,7 +590,8 @@ async function appendAttachment(pdf, attachment, fallbackNotes) {
 
   try {
     if (mime === 'application/pdf') {
-      const source = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      const source = await PDFDocument.load(bytes);
+      if (!source.getPageCount()) throw new Error('The PDF has no pages.');
       const pages = await pdf.copyPages(source, source.getPageIndices());
       for (const copied of pages) pdf.addPage(copied);
       return true;

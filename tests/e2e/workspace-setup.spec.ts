@@ -1405,6 +1405,17 @@ async function packetPersistenceCounts(page: Page) {
   });
 }
 
+test('a device packet with no readable originals stops without saving a file or consuming a packet', async ({
+  page,
+}) => {
+  const wizard = await readyLocalPacketWizard(page);
+  const before = await packetPersistenceCounts(page);
+  await wizard.getByRole('button', { name: 'Generate sale packet' }).click();
+  await expect(wizard.getByRole('alert')).toContainText(/selected originals/);
+  await expect(wizard.getByRole('button', { name: 'Retry sale packet' })).toBeEnabled();
+  expect(await packetPersistenceCounts(page)).toEqual(before);
+});
+
 test('invalid restored ranch raster fails before any local packet record or file is saved', async ({ page }) => {
   const logo =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAACElEQVR4nAMAAAAAAUgGidIAAAAASUVORK5CYII=';
@@ -1503,6 +1514,7 @@ test('buyer PDF preview and link exclude private records and retry without charg
       json: {
         ok: true,
         packetId: 'test',
+        horseId: input.horseId,
         downloadUrl: signed,
         includedDocumentIds: input.documentIds,
         unavailableDocuments: [],

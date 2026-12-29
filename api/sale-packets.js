@@ -8,7 +8,7 @@ import {
   getWorkspaceEntitlements,
   tierIncludesPlan,
 } from './_lib/entitlements.js';
-import { loadHorseContext } from './_lib/horse-context.js';
+import { loadHorseContext, reviewedHealthSummary } from './_lib/horse-context.js';
 import { createSectionedPdf, assemblePacketPdf } from './_lib/pdf.js';
 import { sendEmail } from './_lib/email.js';
 import { recordAuditEvent } from './_lib/audit.js';
@@ -145,9 +145,23 @@ export default async function handler(req, res) {
           ? `Copy for ${buyerName} - ${new Date().toISOString().slice(0, 10)}`
           : '';
 
-    // Select the documents to bundle: caller-specified list, or every stored
-    // document attached to the horse (originals + generated templates).
-    const requestedIds = Array.isArray(body.documentIds) ? body.documentIds.filter((id) => typeof id === 'string') : [];
+    // The internal selector treats [] as all documents. Never let a missing,
+    // stale or malformed client selection broaden the seller's permission.
+    // Legacy cover-only requests are safe only for a horse with no documents.
+    const coverOnly = body.documentIds === undefined && loaded.documents.length === 0;
+    const requestedIds = coverOnly ? [] : body.documentIds;
+    if (
+      !Array.isArray(requestedIds) ||
+      (!coverOnly && !requestedIds.length) ||
+      requestedIds.some((id) => typeof id !== 'string' || !id.trim()) ||
+      new Set(requestedIds).size !== requestedIds.length
+    ) {
+      return sendJson(res, 400, {
+        ok: false,
+        code: 'invalid_document_selection',
+        message: 'Review your selection and choose each approved document once.',
+      });
+    }
     // storage_path is editable by any workspace manager and the download below
     // uses the service role, so only canonical paths under this workspace are
     // read. A refused file is named to the seller with the fix, on the cover in
@@ -208,7 +222,25 @@ export default async function handler(req, res) {
       });
     }
 
-    const context = loaded.context;
+    if (!coverOnly && !includedDocs.length) {
+      return sendJson(res, 409, {
+        ok: false,
+        code: 'packet_sources_unavailable',
+        message: 'None of the selected records could be attached. Check the originals and select the records again.',
+        unavailableDocuments: unavailable,
+      });
+    }
+
+    if (buyerEmail && unavailable.length) {
+      return sendJson(res, 409, {
+        ok: false,
+        code: 'packet_sources_unavailable',
+        message: 'Some selected records were unavailable. Review the selection before emailing a buyer.',
+        unavailableDocuments: unavailable,
+      });
+    }
+
+    const context = { ...loaded.context, health: reviewedHealthSummary(includedDocs) };
     const ownershipRecord = loaded.ownershipRecord;
 
     // Identity + server-anchored seal are computed BEFORE the cover so the cover
@@ -271,7 +303,7 @@ export default async function handler(req, res) {
             `Breed: ${context.horse.breed || 'Not on file'}    Color: ${context.horse.color || 'Not on file'}`,
             `Foaled: ${context.horse.birthdate || 'Not on file'}    Sex: ${context.horse.gender || 'Not on file'}`,
             `Microchip: ${context.horse.microchip || 'Not on file'}`,
-            `Latest Coggins test: ${context.health.lastCogginsDate || 'Not on file'}`,
+            `Latest Coggins test: ${context.health.lastCogginsDate ? context.health.lastCogginsDate + ' (attached records only)' : 'Not in this packet'}`,
             `Recorded owner (seller supplied): ${context.owner.name || 'Not on file'}`,
             ownershipReviewSummary(ownershipRecord, loaded.documents),
             'The seal detects changes to recorded information. It does not establish authenticity, legal title, liens, or authority to sell.',
@@ -316,7 +348,25 @@ export default async function handler(req, res) {
       footer: `XBAR sale packet · ${context.horse.name} · ${context.today_date}`,
     });
 
-    const packetBytes = await assemblePacketPdf({ coverBytes, attachments, watermarkText });
+    // Download success does not mean a readable page made it into the PDF.
+    // Stop before storing or sharing a packet whose cover and seal would
+    // otherwise claim an attachment the renderer could not include.
+    let incomplete = false;
+    const packetBytes = await assemblePacketPdf({
+      coverBytes,
+      attachments,
+      watermarkText,
+      onOmission: () => {
+        incomplete = true;
+      },
+    });
+    if (incomplete) {
+      return sendJson(res, 422, {
+        ok: false,
+        code: 'packet_attachment_unreadable',
+        message: 'A selected file could not be added. Choose a readable PDF, JPEG or PNG and try again.',
+      });
+    }
     const packetSizeBytes = packetBytes.byteLength;
 
     // Reject before storing anything if this packet would exceed the plan's
@@ -337,45 +387,92 @@ export default async function handler(req, res) {
       });
     }
 
-    const { error: uploadError } = await supabase.storage
+    const { data: stored, error: uploadError } = await supabase.storage
       .from(PACKET_BUCKET)
-      .upload(packetPath, Buffer.from(packetBytes), { contentType: 'application/pdf', upsert: true });
+      .upload(packetPath, Buffer.from(packetBytes), { contentType: 'application/pdf', upsert: false });
     if (uploadError) {
-      return sendJson(res, 502, { ok: false, message: `Failed to store sale packet: ${uploadError.message}` });
+      return sendJson(res, 502, {
+        ok: false,
+        code: 'packet_upload_failed',
+        message: 'The packet file could not be stored.',
+      });
     }
 
-    const { error: recordError } = await supabase.from('sale_packets').upsert({
-      workspace_id: workspaceId,
-      packet_id: packetId,
-      horse_id: horseId,
-      created_by_user_id: user.id,
-      packet_pdf_path: packetPath,
-      watermark_text: watermarkText,
-      shared_with_email: buyerEmail,
-      document_ids: includedDocs.map((doc) => doc.document_id),
-      status: 'ready',
-      size_bytes: packetSizeBytes,
-      payload: { buyerName, unavailable, attachmentCount: attachments.length, seal },
-    });
-    if (recordError) {
-      // Row rejected after the object was written (e.g. the storage trigger on a
-      // concurrent request that passed the preflight). Delete the orphan and
-      // report the failure instead of signing a URL to an unrecorded packet.
+    if (stored?.path !== packetPath) {
+      return sendJson(res, 502, {
+        ok: false,
+        code: 'packet_upload_failed',
+        message: 'Storage did not confirm the packet file. No link was created.',
+      });
+    }
+
+    const {
+      data: saved,
+      error: recordError,
+      status: saveStatus,
+    } = await supabase
+      .from('sale_packets')
+      .insert({
+        workspace_id: workspaceId,
+        packet_id: packetId,
+        horse_id: horseId,
+        created_by_user_id: user.id,
+        packet_pdf_path: packetPath,
+        watermark_text: watermarkText,
+        shared_with_email: buyerEmail,
+        document_ids: includedDocs.map((doc) => doc.document_id),
+        status: 'ready',
+        size_bytes: packetSizeBytes,
+        payload: { buyerName, unavailable, attachmentCount: attachments.length, seal },
+      })
+      .select('workspace_id,packet_id,horse_id,packet_pdf_path,document_ids,status')
+      .maybeSingle();
+    // A lost insert response can follow a committed write. Only clean up on
+    // a definite trigger or SQL constraint rejection, never on a timeout.
+    if (
+      recordError &&
+      saveStatus >= 400 &&
+      saveStatus < 500 &&
+      (recordError.code === 'P0001' || /^23[0-9A-Z]{3}$/.test(recordError.code ?? ''))
+    ) {
       await supabase.storage.from(PACKET_BUCKET).remove([packetPath]);
       const overLimit = /storage limit/i.test(recordError.message);
       return sendJson(res, overLimit ? 403 : 502, {
         ok: false,
-        code: overLimit ? 'storage_limit_reached' : undefined,
+        code: overLimit ? 'storage_limit_reached' : 'packet_record_rejected',
         message: overLimit
           ? `This sale packet would exceed the plan's ${entitlements.limits.storageLimitGb} GB storage limit. Upgrade to continue.`
-          : `Failed to record sale packet: ${recordError.message}`,
+          : 'The packet record was rejected. No link was issued.',
       });
     }
 
-    const { data: signed } = await supabase.storage
+    // An ambiguous write may have succeeded. Keep the file for recovery
+    // and do not issue a link or encourage a duplicate generation.
+    if (
+      recordError ||
+      saved?.workspace_id !== workspaceId.toLowerCase() ||
+      saved.packet_id !== packetId ||
+      saved.horse_id !== horseId ||
+      saved.packet_pdf_path !== packetPath ||
+      saved.status !== 'ready' ||
+      !Array.isArray(saved.document_ids) ||
+      saved.document_ids.length !== includedDocs.length ||
+      includedDocs.some((doc, index) => saved.document_ids[index] !== doc.document_id)
+    ) {
+      return sendJson(res, 502, {
+        ok: false,
+        code: 'packet_save_unconfirmed',
+        message: 'XBAR could not confirm this packet was saved. No link was issued.',
+      });
+    }
+
+    const { data: signed, error: signError } = await supabase.storage
       .from(PACKET_BUCKET)
       .createSignedUrl(packetPath, SIGNED_URL_TTL_SECONDS);
-    const downloadUrl = signed?.signedUrl || '';
+    const downloadUrl =
+      !signError && typeof signed?.signedUrl === 'string' && /^https:\/\//i.test(signed.signedUrl)
+        ? signed.signedUrl
+        : '';
 
     let emailResult = { ok: false, skipped: true };
     if (buyerEmail && downloadUrl) {
@@ -430,6 +527,13 @@ export default async function handler(req, res) {
       },
     });
 
+    if (!downloadUrl) {
+      return sendJson(res, 502, {
+        ok: false,
+        code: 'packet_link_unavailable',
+        message: 'The packet was saved but its private link could not be created.',
+      });
+    }
     return sendJson(res, 200, {
       ok: true,
       packetId,

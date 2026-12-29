@@ -58,6 +58,22 @@ function latestHealthEvidence(documents, type, latestPossibleToday) {
   return { date, due: dueDates.size === 1 ? [...dueDates][0] : '' };
 }
 
+// A template may draw from the entire horse file. A buyer packet must
+// recompute the same facts using only the files it actually includes.
+export function reviewedHealthSummary(docs, now = new Date()) {
+  // No ranch time zone is stored here. Refuse a date that cannot yet be today
+  // anywhere, without excluding a real same-day record from UTC+14. This is
+  // not a determination that the document is clinically current.
+  const latestPossibleToday = new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const latestCoggins = latestHealthEvidence(docs, 'Coggins', latestPossibleToday);
+  const latestExam = latestHealthEvidence(docs, 'Vet Record', latestPossibleToday);
+  return {
+    lastCogginsDate: latestCoggins.date,
+    nextCogginsDue: latestCoggins.due,
+    lastExamDate: latestExam.date,
+  };
+}
+
 export async function loadHorseContext(supabase, workspaceId, horseId, { requireProfile = false } = {}) {
   const [
     { data: horse, error: horseError },
@@ -124,12 +140,6 @@ export async function loadHorseContext(supabase, workspaceId, horseId, { require
   const horsePayload = horse.payload || {};
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
-  // No ranch time zone is stored here. Refuse a date that cannot yet be today
-  // anywhere, without excluding a real same-day record from UTC+14. This is
-  // not a determination that the document is clinically current.
-  const latestPossibleToday = new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const latestCoggins = latestHealthEvidence(docs, 'Coggins', latestPossibleToday);
-  const latestExam = latestHealthEvidence(docs, 'Vet Record', latestPossibleToday);
   const ownershipRecord = ownership?.[0] || null;
 
   const context = {
@@ -160,11 +170,7 @@ export async function loadHorseContext(supabase, workspaceId, horseId, { require
       website: profile?.payload?.website,
       packetLogoDataUrl: profile?.payload?.packetLogoDataUrl,
     },
-    health: {
-      lastCogginsDate: latestCoggins.date,
-      nextCogginsDue: latestCoggins.due,
-      lastExamDate: latestExam.date,
-    },
+    health: reviewedHealthSummary(docs, now),
     today_date: today,
   };
 

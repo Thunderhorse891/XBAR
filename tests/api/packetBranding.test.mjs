@@ -69,11 +69,15 @@ function install({
   readErrors = {},
   role,
   attachmentBytes,
+  packetReceipt = (row) => row,
+  signingError = null,
+  insertError = null,
   horseFields = {},
 } = {}) {
   const reads = [],
     writes = [],
     uploads = [],
+    removals = [],
     downloads = [];
   const tables = {
     workspaces: [{ id: WORKSPACE, owner_user_id: allow && !role ? USER : 'someone-else' }],
@@ -96,11 +100,13 @@ function install({
     from(table) {
       assert.ok(table in tables, `Unexpected table ${table}`);
       const filters = [];
-      let single = false,
+      let returning = false,
+        single = false,
         count = false,
         values = null;
       const query = {
         select(columns, options) {
+          returning = Boolean(values);
           reads.push({ table, columns, filters });
           count = Boolean(options?.count);
           return this;
@@ -135,6 +141,13 @@ function install({
         then(resolve, reject) {
           const rows = tables[table].filter((row) => filters.every(([key, value]) => row[key] === value));
           const error = readErrors[table] || (table === 'workspace_profiles' ? profileError : null);
+          if (table === 'sale_packets' && values && returning && single) {
+            return Promise.resolve({
+              data: packetReceipt(values),
+              error: insertError || error,
+              status: insertError?.status ?? 201,
+            }).then(resolve, reject);
+          }
           return Promise.resolve({
             data: values ? null : error ? null : single ? (rows[0] ?? null) : rows,
             error,
@@ -147,11 +160,18 @@ function install({
     rpc: async () => ({ data: 0, error: null }),
     storage: {
       from: (bucket) => ({
-        upload: async (path, bytes) => {
-          uploads.push({ bucket, path, bytes });
+        remove: async (paths) => {
+          removals.push(...paths);
           return { error: null };
         },
-        createSignedUrl: async () => ({ data: { signedUrl: 'https://download.example.test/packet' }, error: null }),
+        upload: async (path, bytes) => {
+          uploads.push({ bucket, path, bytes });
+          return { data: { path }, error: null };
+        },
+        createSignedUrl: async () => ({
+          data: { signedUrl: 'https://download.example.test/packet' },
+          error: signingError,
+        }),
         download: async (path) => {
           downloads.push(path);
           if (attachmentBytes) return { data: new Blob([attachmentBytes]), error: null };
@@ -161,7 +181,7 @@ function install({
     },
   };
   __setBillingSupabase(client);
-  return { client, reads, writes, uploads, downloads };
+  return { client, reads, writes, uploads, downloads, removals };
 }
 
 for (const [horseFields, expected] of [
@@ -858,14 +878,153 @@ test('written calendar dates keep their day; invalid clocks and conflicting due 
   assert.equal(context.health.nextCogginsDue, '', 'Tied conflicting source dates do not establish one due date');
 });
 
+function packetSource(id, type, date = '') {
+  return healthDocument(id, type, date, {
+    storage_path: `${WORKSPACE}/horse-1/${id}.pdf`,
+    mime_type: 'application/pdf',
+  });
+}
+
+test('a missing, malformed or empty selection cannot expand into a full packet', async () => {
+  const document = packetSource('registration', 'Registration');
+  const attachmentBytes = await createSectionedPdf({ title: 'Private original', sections: [] });
+  for (const documentIds of [
+    undefined,
+    null,
+    [],
+    'registration',
+    [42],
+    [' '],
+    ['registration', null],
+    ['registration', 'registration'],
+  ]) {
+    const fixture = install({ documents: [document], attachmentBytes });
+    const result = await call({ documentIds });
+    assert.equal(result.status, 400, JSON.stringify(documentIds));
+    assert.deepEqual(fixture.downloads, []);
+    assert.deepEqual(fixture.uploads, []);
+    assert.deepEqual(fixture.writes, []);
+    assert.equal(result.body.seal, undefined);
+  }
+});
+
+test('the packet cover and stored seal never publish dates from unselected or unavailable records', async () => {
+  const registration = packetSource('registration', 'Registration');
+  const coggins = packetSource('private-coggins', 'Coggins', '2026-08-01');
+  coggins.extracted_data.nextDueDate = '2027-08-01';
+  const vet = packetSource('private-visit', 'Vet Record', '2026-08-15');
+  const missing = healthDocument('device-only', 'Coggins', '2026-08-20');
+  const fixture = install({
+    documents: [registration, coggins, vet, missing],
+    attachmentBytes: await createSectionedPdf({ title: 'Registration original', sections: [] }),
+  });
+  const result = await call({ documentIds: ['registration', 'device-only'] });
+  assert.equal(result.status, 200, result.body.message);
+  assert.deepEqual(fixture.downloads, [registration.storage_path]);
+  assert.deepEqual(result.body.includedDocumentIds, ['registration']);
+  assert.equal(result.body.unavailableDocuments.length, 1);
+  const parsed = await inspectPdf(fixture.uploads[0].bytes);
+  assert.match(parsed.text, /Registration original/);
+  assert.doesNotMatch(parsed.text, /private-coggins|private-visit/);
+  assert.match(parsed.text, /Latest Coggins test\s+Not in this packet/);
+  const saved = fixture.writes.find((write) => write.table === 'sale_packets').row;
+  assert.equal(saved.payload.seal.payload, result.body.seal.payload);
+  assert.deepEqual(JSON.parse(saved.payload.seal.payload).health, {
+    lastCogginsDate: '',
+    nextCogginsDue: '',
+    lastExamDate: '',
+  });
+});
+
+for (const id of ['detached', 'invalid-pdf', 'empty-pdf']) {
+  test(`packet generation stops before saving the ${id} selection`, async () => {
+    const bytes =
+      id === 'empty-pdf'
+        ? await (await PDFDocument.create()).save({ addDefaultPage: false })
+        : new Uint8Array([1, 2, 3]);
+    const fixture = install({
+      documents: [packetSource(id === 'detached' ? 'other' : id, 'Registration')],
+      attachmentBytes: bytes,
+    });
+    const result = await call({ documentIds: [id] });
+    assert.equal(result.status, id === 'detached' ? 409 : 422);
+    assert.equal(result.body.ok, false);
+    assert.equal(result.body.seal, undefined);
+    assert.equal(result.body.downloadUrl, undefined);
+    assert.deepEqual(fixture.uploads, []);
+    assert.deepEqual(fixture.writes, []);
+  });
+}
+
+test('issuing a private link requires a matching save receipt and a successful signature', async () => {
+  for (const change of [
+    { packetReceipt: () => null },
+    { insertError: { status: 0, code: '', message: 'connection lost' } },
+    { insertError: { status: 503, code: '', message: 'temporarily unavailable' } },
+    { packetReceipt: (row) => ({ ...row, horse_id: 'other' }) },
+    { packetReceipt: (row) => ({ ...row, document_ids: ['other'] }) },
+    { signingError: { message: 'storage unavailable' } },
+  ]) {
+    const fixture = install(change);
+    const result = await call();
+    assert.equal(result.status, 502);
+    assert.equal(result.body.ok, false);
+    assert.equal(result.body.downloadUrl, undefined);
+    assert.equal(result.body.seal, undefined);
+    assert.deepEqual(fixture.removals, []);
+    assert.equal(result.body.code, change.signingError ? 'packet_link_unavailable' : 'packet_save_unconfirmed');
+    assert.equal(fixture.uploads.length, 1);
+    assert.equal(fixture.writes.filter((write) => write.table === 'sale_packets').length, 1);
+  }
+});
+
+test('a confirmed storage limit rejection clears only the new, unsaved PDF', async () => {
+  const fixture = install({
+    insertError: { status: 400, code: 'P0001', message: 'Storage limit reached for this workspace.' },
+  });
+  const result = await call();
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, 'storage_limit_reached');
+  assert.deepEqual(fixture.removals, [fixture.uploads[0].path]);
+});
+
+test('a partial packet cannot be emailed directly before the seller reviews omissions', async () => {
+  const fixture = install({
+    documents: [packetSource('registration', 'Registration')],
+    attachmentBytes: await createSectionedPdf({ title: 'Synthetic', sections: [] }),
+  });
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.RESEND_API_KEY;
+  let calls = 0;
+  process.env.RESEND_API_KEY = 'synthetic';
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response('{}', { status: 200 });
+  };
+  try {
+    const result = await call({ documentIds: ['registration', 'gone'], buyerEmail: 'buyer@example.invalid' });
+    assert.equal(calls, 0);
+    assert.equal(result.status, 409);
+    assert.equal(result.body.ok, false);
+    assert.deepEqual(fixture.uploads, []);
+    assert.deepEqual(fixture.writes, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = originalKey;
+  }
+});
+
 test('the sealed packet health summary uses the same reviewed facts as the PDF', async () => {
   const fixture = install({
     documents: [
       healthDocument('pending', 'Coggins', '2026-10-01', { state: 'Needs Review' }),
-      healthDocument('reviewed', 'Coggins', '2026-09-01'),
+      packetSource('reviewed', 'Coggins', '2026-09-01'),
+      packetSource('not-selected', 'Coggins', '2026-09-20'),
     ],
+    attachmentBytes: await createSectionedPdf({ title: 'Test original', sections: [] }),
   });
-  const result = await call();
+  const result = await call({ documentIds: ['pending', 'reviewed'] });
   assert.equal(result.status, 200);
   const sealed = JSON.parse(result.body.seal.payload);
   assert.equal(sealed.health.lastCogginsDate, '2026-09-01');
