@@ -22,7 +22,7 @@ import {
   CommandList,
   CommandShortcut,
 } from '@/components/ui/command';
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { buyerFollowUpPath } from '@/lib/buyerRoutes';
 import {
   buildCommandEntries,
@@ -435,7 +435,7 @@ export function InteractionShell() {
       >
         {drawer ? (
           <SheetContent
-            className="right-drawer"
+            className="catalog right-drawer"
             side="right"
             aria-labelledby="right-drawer-title"
             onOpenAutoFocus={() => {
@@ -466,13 +466,13 @@ export function InteractionShell() {
               </dl>
             ) : null}
             {drawer.actions?.length ? (
-              <SheetFooter className="right-drawer__actions">
+              <div className="right-drawer__actions">
                 {drawer.actions.map((action) => (
-                  <Link key={action.path} className="button button--primary" to={action.path}>
+                  <Link key={action.path} to={action.path}>
                     {action.label}
                   </Link>
                 ))}
-              </SheetFooter>
+              </div>
             ) : null}
           </SheetContent>
         ) : null}

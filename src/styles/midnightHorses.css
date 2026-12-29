@@ -1,4 +1,15 @@
 @media screen {
+  .catalog .xb-roster .table-shell {
+    --muted: var(--xb-muted);
+    --table-label-size: 0.8125rem;
+  }
+  .catalog .xb-roster .data-table button.table-link {
+    min-width: 44px;
+    min-height: 44px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    color: var(--xb-brand);
+  }
   /* The original emblem is a quiet placeholder. An uploaded photo keeps its
    own framing and colour, including the inspection and retry controls. */
   .catalog.xb-night .xb-roster .xb-roster-tools {
@@ -16,7 +27,6 @@
     --table-surface: var(--xb-paper);
     --table-head: var(--xb-soft);
     --border: var(--xb-line);
-    --muted: var(--xb-muted);
     --muted-strong: var(--xbar-gunmetal);
     --text: var(--xb-ink);
     --blue: var(--xb-sky);

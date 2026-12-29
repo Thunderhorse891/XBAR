@@ -380,7 +380,7 @@ th {
   background: var(--table-head, #f1f6fb) !important;
   color: var(--muted) !important;
   border-color: var(--border) !important;
-  font-size: 0.68rem !important;
+  font-size: var(--table-label-size, 0.68rem) !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase;
 }

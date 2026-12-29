@@ -323,46 +323,82 @@ nav[aria-label='Mobile quick navigation'] a[aria-current='page'],
 
 /* Drawers, command palette, dialogs */
 
-.right-drawer {
-  width: min(460px, 100%) !important;
-  border-left: 1px solid rgba(100, 116, 139, 0.24) !important;
-  background:
-    linear-gradient(rgba(15, 23, 42, 0.026) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.022) 1px, transparent 1px),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(244, 248, 252, 0.96)) !important;
-  background-size:
-    58px 58px,
-    58px 58px,
-    auto !important;
-  color: var(--xbar-ink) !important;
-  box-shadow: -26px 0 90px rgba(15, 23, 42, 0.16) !important;
-}
+/* The sheet is portalled outside the workspace. Use the same day/night
+   roles as the roster and keep every action inside the sheet at any width. */
+.catalog.right-drawer {
+  --workspace-heading: var(--xb-ink);
+  width: min(460px, 100%);
+  padding-top: max(22px, env(safe-area-inset-top));
+  padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+  background: var(--xb-paper);
+  color: var(--xb-ink);
+  border-color: var(--xb-line);
+  box-shadow: var(--xb-shadow);
+  --cat-ring: 2px solid var(--xb-brand);
 
-.right-drawer__header {
-  border-bottom-color: rgba(100, 116, 139, 0.16) !important;
-}
-
-.right-drawer__header small,
-.right-drawer__facts dt {
-  color: var(--xbar-blue) !important;
-}
-
-.right-drawer__header h2,
-.right-drawer__facts dd {
-  color: var(--xbar-ink) !important;
-}
-
-.right-drawer__description {
-  color: var(--xbar-muted) !important;
-}
-
-.right-drawer__facts {
-  border-color: rgba(100, 116, 139, 0.18) !important;
-  background: rgba(100, 116, 139, 0.14) !important;
-}
-
-.right-drawer__facts div {
-  background: rgba(255, 255, 255, 0.76) !important;
+  & .right-drawer__header {
+    text-align: left;
+    border-color: var(--xb-line);
+    gap: 8px;
+    padding-right: 52px;
+  }
+  & .right-drawer__header small {
+    font-size: 0.75rem;
+    color: var(--xb-brand);
+  }
+  & .right-drawer__header h2 {
+    font: 700 1.625rem/1.12 var(--cat-sans);
+    letter-spacing: -0.035em;
+    color: var(--xb-ink);
+  }
+  & .right-drawer__description,
+  & .right-drawer__facts dt {
+    color: var(--xb-muted);
+    font-size: 0.875rem;
+  }
+  & .right-drawer__facts {
+    margin-block: 0 20px;
+    border: none;
+    border-bottom: 1px solid var(--xb-line);
+    border-radius: 0;
+    background: var(--xb-line);
+  }
+  & .right-drawer__facts div {
+    background: var(--xb-paper);
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    padding-inline: 0;
+    align-items: center;
+    gap: 12px;
+  }
+  & .right-drawer__facts dt {
+    font-weight: 500;
+    text-transform: none;
+  }
+  & .right-drawer__facts dd {
+    color: var(--xb-ink);
+  }
+  & .right-drawer__actions a,
+  & > button:last-child {
+    display: grid;
+    place-items: center;
+    min-height: 46px;
+    color: var(--xb-ink);
+    background: var(--xb-soft);
+    border-radius: 9px;
+    padding: 10px;
+    text-align: center;
+    font-weight: 600;
+    opacity: 1;
+  }
+  & .right-drawer__actions a:first-child {
+    background: var(--xb-sky);
+    color: var(--xb-midnight);
+  }
+  & .right-drawer__actions a:hover {
+    text-decoration: underline;
+  }
 }
 
 [role='dialog']:has(.command-palette__results) {

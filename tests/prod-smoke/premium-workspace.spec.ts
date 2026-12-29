@@ -69,6 +69,11 @@ test('desktop workspace preserves brand, horse creation and navigation', async (
   await setupWorkspace(page);
   await checkRanchMenu(page.locator('.xs-sidebar'));
   await expect(page.locator('.xs-hero__wm')).toHaveCount(0);
+  await expect(page.locator('.xs-shell.xb-night .ranch-home h1')).toHaveCSS('color', 'rgb(245, 249, 255)');
+  await noPageOverflow(page);
+  await screenshot(page, info, 'dashboard-midnight-desktop');
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Light mode', exact: true }).click();
   await expect(page.locator('.ranch-home h1')).toHaveCSS('color', 'rgb(23, 27, 32)');
   await expect(page.locator('.xs-ranchcard__name')).toHaveCSS('color', 'rgb(245, 242, 236)');
   await expect(page.locator('.xs-sidebar')).toHaveCSS('background-color', 'rgb(23, 27, 32)');
