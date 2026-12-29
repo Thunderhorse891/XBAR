@@ -233,7 +233,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                   : 'No tasks due in this view.'}
               </div>
             ) : (
-              filtered.map((t) => (
+              filtered.map((t, index) => (
                 <div
                   key={t.id}
                   className={`xs-task care-task-row${t.priority === 'Blocker' ? ' xs-task--blocker' : ''}`}
@@ -241,15 +241,20 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                   <StatusChip tone={priorityTone[t.priority]}>
                     {t.priority === 'Blocker' ? 'Cannot sell yet' : t.priority}
                   </StatusChip>
-                  <button
-                    type="button"
-                    className="xs-fieldbtn care-task-opener"
-                    aria-label={`Open task: ${t.title}`}
-                    onClick={() => setOpenTask(t)}
-                  >
-                    <span className="xs-task__title">{t.title}</span>
-                    <span className="xs-task__meta">{t.detail}</span>
-                  </button>
+                  <div className="xs-fieldbtn care-task-opener">
+                    <button
+                      type="button"
+                      className="xs-task__title"
+                      aria-label={`Open task: ${t.title}`}
+                      aria-describedby={`task-description-${index}`}
+                      onClick={() => setOpenTask(t)}
+                    >
+                      {t.title}
+                    </button>
+                    <span className="xs-task__meta" id={`task-description-${index}`}>
+                      {t.detail}
+                    </span>
+                  </div>
                   <div className="xs-task__right">
                     <span className="xs-task__due">{t.due}</span>
                     <button

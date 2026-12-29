@@ -44,6 +44,10 @@ import { readBrowserStorage, writeBrowserStorage } from '@/lib/browserStorage';
 import { WorkspaceIntro } from '@/components/WorkspaceIntro';
 import '@/styles/catalog.css';
 import '@/styles/skyWorkspace.css';
+import '@/styles/midnightWorkspace.css';
+import '@/styles/midnightHorses.css';
+import '@/styles/midnightRecords.css';
+import '@/styles/midnightOperations.css';
 import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 
 type NavItem = {
@@ -121,7 +125,7 @@ export default function MainLayout() {
   const location = useLocation();
   const [navigationOpen, setNavigationOpen] = useState(false);
 
-  const [night, setNight] = useState(() => readBrowserStorage('xbar-workspace-scheme') === 'night');
+  const [night, setNight] = useState(() => readBrowserStorage('xbar-workspace-scheme') !== 'day');
   const [intro, setIntro] = useState(
     () =>
       location.pathname === '/' && !introPlayed && window.matchMedia('(prefers-reduced-motion: no-preference)').matches,
@@ -290,7 +294,16 @@ export default function MainLayout() {
               </SheetContent>
             </Sheet>
             <NavLink className="xs-mobile-brand" to="/" aria-label="XBAR home">
-              <WorkspaceLogo night={night} />
+              {night ? (
+                <img
+                  src={import.meta.env.BASE_URL + 'brand/xbar-original-lockup-480.png'}
+                  alt="XBAR"
+                  width="480"
+                  height="270"
+                />
+              ) : (
+                <WorkspaceLogo night={false} />
+              )}
             </NavLink>
           </div>
 
@@ -300,10 +313,12 @@ export default function MainLayout() {
             type="button"
             className="xs-search"
             onClick={() => setCommandPaletteOpen(true)}
-            aria-label="Search horses, documents, buyers, and modules"
+            aria-label="Search horses, documents, buyers, and modules ⌘K"
           >
             <Search size={15} className="xs-search__icon" />
-            <span className="xs-search__input xs-search__placeholder">Search horses, documents, buyers…</span>
+            <span className="xs-search__input xs-search__placeholder">
+              Search horses, documents, buyers, and modules
+            </span>
             <kbd className="xs-search__kbd">⌘K</kbd>
           </button>
 
@@ -323,7 +338,7 @@ export default function MainLayout() {
             <button
               type="button"
               className="xs-iconbtn"
-              aria-label="Notifications"
+              aria-label={notifications > 0 ? 'Notifications · ' + notifications : 'Notifications'}
               onClick={() => navigate('/reminders')}
             >
               <Bell size={17} />
@@ -357,11 +372,11 @@ export default function MainLayout() {
                 <button
                   type="button"
                   className="xs-avatar"
-                  aria-label="Account menu"
+                  aria-label={accountInitials ? 'Account menu · ' + accountInitials : 'Account menu'}
                   title={cloudSession?.user?.email ?? 'Account'}
                   onClick={open}
                 >
-                  {accountInitials}
+                  <span aria-hidden="true">{accountInitials}</span>
                 </button>
               )}
             />
@@ -374,6 +389,7 @@ export default function MainLayout() {
             Respects prefers-reduced-motion. */}
         <main
           id="workspace"
+          data-workspace-view={location.pathname.replace(/\/$/, '')}
           tabIndex={-1}
           key={location.pathname}
           className={

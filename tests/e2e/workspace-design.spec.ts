@@ -5,7 +5,10 @@ test('signed-in workspace uses ranch data, the approved mark and an accessible, 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.addInitScript(() => {
+    localStorage.setItem('xbar-command-center-entry', 'true');
+    if (!localStorage.getItem('xbar-workspace-scheme')) localStorage.setItem('xbar-workspace-scheme', 'day');
+  });
   await page.goto('/app/setup');
   await page.getByLabel('Business name').fill('Redbud');
   await page.getByLabel('Ranch name').fill('Redbud Ranch');
@@ -43,7 +46,7 @@ test('signed-in workspace uses ranch data, the approved mark and an accessible, 
   );
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Dark mode' }).click();
-  await expect(page.locator('.xs-mobile-brand img')).toHaveAttribute('src', '/brand/xbar-night.jpg');
+  await expect(page.locator('.xs-mobile-brand img')).toHaveAttribute('src', '/brand/xbar-original-lockup-480.png');
   await page.reload();
   await expect(page.locator('.xs-shell.xb-night')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeInViewport();
@@ -125,4 +128,43 @@ test('Home keeps horse names visible below multiple priorities and packet activi
   for (const name of await names.all()) await expect(name).toBeInViewport({ ratio: 1 });
   await more.click();
   await expect(home.locator('.ranch-priority').last()).toBeVisible();
+});
+
+test('new devices carry the opening artwork into the workspace and can keep a daylight preference', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app/setup');
+  await page.getByLabel('Business name').fill('Prairie');
+  await page.getByLabel('Ranch name').fill('Prairie Bend Ranch');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.locator('.ranch-home')).toBeVisible();
+  const mark = page.locator('.xs-mobile-brand img');
+  await expect(mark).toHaveAttribute('src', '/brand/xbar-original-lockup-480.png');
+  await expect(page.locator('.xb-intro')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Prairie Bend Ranch' })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+  for (const [width, height] of [
+    [320, 667],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const name of ['Horses', 'Documents', 'Buyer Packet', 'Home']) {
+      const link = nav.getByRole('link', { name, exact: true });
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('main h1').first()).toBeVisible();
+      await expect(nav).toBeInViewport({ ratio: 1 });
+      await expect(mark).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Light mode' }).click();
+  await expect(mark).toHaveAttribute('src', '/brand/xbar-day.jpg');
+  await page.reload();
+  await expect(mark).toHaveAttribute('src', '/brand/xbar-day.jpg');
 });

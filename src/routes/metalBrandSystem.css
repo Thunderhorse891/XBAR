@@ -157,12 +157,12 @@ textarea:not(:where(.cat-work *, .catalog[role='dialog'] *)),
 
 thead:not(:where(.cat-work *, .catalog[role='dialog'] *)),
 th:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
-  background: linear-gradient(180deg, #f4f9fe, #eaf1f8) !important;
+  background: var(--table-head, linear-gradient(180deg, #f4f9fe, #eaf1f8)) !important;
   border-color: rgba(96, 124, 154, 0.26) !important;
 }
 
 tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
-  background: #ffffff !important;
+  background: var(--table-surface, #ffffff) !important;
 }
 
 tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)):hover {

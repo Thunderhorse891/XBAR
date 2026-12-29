@@ -1,4 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// The button names the action. Its adjacent description must remain
+// visible and announced, including after deferring or restoring a task.
+async function expectTaskDetail(opener: Locator, detail: string) {
+  await expect(opener.locator('..').locator('.xs-task__meta')).toBeVisible();
+  await expect(opener.locator('..').locator('.xs-task__meta')).toHaveText(detail);
+  await expect(opener).toHaveAccessibleDescription(detail);
+}
 
 async function setup(page: Page) {
   await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
@@ -150,7 +158,7 @@ test('changed or removed tasks stay closed when their previous source values ret
       useXbarStore.setState({ salesLeads });
     }, original);
     await expect(opener).toBeVisible();
-    await expect(opener).toContainText('Buyer follow-up');
+    await expectTaskDetail(opener, 'Buyer follow-up');
     await expect(drawer).not.toBeVisible();
   }
   await opener.click();
@@ -204,7 +212,7 @@ for (const { refuseCleanup, removeTask } of [
       { refuse: refuseCleanup, remove: removeTask },
     );
     if (removeTask) await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), savedKey)).toBe('{}');
-    else await expect(opener).toContainText('Source changed after snooze');
+    else await expectTaskDetail(opener, 'Source changed after snooze');
     if (refuseCleanup) {
       const notice = page.getByRole('status').filter({ hasText: 'Task preferences could not be verified.' });
       await expect(notice).toHaveCount(1);
@@ -216,7 +224,7 @@ for (const { refuseCleanup, removeTask } of [
       useXbarStore.setState({ salesLeads });
       dispatchEvent(new Event('focus'));
     }, original);
-    await expect(opener).toContainText('Buyer follow-up');
+    await expectTaskDetail(opener, 'Buyer follow-up');
     await expect(opener).toBeVisible();
     if (refuseCleanup) {
       await page.evaluate(() => {
@@ -309,6 +317,7 @@ test('long task text wraps on mobile and keyboard actions open the exact buyer',
   rows.slice(1).forEach((row, index) => expect(row.top).toBeGreaterThanOrEqual(rows[index].bottom));
   await page.screenshot({ path: info.outputPath('ranch-task-deferrals-mobile-list.png'), fullPage: true });
   const opener = page.getByRole('button', { name: 'Open task: Follow up with Due Buyer', exact: true });
+  await expect(opener).toHaveAccessibleDescription(/Long buyer notes must wrap/);
   await opener.focus();
   await opener.press('Enter');
   const drawer = page.getByRole('dialog', { name: 'Follow up with Due Buyer' });

@@ -179,6 +179,7 @@ export default function Dashboard() {
       </p>
     );
   const first = roster[0];
+  const lastSpace = ranchName.trimEnd().lastIndexOf(' ');
   return (
     <div className="cat-page ranch-home">
       <header className="xb-hero">
@@ -190,13 +191,23 @@ export default function Dashboard() {
               day: 'numeric',
             })}
           </div>
-          <h1 className="cat-title">{ranchName}</h1>
+          <h1 className="cat-title">
+            {lastSpace > 0 ? (
+              <>
+                {ranchName.slice(0, lastSpace + 1)}
+                <span>{ranchName.slice(lastSpace + 1)}</span>
+              </>
+            ) : (
+              ranchName
+            )}
+          </h1>
         </div>
         <Link
           className="xb-score"
           to="/documents"
           aria-label={
-            'Records health, ' +
+            (health.percent === null ? '—' : health.percent + '%') +
+            ' Records health, ' +
             (health.total ? health.current + ' of ' + health.total + ' active documents current' : 'no records yet')
           }
         >

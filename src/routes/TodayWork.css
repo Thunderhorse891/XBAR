@@ -13,12 +13,26 @@
   flex-direction: column;
   align-items: flex-start;
   height: auto;
-  min-height: 38px;
+  min-height: 44px;
+  position: relative;
   min-width: 0;
   padding: 8px 10px;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Keep the detail in the accessible description, with the entire row
+   available to tap even when the note wraps. */
+.care-task-opener button.xs-task__title {
+  min-height: 44px;
+  min-width: 44px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.care-task-opener button.xs-task__title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 @media (max-width: 640px) {
   .xs-task.care-task-row {
