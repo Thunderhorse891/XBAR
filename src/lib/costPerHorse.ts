@@ -305,7 +305,10 @@ function buildPriceRises(dated: DatedReceipt[], today: number): { rises: Supplie
      * spike that came back down is not where a rise began. The latest is
      * judged alone, so a rise that has come down is not current.
      */
-    const holds = (price: number, before: number) => (price - before) / before >= PRICE_RISE_THRESHOLD;
+    // Both unit prices can carry division error. Allow only floating-point
+    // noise at the threshold (e.g. $12 to $12.60), before rounding for display.
+    const holds = (price: number, before: number) =>
+      price - before >= before * (PRICE_RISE_THRESHOLD - 2 * Number.EPSILON);
     const heldFrom = (index: number) => {
       const before = priceBefore(index);
       if (!(before > 0)) return false;

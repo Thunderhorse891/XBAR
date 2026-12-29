@@ -92,7 +92,7 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
     lines.push('');
     lines.push(csvRow(['Supplier price rises']));
     lines.push(
-      csvRow(['Supplier', 'Product', 'Rise (%)', 'Was ($/unit)', 'Now ($/unit)', 'Extra cost since rise ($)']),
+      csvRow(['Supplier', 'Product', 'Rise (%)', 'Was ($/unit)', 'Now ($/unit)', 'Extra cost since rise ($)', 'Unit']),
     );
     for (const rise of summary.priceRises) {
       lines.push(
@@ -103,6 +103,7 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
           money(rise.baselineUnitPrice),
           money(rise.latestUnitPrice),
           money(rise.extraCost),
+          rise.unit,
         ]),
       );
     }

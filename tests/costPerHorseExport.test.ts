@@ -114,8 +114,10 @@ test('cost CSV includes supplier price rises when present', () => {
       ],
     }),
   );
-  assert.ok(csv.includes('"Supplier","Product","Rise (%)","Was ($/unit)","Now ($/unit)","Extra cost since rise ($)"'));
-  assert.ok(csv.includes('"Triple Crown Feed","Alfalfa hay","20","20","24","120"'));
+  assert.ok(
+    csv.includes('"Supplier","Product","Rise (%)","Was ($/unit)","Now ($/unit)","Extra cost since rise ($)","Unit"'),
+  );
+  assert.ok(csv.includes('"Triple Crown Feed","Alfalfa hay","20","20","24","120","bale"'));
 });
 
 test('cost CSV filename is dated and sortable', () => {

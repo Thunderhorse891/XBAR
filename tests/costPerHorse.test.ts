@@ -261,6 +261,20 @@ test('a supplier price rise is flagged against that supplier’s own last delive
   assert.equal(rise.risingSince, daysAgo(2));
 });
 
+test('the supplier threshold includes an exact five percent increase without rounding smaller rises up', () => {
+  const compare = (amount: number) =>
+    buildCostPerHorse({
+      horses: [horse('a')],
+      receipts: [
+        receipt({ amount: 12, quantity: 1, unit: 'bale', receiptDate: daysAgo(4) }),
+        receipt({ amount, quantity: 1, unit: 'bale', receiptDate: daysAgo(1) }),
+      ],
+      now: NOW,
+    }).priceRises;
+  assert.deepEqual(compare(12.59), []);
+  assert.equal(compare(12.6)[0]?.risePercent, 5);
+});
+
 test('a price that went up and stayed up is still flagged once the dearer deliveries are the recent history', () => {
   const summary = buildCostPerHorse({
     horses: [horse('a')],
