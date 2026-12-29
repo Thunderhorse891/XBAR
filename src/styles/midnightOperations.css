@@ -294,3 +294,47 @@
     }
   }
 }
+
+.xs-fchips.care-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.care-filters .xs-fchip {
+  min-height: 44px;
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+.care-register .xs-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.care-register .xs-table :is(td, th) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.45;
+}
+.care-register .xs-table :is(td, th):last-child {
+  width: 38%;
+  text-align: right;
+}
+.care-register .xs-table td a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  max-width: 100%;
+  font-weight: 600;
+}
+.care-register .xs-table .xs-muted {
+  margin-top: 4px;
+}
+
+@media screen {
+  .catalog [data-workspace-view='/health-care'] .care-scope {
+    color: var(--xb-brand);
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    text-decoration: underline;
+  }
+}

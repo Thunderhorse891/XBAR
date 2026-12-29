@@ -125,7 +125,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
     });
     pushToast({
       title: kind === 'dismiss' ? 'Dismissed today' : 'Task snoozed',
-      message: `Hidden on this browser until ${formatDateLabel(`${until}T12:00:00`)}. The linked work is still due.`,
+      message: `Hidden on this browser until ${formatDateLabel(`${until}T12:00:00`)}. The linked record is unchanged.`,
       tone: 'success',
     });
   };
@@ -152,7 +152,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
       <PageHead
         eyebrow="Daily work"
         title="Care Tasks"
-        subtitle="Documents to finish, care that's due, and buyer follow-ups due today or earlier. Deferrals are saved on this browser only."
+        subtitle="Check care records, dated reminders, unfinished documents and buyer follow-ups. Deferrals are saved on this browser only."
         actions={
           <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
             Add Horse
@@ -256,7 +256,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                     </span>
                   </div>
                   <div className="xs-task__right">
-                    <span className="xs-task__due">{t.due}</span>
+                    <span className="xs-task__due">{t.due ?? 'No date'}</span>
                     <button
                       type="button"
                       className="xs-quickbtn"
@@ -305,7 +305,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
               <StatusChip tone={priorityTone[open.priority]}>
                 {open.priority === 'Blocker' ? 'Cannot sell yet' : open.priority}
               </StatusChip>
-              <span className="xs-chip xs-chip--neutral">Due {open.due}</span>
+              <span className="xs-chip xs-chip--neutral">{open.due ? `Due ${open.due}` : 'No date on file'}</span>
             </div>
             <p className="xs-muted">{open.detail}</p>
             <p className="xs-muted">

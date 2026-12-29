@@ -17,7 +17,7 @@ export type CareTask = {
   linkedName: string;
   actionLabel: string;
   to: string;
-  due: string;
+  due?: string;
 };
 
 export function buildCareTasks(
@@ -57,21 +57,29 @@ export function buildCareTasks(
     ),
   );
   buildCareBoardRows(horses, documents, expenseReceipts, now).forEach((row) => {
-    const due = row.signals.filter((signal) => signal.status === 'due');
-    if (!due.length) return;
+    const open = row.signals.filter((signal) => signal.status === 'due');
+    if (!open.length) return;
+    // The board also flags gaps in evidence. Keep one stable task per horse
+    // and preserve the source ordering used by existing snooze revisions.
+    const dated = open.filter((signal) => signal.dueDate && isCalendarDay(signal.dueDate));
+    const missing = open.filter((signal) => !dated.includes(signal));
+    const due = dated.map((signal) => signal.dueDate!).sort()[0];
+    const detail: string[] = dated.map((signal) => signal.label);
+    if (missing.length)
+      detail.push((due ? 'Check records for ' : '') + missing.map((signal) => signal.label).join(', '));
     add(
       {
         id: `care-${row.horseId}`,
-        title: `Care due — ${row.horseName}`,
-        detail: due.map((signal) => signal.label).join(' · '),
+        title: `${due ? 'Care due' : 'Check care records'} — ${row.horseName}`,
+        detail: detail.join(' · '),
         category: 'Care',
-        priority: 'High',
+        priority: due ? 'High' : 'Normal',
         linkedName: row.horseName,
         actionLabel: 'Open linked record',
         to: `/horses/${encodeURIComponent(row.horseId)}`,
-        due: due[0].dueDate ?? 'Today',
+        due,
       },
-      due.map((signal) => [signal.key, signal.dueDate ?? '', signal.detail]),
+      open.map((signal) => [signal.key, signal.dueDate ?? '', signal.detail]),
     );
   });
   documents

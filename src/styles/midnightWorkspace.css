@@ -160,6 +160,7 @@
   }
   .catalog.xb-night .xb-packet > span:first-of-type {
     gap: 9px;
+    min-width: 0;
   }
   .catalog.xb-night .xb-packet .xb-sheets,
   .catalog.xb-night .xb-sheets > span {
@@ -243,5 +244,18 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@media screen {
+  .catalog .ranch-home .xb-build {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .catalog .ranch-home .xb-build svg {
+    flex-shrink: 0;
+  }
+  .catalog:not(.xb-night) .ranch-home .xb-packet > span:first-of-type {
+    width: 60%;
   }
 }

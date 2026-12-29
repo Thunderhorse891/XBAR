@@ -61,7 +61,7 @@ export default function Reminders() {
     return (filter === 'All' || reminder.kind === filter) && (!normalized || haystack.includes(normalized));
   });
 
-  const careCount = reminders.filter((reminder) => reminder.kind === 'Care').length;
+  const careCount = reminders.filter((reminder) => reminder.kind === 'Care' && reminder.urgency === 'Due').length;
   const ownershipCount = reminders.filter((reminder) => reminder.kind === 'Ownership').length;
   const filters: ReminderFilter[] = ['All', 'Care', 'Ownership', 'Documents', 'Sales'];
 
@@ -100,7 +100,7 @@ export default function Reminders() {
           </small>
           <div className="ops-hero__mini-grid">
             <div>
-              <span>Care</span>
+              <span>Care due</span>
               <b>{careCount}</b>
             </div>
             <div>
@@ -326,7 +326,9 @@ export default function Reminders() {
                       onClick={() => navigate(reminder.route)}
                     >
                       {reminder.kind === 'Care'
-                        ? 'Add care event'
+                        ? reminder.dueDate
+                          ? 'Add care event'
+                          : 'Check records'
                         : reminder.kind === 'Ownership'
                           ? 'Review transfer'
                           : reminder.kind === 'Documents'

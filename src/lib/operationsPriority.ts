@@ -1,3 +1,4 @@
+import { isCalendarDay } from './taskDeferrals.js';
 import { buyerFollowUpPath } from './buyerRoutes.js';
 import type { CareBoardRow, TransferGapRow } from './dashboardOps.js';
 import type { DocumentRecord, SalesLead } from '../types/xbar.js';
@@ -56,23 +57,27 @@ export function buildOperationsPriorities(input: PriorityInput, now = new Date()
     ...input.careRows.flatMap((row) =>
       row.signals
         .filter((signal) => signal.status !== 'clear')
-        .map((signal) =>
-          withPriority(
+        .map((signal) => {
+          const dueDate = signal.dueDate && isCalendarDay(signal.dueDate) ? signal.dueDate : undefined;
+          const due = signal.status === 'due' && Boolean(dueDate);
+          return withPriority(
             {
               id: `care-${row.horseId}-${signal.key}`,
               kind: 'Care',
-              urgency: signal.status === 'due' ? 'Due' : 'Watch',
-              title: `${signal.label} for ${row.horseName}`,
+              urgency: due ? 'Due' : 'Watch',
+              title: dueDate
+                ? `${signal.label} for ${row.horseName}`
+                : `Check ${signal.label} records for ${row.horseName}`,
               horseId: row.horseId,
               horseName: row.horseName,
-              dueDate: signal.dueDate,
+              dueDate,
               detail: signal.detail,
-              route: `/medical?horse=${row.horseId}`,
+              route: `/medical?horse=${encodeURIComponent(row.horseId)}`,
             },
             now,
-            signal.status === 'due' ? 8 : 0,
-          ),
-        ),
+            due ? 8 : 0,
+          );
+        }),
     ),
     ...input.transferRows.map((gap) =>
       withPriority(

@@ -57,7 +57,7 @@ export default function Dashboard() {
       buildRanchPriorities({ horses, documents, ownershipRecords, today: dayKey, salesLeads, canUpload, canReview }),
     [horses, documents, ownershipRecords, dayKey, salesLeads, canUpload, canReview],
   );
-  const { queue, gaps, care, transfers, nextUploads } = useMemo(() => {
+  const { queue, gaps, care, reviewCount, transfers, nextUploads } = useMemo(() => {
     const current = documentsForReview(documents, horses);
     const queue = current.filter((doc) => doc.state === 'Needs Review' || doc.state === 'Matched');
     const byHorse = new Map<string, typeof current>();
@@ -76,11 +76,13 @@ export default function Dashboard() {
       const missing = actions.find((action) => action.intent === 'upload');
       if (missing) nextUploads.set(horse.id, missing);
     }
-    const care = buildCareBoardRows(roster, current, expenseReceipts, new Date(dayKey + 'T12:00:00')).filter((row) =>
-      row.signals.some((signal) => signal.status === 'due'),
+    const careBoard = buildCareBoardRows(roster, current, expenseReceipts, new Date(dayKey + 'T12:00:00'));
+    const care = careBoard.filter((row) =>
+      row.signals.some((signal) => signal.status === 'due' && signal.dueDate),
     ).length;
+    const reviewCount = careBoard.filter((row) => row.signals.some((signal) => !signal.dueDate)).length;
     const transfers = buildTransferGapRows(roster, ownershipRecords, current).length;
-    return { queue, gaps, care, transfers, nextUploads };
+    return { queue, gaps, care, reviewCount, transfers, nextUploads };
   }, [documents, horses, roster, ownershipRecords, expenseReceipts, dayKey]);
   // The money story on the front door — same honest engine as the Money view, so
   // the Dashboard and /financials never disagree. These are all ungated figures
@@ -179,6 +181,8 @@ export default function Dashboard() {
       </p>
     );
   const first = roster[0];
+  // Only hand off an identity when the owner has one active horse and can build.
+  const packetHorse = canSell && roster.length === 1 ? first : null;
   const lastSpace = ranchName.trimEnd().lastIndexOf(' ');
   return (
     <div className="cat-page ranch-home">
@@ -318,12 +322,16 @@ export default function Dashboard() {
           )}
           {canSell && first && <PacketActivity roster={roster} />}
           {first && (
-            <Link className="xb-facade xb-packet" to={'/sale-packets?horse=' + encodeURIComponent(first.id)}>
+            <Link
+              className="xb-facade xb-packet"
+              to={packetHorse ? '/sale-packets?horse=' + encodeURIComponent(packetHorse.id) : '/sale-packets'}
+            >
               <WorkspaceWave />
               <span>
                 Buyer packet
                 <span className="xb-build">
-                  {canSell ? 'Build packet' : 'View packets'} <ArrowRight size={16} aria-hidden />
+                  {!canSell ? 'View packets' : packetHorse ? 'Build packet for ' + packetHorse.name : 'Choose a horse'}{' '}
+                  <ArrowRight size={16} aria-hidden />
                 </span>
               </span>
               <span className="xb-sheets" aria-hidden>
@@ -334,7 +342,7 @@ export default function Dashboard() {
                     width="480"
                     height="270"
                   />
-                  <b>{first.name}</b>
+                  <b>{packetHorse?.name ?? 'Buyer packet'}</b>
                   <i />
                   <i />
                 </span>
@@ -366,22 +374,27 @@ export default function Dashboard() {
             )}
           </section>
           {actions}
-          {roster.length > 0 && (
+          {(gaps > 0 || care > 0 || reviewCount > 0 || transfers > 0) && (
             <section className="ranch-tasks" aria-labelledby="task-title">
               <div className="ranch-heading">
                 <h2 id="task-title">Ranch tasks</h2>
               </div>
               {[
                 { label: 'Missing documents or review', count: gaps, path: '/horses?documents=missing' },
-                { label: 'Care due', count: care, path: '/health-care' },
+                { label: 'Care due', count: care, path: '/health-care?filter=Due&scope=active' },
+                { label: 'Check care records', count: reviewCount, path: '/health-care?filter=Review&scope=active' },
                 { label: 'Ownership gaps', count: transfers, path: '/ownership-chain' },
-              ].map(({ label, count, path }) => (
-                <button key={path} type="button" onClick={() => navigate(path)}>
-                  {label}
-                  <span>{count}</span>
-                  <ChevronRight aria-hidden size={17} />
-                </button>
-              ))}
+              ]
+                .filter((item) => item.count > 0)
+                .map(({ label, count, path }) => (
+                  <button key={path} type="button" onClick={() => navigate(path)}>
+                    {label}
+                    <span>
+                      {count} {count === 1 ? 'horse' : 'horses'}
+                    </span>
+                    <ChevronRight aria-hidden size={17} />
+                  </button>
+                ))}
             </section>
           )}
 

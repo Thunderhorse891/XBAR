@@ -1126,7 +1126,7 @@ export default function Horses() {
                         <button
                           type="button"
                           className="table-link"
-                          aria-label={`Open ${horse.name} horse record`}
+                          aria-label={`Quick review ${horse.name}`}
                           title="Press Enter to open. Press Shift+F10 for actions."
                         >
                           {horse.name}

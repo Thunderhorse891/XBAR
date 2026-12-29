@@ -44,6 +44,7 @@ test('signed-in workspace uses ranch data, the approved mark and an accessible, 
     'href',
     '/app/sale-packets?horse=' + encodeURIComponent(id),
   );
+  await expect(home.locator('.xb-packet')).toHaveAccessibleName(/Build packet for North Star/i);
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Dark mode' }).click();
   await expect(page.locator('.xs-mobile-brand img')).toHaveAttribute('src', '/brand/xbar-original-lockup-480.png');
@@ -128,6 +129,21 @@ test('Home keeps horse names visible below multiple priorities and packet activi
   for (const name of await names.all()) await expect(name).toBeInViewport({ ratio: 1 });
   await more.click();
   await expect(home.locator('.ranch-priority').last()).toBeVisible();
+  const pick = home.getByRole('link', { name: /Buyer packet.*Choose a horse/i });
+  await expect(pick).toHaveAttribute('href', '/app/sale-packets');
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    store.setState({ horses: [...store.getState().horses].reverse() });
+  });
+  await expect(pick).toHaveAttribute('href', '/app/sale-packets');
+  await pick.click();
+  const picker = page.getByRole('combobox', { name: 'Selected horse' });
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('option')).toHaveCount(4);
+  await picker.selectOption({ label: 'RIVER SONG' });
+  await expect(page.getByRole('heading', { name: /^River Song$/i })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('new devices carry the opening artwork into the workspace and can keep a daylight preference', async ({
