@@ -1,4 +1,5 @@
 import { ASSET_CATEGORIES, HORSE_SEGMENTS } from '@/lib/recordOptions';
+import { medicalEventTypes as MEDICAL_EVENT_TYPES } from '@/features/health/constants';
 import { documentIntakeDisclosure } from '@/features/documents/constants';
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -177,17 +178,6 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Travel',
 ];
 // Receipts bought by the unit, whose price per unit Costs tracks per supplier.
-const MEDICAL_EVENT_TYPES: MedicalEventType[] = [
-  'Vet visit',
-  'Vaccine',
-  'Coggins',
-  'Injury',
-  'Dental',
-  'Deworming',
-  'Treatment',
-  'Historical note',
-];
-
 const LEAD_CHANNELS: SalesLead['channel'][] = ['Site Inquiry', 'Referral', 'Facebook', 'Instagram'];
 const DOCUMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic';
 
@@ -246,6 +236,7 @@ export function GlobalCreateDrawer() {
   const [context, setContext] = useState(() => captureCreateContext(request));
   const submitting = useRef(false);
   const beforeSave = useRef<WorkspacePersistReceipt | null>(null);
+  const drafts = useRef(new Map<string, Record<string, string>>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -256,6 +247,7 @@ export function GlobalCreateDrawer() {
   // Every new opener starts a fresh draft. A completed older request must not
   // close or clear a newer drawer, even if both have the same action label.
   useEffect(() => {
+    drafts.current.clear();
     setContext(captureCreateContext(request));
     setF({});
     setFiles([]);
@@ -518,6 +510,7 @@ export function GlobalCreateDrawer() {
       return;
     }
     const result = addBreedingEvent(selectedHorseId, {
+      remindOn: f.remindOn,
       title,
       body: notes,
       author: actor,
@@ -574,7 +567,17 @@ export function GlobalCreateDrawer() {
     );
   };
 
-  const horsePicker = <Pick label="Horse" value={selectedHorseId} onChange={set('horseId')} options={horseOptions} />;
+  function pickHorse(id: string) {
+    if (action !== 'Add Breeding Record' && action !== 'Add Health Record') {
+      set('horseId')(id);
+      return;
+    }
+    if (busy || submitting.current || selectedHorseId === id) return;
+    drafts.current.set(selectedHorseId, f);
+    setF({ ...drafts.current.get(id), horseId: id });
+    setFormError('');
+  }
+  const horsePicker = <Pick label="Horse" value={selectedHorseId} onChange={pickHorse} options={horseOptions} />;
 
   // Horse-scoped actions need a horse on record first — offer the real next
   // step instead of a dead form.
@@ -725,6 +728,7 @@ export function GlobalCreateDrawer() {
           {horsePicker}
           <Text label="Title" placeholder="e.g. Preg check — 45 days" value={f.title ?? ''} onChange={set('title')} />
           <Text label="Date" type="date" value={f.date ?? todayIso()} onChange={set('date')} />
+          <Text label="Remind me on (optional)" type="date" value={f.remindOn ?? ''} onChange={set('remindOn')} />
           <Area
             label="Notes"
             placeholder="Stallion, result, vet, next step…"

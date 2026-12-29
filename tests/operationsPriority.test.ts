@@ -66,7 +66,9 @@ function priorities() {
 test('daily briefing ranks ownership and overdue work first', () => {
   const result = priorities();
   assert.equal(result.top[0]?.kind, 'Ownership');
-  assert.equal(result.overdueCount, 3);
+  // Only the Coggins and buyer have missed deadlines. Uploading a file does not set one.
+  assert.equal(result.overdueCount, 2);
+  assert.equal(result.items.find((item) => item.kind === 'Documents')?.timing, 'Unscheduled');
   assert.equal(result.dueCount, 4);
 });
 test('overdue sales follow-ups become due even when the lead is new', () => {
@@ -83,4 +85,33 @@ test('future new leads stay clear until their follow-up approaches', () => {
     result.top.some((item) => item.id === 'sale-lead-later'),
     false,
   );
+});
+
+test('file receipt and buyer contact dates are history, never deadlines', () => {
+  const result = buildOperationsPriorities(
+    {
+      careRows: [],
+      transferRows: [],
+      horseNames: {},
+      documents: [
+        {
+          ...documentBase,
+          id: 'scan/2',
+          title: 'Registration',
+          type: 'Registration',
+          state: 'Needs Review',
+          uploadedAt: '2025-05-01',
+        },
+      ],
+      salesLeads: [{ ...leadBase, id: 'lead', name: 'Test', stage: 'Offer' }],
+    },
+    now,
+  );
+  assert.equal(result.overdueCount, 0);
+  assert.ok(result.items.every((item) => item.timing === 'Unscheduled'));
+  assert.equal(
+    result.items.find((item) => item.kind === 'Documents')?.route,
+    '/documents?stage=Review&document=scan%2F2',
+  );
+  assert.equal(priorities().top[0]?.route, '/ownership?horse=horse-1');
 });

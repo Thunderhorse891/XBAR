@@ -41,7 +41,7 @@ export type ProcessingState = 'Queued' | 'Needs Review' | 'Matched' | 'Ready' | 
 export type Severity = 'low' | 'medium' | 'high';
 
 export type MedicalEventType =
-  'Vet visit' | 'Vaccine' | 'Coggins' | 'Injury' | 'Dental' | 'Deworming' | 'Treatment' | 'Historical note';
+  'Vet visit' | 'Vaccine' | 'Coggins' | 'Injury' | 'Dental' | 'Deworming' | 'Farrier' | 'Treatment' | 'Historical note';
 
 export type TransferStatus = 'Clear' | 'Pending Signatures' | 'AQHA Review' | 'Attention Required';
 
@@ -238,6 +238,9 @@ export interface BreedingRecordDetails {
 }
 
 export interface TimelineEvent {
+  /** Operator reminders are independent of medical, pregnancy and foaling outcomes. */
+  remindOn?: string;
+  reminderReviewedFor?: string;
   /** Absent on legacy records: completion is unconfirmed. */
   completionState?: 'planned' | 'completed';
   id: string;

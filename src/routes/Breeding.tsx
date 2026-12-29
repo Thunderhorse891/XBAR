@@ -1,5 +1,7 @@
+import { useTimelineWrite } from '@/features/health/useTimelineWrite';
 import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { BriefingRecord } from '@/components/BriefingRecord';
 import { CommandBrief } from '@/components/CommandBrief';
 import { ConfirmActionDialog } from '@/components/ConfirmActionDialog';
 import { ContextMenu } from '@/components/ContextMenu';
@@ -9,7 +11,7 @@ import { MetricCard, Panel, Pill } from '@/components/app-ui';
 import { requestFeatureUpgrade } from '@/store/useUpgradeStore';
 import { buildBreedingRevenueProfile, emptyBreedingEconomics } from '@/lib/breedingRevenue';
 import { buildBreedingProgram, type MareStatus } from '@/lib/breedingIntelligence';
-import { formatCompactCurrency, formatDateLabel } from '@/lib/format';
+import { localIsoDate, formatCompactCurrency, formatDateLabel } from '@/lib/format';
 import { breedingRevenueGate } from '@/lib/subscriptionGates';
 import { useCloudStore } from '@/store/useCloudStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -18,6 +20,7 @@ import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
 
 export default function Breeding() {
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const horses = useXbarStore((state) => state.horses);
   const documents = useXbarStore((state) => state.documents);
@@ -36,7 +39,7 @@ export default function Breeding() {
     workspaceProfile.defaultOwnerName ||
     'Ranch Staff';
   const canManageBreeding = useCurrentRoleCapability('manageBreeding');
-  const breedingHorses = horses.filter((horse) => horse.segment === 'Stud' || horse.sex === 'Mare');
+  const breedingHorses = horses.filter((horse) => !horse.archive && (horse.segment === 'Stud' || horse.sex === 'Mare'));
   const breedingDocs = documents.filter((document) => document.type === 'Breeding Contract');
   const [selectedHorseId, setSelectedHorseId] = useState(breedingHorses[0]?.id ?? '');
   const selectedHorse = breedingHorses.find((horse) => horse.id === selectedHorseId);
@@ -50,7 +53,19 @@ export default function Breeding() {
     mareProductionValue: String(initialEconomics.mareProductionValue),
     foalProjectedValue: String(initialEconomics.foalProjectedValue),
   });
+  const { saving, write } = useTimelineWrite('breedingTimeline');
+  const drafts = useRef(
+    new Map<string, { eventTitle: string; eventBody: string; eventDate: string; remindOn: string }>(),
+  );
   function selectHorse(horseId: string) {
+    if (saving || horseId === selectedHorseId) return;
+    drafts.current.set(selectedHorseId, { eventTitle, eventBody, eventDate, remindOn });
+    const draft = drafts.current.get(horseId);
+    setEventBody(draft?.eventBody ?? '');
+    setEventDate(draft?.eventDate ?? localIsoDate());
+    setEventError('');
+    setEventTitle(draft?.eventTitle ?? 'Breeding milestone');
+    setRemindOn(draft?.remindOn ?? '');
     const horse = breedingHorses.find((item) => item.id === horseId);
     const values = { ...emptyBreedingEconomics, ...horse?.breedingEconomics };
     setSelectedHorseId(horseId);
@@ -64,7 +79,8 @@ export default function Breeding() {
   }
   const [eventTitle, setEventTitle] = useState('Breeding milestone');
   const [eventBody, setEventBody] = useState('');
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(() => localIsoDate());
+  const [remindOn, setRemindOn] = useState('');
   const [eventError, setEventError] = useState('');
   const [milestoneQuery, setMilestoneQuery] = useState('');
   const [pendingDelete, setPendingDelete] = useState<{ horseId: string; eventId: string; horseName: string } | null>(
@@ -92,6 +108,7 @@ export default function Breeding() {
       ]
     : [];
 
+  if (params.has('event')) return <BriefingRecord section="breeding" />;
   return (
     <>
       <CommandBrief
@@ -481,7 +498,7 @@ export default function Breeding() {
                 onChange={(event) => {
                   selectHorse(event.target.value);
                 }}
-                disabled={!canManageBreeding}
+                disabled={!canManageBreeding || saving}
               >
                 <option value="">Select horse</option>
                 {breedingHorses.map((horse) => (
@@ -498,7 +515,17 @@ export default function Breeding() {
                 type="date"
                 value={eventDate}
                 onChange={(event) => setEventDate(event.target.value)}
-                disabled={!canManageBreeding}
+                disabled={!canManageBreeding || saving}
+              />
+            </label>
+            <label className="field-stack">
+              <span className="field-label">Remind me on (optional)</span>
+              <input
+                className="field-input"
+                type="date"
+                value={remindOn}
+                onChange={(e) => setRemindOn(e.target.value)}
+                disabled={!canManageBreeding || saving}
               />
             </label>
             <label className="field-stack field-stack--wide">
@@ -510,7 +537,7 @@ export default function Breeding() {
                   setEventTitle(event.target.value);
                   setEventError('');
                 }}
-                disabled={!canManageBreeding}
+                disabled={!canManageBreeding || saving}
               />
             </label>
             <label className="field-stack field-stack--wide">
@@ -523,40 +550,38 @@ export default function Breeding() {
                   setEventBody(event.target.value);
                   setEventError('');
                 }}
-                disabled={!canManageBreeding}
+                disabled={!canManageBreeding || saving}
               />
             </label>
           </div>
+          {saving && <div role="status">Saving on this device…</div>}{' '}
           {eventError ? <div className="field-error">{eventError}</div> : null}
           <div className="inline-actions">
             <button
               className="button button--primary button--compact"
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!selectedHorse || !eventTitle.trim() || !eventBody.trim() || !eventDate.trim()) {
                   setEventError('Horse, date, milestone, and note are required.');
                   return;
                 }
 
-                const result = addBreedingEvent(selectedHorseId, {
-                  title: eventTitle,
-                  body: eventBody,
-                  author: currentUserName,
-                  date: eventDate,
-                });
-
-                pushToast({
-                  title: result.ok ? 'Breeding event added' : 'Breeding event blocked',
-                  message: result.message,
-                  tone: result.ok ? 'success' : 'error',
-                });
-
-                if (result.ok) {
+                const added = await write(selectedHorseId, 'Breeding event added', () =>
+                  addBreedingEvent(selectedHorseId, {
+                    title: eventTitle,
+                    body: eventBody,
+                    author: currentUserName,
+                    date: eventDate,
+                    remindOn,
+                  }),
+                );
+                if (added) {
                   setEventBody('');
+                  setRemindOn('');
                   setEventError('');
                 }
               }}
-              disabled={!canManageBreeding}
+              disabled={!canManageBreeding || saving}
             >
               Save breeding event
             </button>

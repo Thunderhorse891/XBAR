@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { HeartPulse, Plus } from 'lucide-react';
 import { ActionButton, Card, PageHead, StatusChip } from '@/components/saas';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
+import { documentsForReview } from '@/features/documents/review';
+import { useDayKey } from '@/hooks/useDayKey';
 import { buildCareBoardRows } from '@/lib/dashboardOps';
 import type { CareSignalStatus } from '@/lib/dashboardOps';
 
@@ -16,14 +18,24 @@ const STATUS_LABEL: Record<CareSignalStatus, string> = { due: 'Due', watch: 'Wat
 export default function HealthCare() {
   const navigate = useNavigate();
   const openQuickCreate = useUiStore((s) => s.openQuickCreate);
-  const horses = useXbarStore((s) => s.horses);
+  const [params] = useSearchParams();
+  const day = useDayKey();
+  const allHorses = useXbarStore((s) => s.horses);
+  const activeOnly = params.get('scope') === 'active';
+  const horses = useMemo(() => (activeOnly ? allHorses.filter((h) => !h.archive) : allHorses), [allHorses, activeOnly]);
   const documents = useXbarStore((s) => s.documents);
   const expenseReceipts = useXbarStore((s) => s.expenseReceipts);
-  const [f, setF] = useState<string>('All');
+  const [f, setF] = useState<string>(() => (params.get('filter') === 'Due' ? 'Due' : 'All'));
 
   const careRows = useMemo(
-    () => buildCareBoardRows(horses, documents, expenseReceipts),
-    [horses, documents, expenseReceipts],
+    () =>
+      buildCareBoardRows(
+        horses,
+        documentsForReview(documents, allHorses),
+        expenseReceipts,
+        new Date(day + 'T12:00:00'),
+      ),
+    [horses, allHorses, documents, expenseReceipts, day],
   );
 
   const rows = useMemo(() => {
@@ -147,6 +159,11 @@ export default function HealthCare() {
         </Card>
       </div>
 
+      {activeOnly && (
+        <Link className="briefing-back" to="/health-care">
+          Active horses only · Include archived horses
+        </Link>
+      )}
       <div className="xs-fchips">
         {FILTERS.map((x) => (
           <button

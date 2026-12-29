@@ -96,6 +96,8 @@ import type {
   WorkspaceInvitationRecord,
 } from '@/types/xbar';
 import type { BuyerRoomEvent, DocumentRecord, SalePacketBuild, SubscriptionProfile } from '@/types/xbar';
+import { breedingReminderDay } from '@/lib/ranchPriorities';
+import { isCalendarDay } from '@/lib/taskDeferrals';
 import { medicalCompletionUpdates, reconcileVetVisit, validateMedicalCompletion } from '@/lib/medicalEvidence';
 import { proposeHorseNameRepairs } from '@/lib/horseNameRepair';
 import type { XbarStore } from '@/store/xbarStoreTypes';
@@ -2461,8 +2463,9 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Medical events need a type, title, note, owner, and date.' };
         }
 
-        if (!get().horses.some((horse) => horse.id === horseId)) {
-          return { ok: false, message: 'Horse record not found for this medical event.' };
+        const targets = get().horses.filter((horse) => horse.id === horseId);
+        if (!horseId || targets.length !== 1 || targets[0]?.archive) {
+          return { ok: false, message: 'Select one active horse for this event.' };
         }
 
         const completionState = event.completionState ?? 'completed';
@@ -2504,17 +2507,24 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Breeding events need a title, note, owner, and date.' };
         }
 
-        if (!get().horses.some((horse) => horse.id === horseId)) {
-          return { ok: false, message: 'Horse record not found for this breeding event.' };
+        const targets = get().horses.filter((horse) => horse.id === horseId);
+        if (!horseId || targets.length !== 1 || targets[0]?.archive) {
+          return { ok: false, message: 'Select one active horse for this event.' };
         }
 
-        const nextEvent = createTimelineEvent({
-          title: event.title,
-          summary: event.body,
-          owner: event.author,
-          date: event.date,
-          category: 'Breeding',
-        });
+        if (!isCalendarDay(event.date)) return { ok: false, message: 'Check the breeding event date.' };
+        if (event.remindOn && !isCalendarDay(event.remindOn))
+          return { ok: false, message: 'Check the breeding reminder date.' };
+        const nextEvent = {
+          ...createTimelineEvent({
+            title: event.title,
+            summary: event.body,
+            owner: event.author,
+            date: event.date,
+            category: 'Breeding',
+          }),
+          ...(event.remindOn ? { remindOn: event.remindOn } : {}),
+        };
 
         set((state) => ({
           horses: state.horses.map((horse) =>
@@ -2529,6 +2539,45 @@ export const useXbarStore = create<XbarStore>()(
         }));
 
         return { ok: true, message: 'Breeding event added.', id: nextEvent.id };
+      },
+      reviewBreedingReminder: (horseId, eventId, expectedDay) => {
+        const state = get();
+        const denied = requireRoleCapability(state.currentRole, 'manageBreeding');
+        if (denied) return { ok: false, message: denied };
+        const matches = state.horses.filter((h) => h.id === horseId);
+        const horse = horseId && matches.length === 1 && !matches[0]?.archive ? matches[0] : undefined;
+        const events = horse?.breedingTimeline.filter((e) => e.id === eventId);
+        const event = events?.length === 1 ? events[0] : undefined;
+        if (
+          !horse ||
+          !event ||
+          !expectedDay ||
+          breedingReminderDay(event) !== expectedDay ||
+          event.reminderReviewedFor === expectedDay
+        )
+          return { ok: false, message: 'This reminder changed. Reopen it from Home.' };
+        const reviewed = { ...event, reminderReviewedFor: expectedDay };
+        const audit = createAuditEvent({
+          actor: state.currentRole,
+          action: 'updated',
+          entityType: 'breeding',
+          entityId: eventId,
+          summary: 'Breeding reminder reviewed',
+          context: { horseId, reminderDate: expectedDay },
+        });
+        set({
+          horses: state.horses.map((h) =>
+            h !== horse
+              ? h
+              : {
+                  ...h,
+                  breedingTimeline: h.breedingTimeline.map((e) => (e === event ? reviewed : e)),
+                  activity: h.activity.map((e) => (e.id === eventId && e.category === 'Breeding' ? reviewed : e)),
+                },
+          ),
+          auditEvents: [audit, ...state.auditEvents].slice(0, 500),
+        });
+        return { ok: true, message: 'Breeding reminder reviewed.', id: eventId };
       },
       updateBreedingEconomics: (horseId, economics) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'manageBreeding');
@@ -2842,10 +2891,13 @@ export const useXbarStore = create<XbarStore>()(
       updateMedicalEvent: (horseId, eventId, patch) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'manageMedical');
         if (deniedMessage) return { ok: false, message: deniedMessage };
-        const existing = get()
-          .horses.find((horse) => horse.id === horseId)
-          ?.medicalTimeline.find((event) => event.id === eventId);
-        if (!existing) return { ok: false, message: 'Medical event not found.' };
+        const horses = get().horses.filter((h) => h.id === horseId);
+        const events = horses[0]?.medicalTimeline.filter((e) => e.id === eventId);
+        const existing =
+          horseId && eventId && horses.length === 1 && !horses[0]?.archive && events?.length === 1
+            ? events[0]
+            : undefined;
+        if (!existing) return { ok: false, message: 'Select one current medical event on an active horse.' };
         const updated = { ...existing, ...patch };
         const completionError = validateMedicalCompletion(updated.date, updated.completionState);
         if (completionError) return { ok: false, message: completionError };
@@ -2858,9 +2910,22 @@ export const useXbarStore = create<XbarStore>()(
               ...reconciled,
               ...medicalCompletionUpdates(reconciled, updated),
               medicalTimeline,
-              activity: h.activity.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev)),
+              activity: h.activity.map((ev) =>
+                ev.id === eventId && ev.category === 'Medical' ? { ...ev, ...patch } : ev,
+              ),
             };
           }),
+          auditEvents: [
+            createAuditEvent({
+              actor: state.currentRole,
+              action: 'updated',
+              entityType: 'medical',
+              entityId: eventId,
+              summary: 'Medical event updated',
+              context: { horseId, completion: updated.completionState ?? 'unconfirmed' },
+            }),
+            ...state.auditEvents,
+          ].slice(0, 500),
         }));
         return { ok: true, message: 'Medical event updated.', id: eventId };
       },

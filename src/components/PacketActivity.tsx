@@ -63,6 +63,7 @@ function ActivityList({ roster, connected }: Props & { connected: boolean }) {
       ),
     );
   }, [byId, stored, remote]);
+  if (!rows.length && !failed && (!connected || remote)) return null;
   return (
     <section className="xb-activity" aria-labelledby="packet-activity">
       <div className="ranch-heading">
@@ -80,11 +81,7 @@ function ActivityList({ roster, connected }: Props & { connected: boolean }) {
           Couldn’t refresh activity. Only saved events are shown.
         </p>
       )}
-      {!rows.length && !failed && (
-        <p className="xb-note">
-          {connected && !remote ? 'Checking for activity…' : 'Shared links and packet downloads will appear here.'}
-        </p>
-      )}
+      {!rows.length && !failed && <p className="xb-note">Checking for activity…</p>}
       {(expanded ? rows : rows.slice(0, 2)).map((e) => {
         const name = e.actor?.trim() || 'Visitor';
         const initials = name

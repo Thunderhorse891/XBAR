@@ -300,10 +300,12 @@ export default function MainLayout() {
             type="button"
             className="xs-search"
             onClick={() => setCommandPaletteOpen(true)}
-            aria-label="Search horses, documents, buyers, and modules"
+            aria-label="Search horses, documents, buyers, and modules ⌘K"
           >
             <Search size={15} className="xs-search__icon" />
-            <span className="xs-search__input xs-search__placeholder">Search horses, documents, buyers…</span>
+            <span className="xs-search__input xs-search__placeholder">
+              Search horses, documents, buyers, and modules
+            </span>
             <kbd className="xs-search__kbd">⌘K</kbd>
           </button>
 
@@ -323,7 +325,7 @@ export default function MainLayout() {
             <button
               type="button"
               className="xs-iconbtn"
-              aria-label="Notifications"
+              aria-label={notifications > 0 ? 'Notifications · ' + notifications : 'Notifications'}
               onClick={() => navigate('/reminders')}
             >
               <Bell size={17} />
@@ -357,11 +359,11 @@ export default function MainLayout() {
                 <button
                   type="button"
                   className="xs-avatar"
-                  aria-label="Account menu"
+                  aria-label={accountInitials ? 'Account menu · ' + accountInitials : 'Account menu'}
                   title={cloudSession?.user?.email ?? 'Account'}
                   onClick={open}
                 >
-                  {accountInitials}
+                  <span aria-hidden="true">{accountInitials}</span>
                 </button>
               )}
             />

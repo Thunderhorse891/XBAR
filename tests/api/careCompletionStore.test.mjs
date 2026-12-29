@@ -182,3 +182,52 @@ test('same-day surviving vet evidence retains its completed date', () => {
   useXbarStore.getState().deleteMedicalEvent(horse.id, visit.id);
   assert.equal(useXbarStore.getState().horses[0].lastVetVisit, '2026-01-01');
 });
+
+test('breeding reminders survive backup and require a current, authorized review without asserting an outcome', () => {
+  const action = () => useXbarStore.getState();
+  const due = localIsoDate();
+  const record = { title: 'Call provider', body: 'Check availability', author: 'Test', date: due };
+  assert.equal(action().addBreedingEvent(horse.id, { ...record, remindOn: '2026-02-31' }).ok, false);
+  const created = action().addBreedingEvent(horse.id, { ...record, remindOn: due });
+  assert.equal(created.ok, true);
+  const backup = action().exportWorkspaceBackup();
+  assert.equal(canRestorePersistedState(backup.workspace), true);
+  const restored = restorePersistedState(JSON.parse(JSON.stringify(backup.workspace)));
+  assert.equal(restored.horses[0].breedingTimeline[0].remindOn, due);
+  const review = (day) => action().reviewBreedingReminder(horse.id, created.id, day);
+  assert.equal(review('2001-01-01').ok, false);
+  useXbarStore.setState({ currentRole: 'Medical Lead' });
+  assert.equal(review(due).ok, false);
+  useXbarStore.setState({ currentRole: 'Admin' });
+  assert.equal(review(due).ok, true);
+  assert.equal(review(due).ok, false);
+  const reviewed = action().horses[0].breedingTimeline[0];
+  assert.equal(reviewed.reminderReviewedFor, due);
+  assert.equal(reviewed.completionState, undefined);
+  assert.equal(reviewed.details, undefined);
+  assert.equal(action().horses[0].activity[0].reminderReviewedFor, due);
+});
+
+test('ambiguous or archived horse ids and duplicate events never receive care or breeding writes', () => {
+  const state = () => useXbarStore.getState();
+  const visit = addVisit('2026-01-01');
+  const active = state().horses[0];
+  const archived = { ...active, archive: { id: 'old' } };
+  for (const horses of [[active, archived], [archived]]) {
+    useXbarStore.setState({ horses });
+    assert.equal(state().updateMedicalEvent(horse.id, visit.id, { completionState: 'planned' }).ok, false);
+    assert.equal(state().addMedicalEvent(horse.id, event({ type: 'Vet visit' })).ok, false);
+    assert.equal(
+      state().addBreedingEvent(horse.id, { date: localIsoDate(), title: 'Visit', body: 'Plan', author: 'Owner' }).ok,
+      false,
+    );
+    assert.equal(state().horses, horses);
+  }
+  useXbarStore.setState({
+    horses: [{ ...active, medicalTimeline: [...active.medicalTimeline, ...active.medicalTimeline] }],
+  });
+  assert.equal(state().updateMedicalEvent(horse.id, visit.id, { completionState: 'planned' }).ok, false);
+  useXbarStore.setState({ horses: [active] });
+  assert.equal(state().updateMedicalEvent(horse.id, visit.id, { completionState: 'planned' }).ok, true);
+  assert.equal(state().auditEvents[0].entityId, visit.id);
+});
