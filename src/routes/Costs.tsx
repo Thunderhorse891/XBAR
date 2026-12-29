@@ -1,14 +1,21 @@
 import { type CSSProperties, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, Download, Printer, Receipt, Wheat } from 'lucide-react';
 import { ActionButton, Card, PageHead, StatusChip } from '@/components/saas';
 import { ProgressBar } from '@/components/app-ui';
 import { Sparkline } from '@/components/dataviz/Charts';
-import { type CostGroup, buildCostPerHorse, buildSubscriptionPayback, paybackPlan } from '@/lib/costPerHorse';
+import {
+  type CostGroup,
+  PRICE_RISE_THRESHOLD,
+  buildCostPerHorse,
+  buildSubscriptionPayback,
+  paybackPlan,
+} from '@/lib/costPerHorse';
 import { downloadCostPerHorseCsv } from '@/lib/costPerHorseExport';
-import { formatCurrency, formatCurrencyCents, formatDateLabel, formatPercent } from '@/lib/format';
+import { formatCurrencyCents, formatDateLabel, formatPercent } from '@/lib/format';
 import { useUiStore } from '@/store/useUiStore';
-import { useXbarStore } from '@/store/useXbarStore';
+import { useDayKey } from '@/hooks/useDayKey';
+import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 import './moneyIntelligence.css';
 
 const GROUP_LABEL: Record<CostGroup, string> = {
@@ -48,6 +55,11 @@ const costsPrintCss = `
 
 export default function Costs() {
   const navigate = useNavigate();
+  const day = useDayKey();
+  const [params, setParams] = useSearchParams();
+  const includeArchived = params.get('roster') !== 'active';
+  const canLog = useCurrentRoleCapability('manageAssets');
+  const canCreate = useCurrentRoleCapability('createHorse');
   const openQuickCreate = useUiStore((state) => state.openQuickCreate);
   const pushToast = useUiStore((state) => state.pushToast);
   const horses = useXbarStore((state) => state.horses);
@@ -58,8 +70,15 @@ export default function Costs() {
   const subscription = useXbarStore((state) => state.subscription);
 
   const costs = useMemo(
-    () => buildCostPerHorse({ horses, receipts: expenseReceipts, salesLeads }),
-    [horses, expenseReceipts, salesLeads],
+    () =>
+      buildCostPerHorse({
+        horses,
+        receipts: expenseReceipts,
+        salesLeads,
+        includeArchived,
+        now: new Date(day + 'T12:00:00'),
+      }),
+    [horses, expenseReceipts, salesLeads, includeArchived, day],
   );
   // The rate being paid now, or the list price of the plan the workspace is
   // on when nothing is being paid — never a lapsed plan's stored rate.
@@ -79,17 +98,19 @@ export default function Costs() {
   };
 
   const head = (
-    <>
+    <div className="cost-heading">
       <style>{costsPrintCss}</style>
       <PageHead
         eyebrow="Money"
         title="Costs"
-        subtitle="What each horse costs you per day, where the money goes, and which suppliers raised their prices — from the receipts you log."
+        subtitle="Daily costs and supplier price changes from your receipts."
         actions={
           <>
-            <ActionButton variant="primary" icon={<Wheat size={15} />} onClick={logFeed}>
-              Log feed purchase
-            </ActionButton>
+            {canLog && (
+              <ActionButton variant="primary" icon={<Wheat size={15} />} onClick={logFeed}>
+                Log feed purchase
+              </ActionButton>
+            )}
             <ActionButton icon={<Receipt size={15} />} onClick={() => navigate('/expenses')}>
               Open expenses
             </ActionButton>
@@ -102,7 +123,22 @@ export default function Costs() {
           </>
         }
       />
-    </>
+      {costs.archivedUnsold > 0 && costs.trackedDays > 0 && (
+        <label className="cost-scope">
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={(event) => {
+              const next = new URLSearchParams(params);
+              if (event.currentTarget.checked) next.delete('roster');
+              else next.set('roster', 'active');
+              setParams(next, { replace: true });
+            }}
+          />
+          Include archived horses ({costs.archivedUnsold})
+        </label>
+      )}
+    </div>
   );
 
   if (costs.trackedDays === 0) {
@@ -115,22 +151,23 @@ export default function Costs() {
               <Wheat size={26} />
             </span>
             <div className="xs-empty__title">
-              {horses.length ? 'Log your first feed purchase' : 'Add a horse, then log a feed purchase'}
+              {expenseReceipts.length ? 'No usable receipts in the last 90 days' : 'No receipts yet'}
             </div>
             <div className="xs-empty__sub">
-              {horses.length
-                ? 'Enter the supplier, price, quantity and unit from your last hay or grain receipt. Cost per horse per day, monthly burn and supplier price tracking start from that one receipt.'
-                : 'Costs are split across the horses in your care. Add your horses, then log the supplier, price and quantity from your last feed receipt to see what each horse costs per day.'}
+              {expenseReceipts.length ? 'Check the purchase dates and amounts in Expenses. ' : ''}
+              {canLog
+                ? 'Log a dated purchase to see daily costs. Include quantity and unit to compare feed prices.'
+                : 'A ranch manager can log purchases in Expenses.'}
             </div>
-            {horses.length ? (
-              <ActionButton variant="primary" onClick={logFeed}>
-                Log feed purchase
-              </ActionButton>
-            ) : (
+            {!horses.length && canCreate ? (
               <ActionButton variant="primary" onClick={() => openQuickCreate({ action: 'Add Horse' })}>
                 Add first horse
               </ActionButton>
-            )}
+            ) : canLog ? (
+              <ActionButton variant="primary" onClick={logFeed}>
+                Log feed purchase
+              </ActionButton>
+            ) : null}
           </div>
         </Card>
       </>
@@ -150,38 +187,49 @@ export default function Costs() {
     <>
       {head}
 
-      <div className="fin-hero motion-stagger">
+      <div className="fin-hero cost-summary motion-stagger">
         <div className="fin-stat fin-stat--hero" style={motionIndex(0)}>
           <span className="fin-stat__label">Cost per horse per day</span>
-          <span className="fin-stat__value">
+          <span className="fin-stat__value" aria-live="polite">
             {costs.perHorsePerDay === null ? '—' : formatCurrencyCents(costs.perHorsePerDay)}
           </span>
-          {trendValues.length >= 2 ? (
+          {costs.trend.filter((point) => point.total > 0).length >= 2 ? (
             <Sparkline
               data={trendValues}
-              tone="amber"
+              tone="blue"
               height={44}
               label="Cost per horse per day, weekly, last 90 days"
             />
           ) : null}
           <span className="fin-stat__sub">
-            {costs.horsesInCare
-              ? `${costs.horsesInCare} horse${costs.horsesInCare === 1 ? '' : 's'} in care · last ${costs.perHorseDays} day${costs.perHorseDays === 1 ? '' : 's'} of receipts${trendDirection ? ` · ${trendDirection}` : ''}`
-              : 'Add the horses in your care to split these costs per head.'}
+            {costs.perHorseDays
+              ? `${costs.horsesInCare} ${includeArchived ? '' : 'active '}unsold horse${costs.horsesInCare === 1 ? '' : 's'} · ${costs.perHorseDays} calendar day${costs.perHorseDays === 1 ? '' : 's'}${trendDirection ? ` · ${trendDirection}` : ''}`
+              : costs.horsesInCare
+                ? 'No recent receipts apply to this group.'
+                : 'No unsold horses in this group.'}
           </span>
         </div>
 
         <div className="fin-stat" style={motionIndex(1)}>
-          <span className="fin-stat__label">Monthly burn</span>
-          <span className="fin-stat__value">{formatCurrency(costs.monthlyBurn)}</span>
+          <span className="fin-stat__label">Estimated monthly ranch spend</span>
+          <span className="fin-stat__value">{formatCurrencyCents(costs.monthlyBurn)}</span>
           <span className="fin-stat__sub">
-            {formatCurrency(costs.windowTotal)} logged over the last {costs.trackedDays} day
-            {costs.trackedDays === 1 ? '' : 's'}, averaged to a month.
+            {formatCurrencyCents(costs.windowTotal)} from {costs.windowCount} receipt
+            {costs.windowCount === 1 ? '' : 's'} over {costs.trackedDays} day
+            {costs.trackedDays === 1 ? '' : 's'}, scaled to an average month. Missing receipts affect this estimate.
           </span>
+          {costs.excludedTaggedTotal > 0 && (
+            <span className="fin-stat__sub">
+              {formatCurrencyCents(costs.excludedTaggedTotal)} tagged outside this group counts only toward ranch
+              spending.
+            </span>
+          )}
         </div>
 
         <div className="fin-stat" style={motionIndex(2)}>
-          <span className="fin-stat__label">Is XBAR paying for itself?</span>
+          <span className="fin-stat__label">
+            {payback.priceRiseOverpay > 0 ? 'Supplier price increases' : 'Plan cost per horse per day'}
+          </span>
           <span className="fin-stat__value">
             {payback.priceRiseOverpay > 0
               ? formatCurrencyCents(payback.priceRiseOverpay)
@@ -205,11 +253,7 @@ export default function Costs() {
 
       <Card
         title="Where each day's cost goes"
-        subtitle={
-          costs.horsesInCare
-            ? `Per horse per day over the last ${costs.perHorseDays} days.`
-            : `Totals over the last ${costs.trackedDays} days — add horses to see the per-head figure.`
-        }
+        subtitle={costs.horsesInCare ? 'Daily average per selected horse.' : 'Ranch-wide receipts before allocation.'}
       >
         <div className="fin-costs">
           {costs.groups
@@ -220,18 +264,17 @@ export default function Costs() {
                   <span>{GROUP_LABEL[group.group]}</span>
                   <span>
                     {group.perHorsePerDay === null
-                      ? formatCurrency(group.total)
+                      ? formatCurrencyCents(group.total)
                       : `${formatCurrencyCents(group.perHorsePerDay)} / day`}{' '}
                     · {shareLabel(group.share)}
                   </span>
                 </div>
-                <ProgressBar value={Math.round(group.share * 100)} tone="amber" />
+                <ProgressBar value={Math.round(group.share * 100)} tone="blue" />
               </div>
             ))}
           {costs.groups.every((group) => group.total === 0) ? (
             <p className="fin-insight__detail">
-              The receipts in this window are all tagged to horses that have sold, so none of them are split across the
-              horses still in your care.
+              No positive costs to split for this group. Check your receipt dates and horse assignments in Expenses.
             </p>
           ) : null}
         </div>
@@ -239,7 +282,7 @@ export default function Costs() {
 
       <Card
         title="Supplier price watch"
-        subtitle="Each delivery's price per unit against the same supplier's last three deliveries of that product."
+        subtitle={`Flags increases of ${formatPercent(PRICE_RISE_THRESHOLD * 100)} or more against up to three earlier purchases of the same product from that supplier.`}
       >
         {costs.priceRises.length ? (
           <div className="fin-insights motion-stagger">
@@ -271,7 +314,7 @@ export default function Costs() {
           </div>
         ) : costs.priceComparisons > 0 ? (
           <p className="fin-insight__detail" style={{ marginTop: 0 }}>
-            No supplier has raised a price per unit in the last 90 days.
+            No supplier has raised a comparable unit price enough to trigger a current alert in these receipts.
           </p>
         ) : costs.feedSuppliers.some((supplier) => supplier.latestUnitPrice !== null) ? (
           <p className="fin-insight__detail" style={{ marginTop: 0 }}>
@@ -294,7 +337,7 @@ export default function Costs() {
                   </div>
                 </div>
                 <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                  {formatCurrency(supplier.spend)}
+                  {formatCurrencyCents(supplier.spend)}
                 </span>
               </div>
             ))}
@@ -306,9 +349,11 @@ export default function Costs() {
               Log hay, grain, supplements or bedding with the supplier, quantity and unit to start tracking what each
               supplier charges.
             </div>
-            <ActionButton variant="primary" onClick={logFeed}>
-              Log feed purchase
-            </ActionButton>
+            {canLog && (
+              <ActionButton variant="primary" onClick={logFeed}>
+                Log feed purchase
+              </ActionButton>
+            )}
           </div>
         )}
 
@@ -324,9 +369,9 @@ export default function Costs() {
       {costs.horses.length ? (
         <Card
           title="Cost per horse per day"
-          subtitle="Receipts tagged to each horse plus an even share of ranch-wide receipts. Tap one to open its record."
+          subtitle="Direct receipts plus an equal share of ranch costs across today’s selected horses. Shares round to the nearest cent."
         >
-          <div className="fin-ledger">
+          <div className="fin-ledger cost-ledger">
             <div className="fin-animal fin-animal__head">
               <span>Horse</span>
               <span className="fin-animal__cell--hide">Tagged to horse</span>
@@ -339,13 +384,16 @@ export default function Costs() {
                 key={row.horseId}
                 type="button"
                 className="fin-animal motion-lift"
-                onClick={() => navigate(`/horses/${row.horseId}`)}
+                onClick={() => navigate(`/horses/${encodeURIComponent(row.horseId)}`)}
               >
                 <span className="fin-animal__name">
                   <span className="fin-animal__title">{row.horseName}</span>
+                  <span className="cost-split">
+                    {formatCurrencyCents(row.direct)} direct · {formatCurrencyCents(row.sharedShare)} shared
+                  </span>
                 </span>
-                <span className="fin-animal__cell fin-animal__cell--hide">{formatCurrency(row.direct)}</span>
-                <span className="fin-animal__cell fin-animal__cell--hide">{formatCurrency(row.sharedShare)}</span>
+                <span className="fin-animal__cell fin-animal__cell--hide">{formatCurrencyCents(row.direct)}</span>
+                <span className="fin-animal__cell fin-animal__cell--hide">{formatCurrencyCents(row.sharedShare)}</span>
                 <span className="fin-animal__cell">{formatCurrencyCents(row.perDay)}</span>
                 <ArrowUpRight className="fin-insight__go fin-animal__cell--hide" size={18} aria-hidden="true" />
               </button>

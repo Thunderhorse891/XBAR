@@ -733,3 +733,80 @@ test('a one-off spike or discount in the last three deliveries does not move the
   assert.deepEqual(series(10, 12, 12, 5, 5), [], 'two cheaper deliveries in a row are the price now');
   assert.deepEqual(series(10, 12, 12, 5), [], 'the latest delivery is the price now');
 });
+
+test('active-only comparison keeps the full burn and recalculates the split, calendar and trend', () => {
+  const input = {
+    horses: [horse('a'), { ...horse('b'), archive: { id: 'archive', archivedAt: '2026-06-29' } }, horse('c')],
+    receipts: [
+      receipt({ amount: 500, receiptDate: daysAgo(69), horseId: 'b', category: 'Vet Care' }),
+      receipt({ amount: 100, receiptDate: daysAgo(9) }),
+      receipt({ amount: 10.25, receiptDate: daysAgo(3), horseId: 'a', category: 'Farrier' }),
+      receipt({ amount: 20, receiptDate: daysAgo(1), horseId: 'c' }),
+    ],
+    salesLeads: [{ horseId: 'c', outcome: 'Won' } as SalesLead],
+    now: NOW,
+  };
+  const all = buildCostPerHorse(input);
+  assert.equal(all.horsesInCare, 2, 'archiving alone does not prove a horse left care');
+  assert.equal(all.horses[0]?.sharedShare, 50);
+  assert.equal(all.excludedTaggedTotal, 20);
+  assert.equal(all.perHorseDays, 70);
+  const active = buildCostPerHorse({ ...input, includeArchived: false });
+  assert.equal(active.horsesInCare, 1);
+  assert.equal(active.archivedUnsold, 1);
+  assert.equal(active.windowTotal, 630.25);
+  assert.equal(active.windowCount, 4);
+  assert.equal(active.excludedTaggedTotal, 520);
+  assert.equal(active.monthlyBurn, all.monthlyBurn);
+  assert.equal(active.perHorseDays, 10);
+  assert.equal(active.perHorsePerDay, 11.025);
+  assert.equal(active.horses[0]?.direct, 10.25);
+  assert.equal(active.horses[0]?.sharedShare, 100);
+  assert.equal(active.groups.find((group) => group.group === 'Vet')?.total, 0);
+  assert.equal(
+    active.trend.reduce((sum, point) => sum + point.total, 0),
+    110.25,
+  );
+  assert.equal(active.trendChangePercent, null);
+  assert.deepEqual(buildCostPerHorse(input), all, 'comparison never mutates the roster or receipts');
+});
+
+test('no daily rate is inferred from stale history, missing amounts or receipts outside the selected roster', () => {
+  const input = {
+    horses: [horse('a')],
+    receipts: [
+      receipt({ amount: 100, receiptDate: daysAgo(COST_WINDOW_DAYS) }),
+      ...[null, '', false, '20'].map((amount) =>
+        receipt({ amount: amount as unknown as number, receiptDate: daysAgo(2) }),
+      ),
+    ],
+    now: NOW,
+  };
+  const stale = buildCostPerHorse(input);
+  assert.equal(stale.trackedDays, 0);
+  assert.equal(stale.perHorsePerDay, null);
+  assert.equal(stale.windowCount, 0);
+  assert.deepEqual(stale.horses, []);
+  assert.ok(stale.trend.every((point) => point.perHorsePerDay === null));
+  const unallocated = buildCostPerHorse({
+    ...input,
+    receipts: [...input.receipts, receipt({ amount: 250, receiptDate: daysAgo(2), horseId: 'removed' })],
+  });
+  assert.equal(unallocated.windowTotal, 250);
+  assert.equal(unallocated.perHorseDays, 0);
+  assert.equal(unallocated.perHorsePerDay, null);
+  assert.deepEqual(unallocated.horses, []);
+  assert.equal(unallocated.excludedTaggedTotal, 250);
+  const explicitZero = buildCostPerHorse({ ...input, receipts: [receipt({ amount: 0, receiptDate: daysAgo(0) })] });
+  assert.equal(explicitZero.perHorsePerDay, 0);
+});
+
+test('a vet receipt alone is not evidence of zero feed cost', () => {
+  const costs = buildCostPerHorse({
+    horses: [horse('current')],
+    now: NOW,
+    receipts: [receipt({ category: 'Vet Care', amount: 145, receiptDate: daysAgo(1) })],
+  });
+  assert.equal(costs.groups.find((group) => group.group === 'Feed')?.perHorsePerDay, null);
+  assert.equal(costs.groups.find((group) => group.group === 'Vet')?.perHorsePerDay, 72.5);
+});
