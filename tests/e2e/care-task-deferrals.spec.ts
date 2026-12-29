@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// The button names the action. Its adjacent description must remain
+// The button names the action. Its description must remain
 // visible and announced, including after deferring or restoring a task.
 async function expectTaskDetail(opener: Locator, detail: string) {
   await expect(opener.locator('..').locator('.xs-task__meta')).toBeVisible();
@@ -318,6 +318,11 @@ test('long task text wraps on mobile and keyboard actions open the exact buyer',
   await page.screenshot({ path: info.outputPath('ranch-task-deferrals-mobile-list.png'), fullPage: true });
   const opener = page.getByRole('button', { name: 'Open task: Follow up with Due Buyer', exact: true });
   await expect(opener).toHaveAccessibleDescription(/Long buyer notes must wrap/);
+  // A tap on the text under the title must open the same record as the keyboard.
+  await opener.locator('..').locator('.xs-task__meta').click();
+  await expect(page.getByRole('dialog', { name: 'Follow up with Due Buyer' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
   await opener.focus();
   await opener.press('Enter');
   const drawer = page.getByRole('dialog', { name: 'Follow up with Due Buyer' });

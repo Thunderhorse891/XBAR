@@ -241,7 +241,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                   <StatusChip tone={priorityTone[t.priority]}>
                     {t.priority === 'Blocker' ? 'Cannot sell yet' : t.priority}
                   </StatusChip>
-                  <div className="xs-fieldbtn care-task-opener">
+                  <label className="xs-fieldbtn care-task-opener">
                     <button
                       type="button"
                       className="xs-task__title"
@@ -254,7 +254,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                     <span className="xs-task__meta" id={`task-description-${index}`}>
                       {t.detail}
                     </span>
-                  </div>
+                  </label>
                   <div className="xs-task__right">
                     <span className="xs-task__due">{t.due ?? 'No date'}</span>
                     <button
