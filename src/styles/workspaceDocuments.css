@@ -236,3 +236,31 @@
   outline-offset: -2px;
   background: var(--xb-frost);
 }
+
+/* Keep the source value and the consequence of applying it visually distinct. */
+.xb-documents .cd-detail .cd-facts > p {
+  margin: 6px 0 14px;
+  line-height: 1.45;
+  color: var(--xb-muted);
+}
+.xb-documents .cd-detail .cd-facts dd {
+  font-size: 1rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.xb-documents .cd-detail .cd-facts dd small {
+  display: block;
+  margin-top: 3px;
+  font: 500 0.875rem/1.35 var(--cat-sans);
+  color: var(--xb-muted);
+  letter-spacing: normal;
+}
+.xb-documents .cd-detail .cd-facts dd small[data-fill] {
+  color: var(--xb-brand);
+  font-weight: 650;
+}
+.xb-documents .cd-assignment .cd-portrait {
+  border-radius: 10px;
+  height: 56px;
+  grid-template-columns: minmax(0, 1fr);
+}

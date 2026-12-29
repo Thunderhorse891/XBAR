@@ -1190,16 +1190,16 @@ for (const conflict of ['cross-file', 'single-file'] as const) {
   }
 }
 
-test('unknown microchip text allows facts and approval while preserving the recorded identifier', async ({ page }) => {
+async function openSourceForReview(page: Page, color = '') {
   await bootstrapWorkspace(page);
   await seedHorse(page, 'Chip Review Horse');
-  const horseId = await page.evaluate(async () => {
+  const horseId = await page.evaluate(async (color: string) => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
     const horse = useXbarStore.getState().horses[0];
-    useXbarStore.setState({ horses: [{ ...horse, color: '', microchipId: '982000123456789' }] });
+    useXbarStore.setState({ horses: [{ ...horse, color, microchipId: '982000123456789' }] });
     return horse.id as string;
-  });
+  }, color);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Upload Document' }).click();
   const drawer = page.getByRole('dialog', { name: 'Upload Document' });
@@ -1215,6 +1215,38 @@ test('unknown microchip text allows facts and approval while preserving the reco
   await expect(page).toHaveURL(/\/app\/documents(?:\?|$)/);
   await expect(page.getByRole('tab', { name: /^Review/ })).toHaveAttribute('aria-selected', 'true');
   const actions = page.getByRole('group', { name: 'unknown-chip-source review actions' });
+  await expect(actions).toBeVisible();
+  const colorRow = actions.locator('.cd-facts dl > div').filter({ has: page.locator('dt', { hasText: /^Color$/ }) });
+  await expect(colorRow.locator('dd')).toContainText('Bay');
+  return { actions, colorRow };
+}
+
+test('review contrasts the extracted color with the recorded color at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { actions, colorRow } = await openSourceForReview(page, 'Gray');
+  await expect(colorRow).toContainText('Keep Gray on record');
+  await expect(colorRow).not.toContainText('Fill empty field');
+  await expect(actions.getByRole('button', { name: 'Open file' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('review retains the source and warns if no device receipt confirms a fact import', async ({ page }) => {
+  const { actions, colorRow } = await openSourceForReview(page);
+  await expect(colorRow).toContainText('Fill empty field');
+  await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
+    useXbarStore.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
+  });
+  await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
+  await expect(page.getByText('Device save not confirmed', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Facts applied to record', { exact: true })).toHaveCount(0);
+  await expect(actions.getByRole('button', { name: 'Open file' })).toBeVisible();
+});
+
+test('unknown microchip text allows facts and approval while preserving the recorded identifier', async ({ page }) => {
+  const { actions, colorRow } = await openSourceForReview(page);
+  await expect(colorRow).toContainText('Fill empty field');
   await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
   await expect(page.getByText('Facts applied to record', { exact: true })).toBeVisible();
   await actions.getByRole('button', { name: 'Approve', exact: true }).click();

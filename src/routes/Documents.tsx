@@ -5,6 +5,8 @@ import '../styles/catalogDocuments.css';
 import '../styles/workspaceDocuments.css';
 import { WorkspaceWave } from '@/components/WorkspaceWave';
 import { useDayKey } from '@/hooks/useDayKey';
+import { useDocumentReviewSave } from '@/hooks/useDocumentReviewSave';
+import { reviewFactRows, reviewSelectionCurrent } from '@/lib/documentFactReview';
 import { recordHealthRows, summarizeRecords } from '@/lib/recordsHealth';
 import { ArrowUpRight, Check, ChevronRight, ChevronDown, FileText, Upload } from 'lucide-react';
 import { documentsForReview, documentShareStatus } from '@/features/documents/review';
@@ -91,7 +93,6 @@ export default function Documents() {
   const ensureOwnershipRecord = useXbarStore((state) => state.ensureOwnershipRecord);
   const linkOwnershipProof = useXbarStore((state) => state.linkOwnershipProof);
   const updateHorse = useXbarStore((state) => state.updateHorse);
-  const recordAuditEvent = useXbarStore((state) => state.recordAuditEvent);
   const pushToast = useUiStore((state) => state.pushToast);
   const canUploadDocuments = useCurrentRoleCapability('uploadDocuments');
   const canReviewDocuments = useCurrentRoleCapability('reviewDocuments');
@@ -174,7 +175,12 @@ export default function Documents() {
       ).find((action) => action.key === searchParams.get('requirement'))
     : undefined;
   const [formErrors, setFormErrors] = useState<{ uploadedBy?: string; files?: string }>({});
-  const [reviewAssignments, setReviewAssignments] = useState<Record<string, string>>({});
+  const { scope, saving, unconfirmed, saveReview } = useDocumentReviewSave(currentUserName);
+  const [assignments, setAssignments] = useState<{ scope: string; values: Record<string, string> }>({
+    scope,
+    values: {},
+  });
+  const reviewAssignments: Record<string, string> = assignments.scope === scope ? assignments.values : {};
   const [proofSelections, setProofSelections] = useState<Record<string, string>>({});
   const [menuState, setMenuState] = useState<
     | { type: 'document'; documentId: string; x: number; y: number }
@@ -295,7 +301,8 @@ export default function Documents() {
 
   const applyExtractedFacts = (document: DocumentRecord) => {
     const targetId = reviewAssignments[document.id] ?? document.horseId ?? '';
-    const horse = horses.find((item) => item.id === targetId);
+    const targets = horses.filter((item) => item.id === targetId);
+    const horse = targets.length === 1 ? targets[0] : undefined;
     const identityReview = horse && inspectDocumentHorseIdentity(document, horse);
     if (!horse || !identityReview || identityReview.conflictReason || identityReview.missingIdentityReason) {
       pushToast({
@@ -314,49 +321,39 @@ export default function Documents() {
     if (!applied.length) {
       pushToast({
         title: 'Nothing new to apply',
-        message: `${horse.name} already has values for every fact this document extracted. Existing data is never overwritten.`,
+        message: `This file has no new values for the empty fields on ${horse.name}’s record.`,
         tone: 'info',
       });
       return;
     }
     const result = updateHorse(horse.id, patch);
-    if (result.ok) {
-      recordAuditEvent({
-        actor: currentUserName,
-        action: 'updated',
-        entityType: 'horse',
-        entityId: horse.id,
-        summary: `OCR facts accepted from "${document.title}": ${applied.join(', ')}`,
-        context: { documentId: document.id },
-      });
+    if (!result.ok) {
+      pushToast({ title: 'Apply blocked', message: result.message, tone: 'error' });
+      return;
     }
-    pushToast({
-      title: result.ok ? 'Facts applied to record' : 'Apply blocked',
-      message: result.ok ? `${horse.name} updated: ${applied.join(', ')}. Logged to the audit trail.` : result.message,
-      tone: result.ok ? 'success' : 'error',
-    });
+    return {
+      id: horse.id,
+      title: 'Facts applied to record',
+      message: `${horse.name} · ${applied.join(', ')}.`,
+      summary: `OCR facts accepted from "${document.title}": ${applied.join(', ')}`,
+    };
   };
 
   const createHorseFromReview = (document: DocumentRecord) => {
     const result = createHorseFromDocument(document.id);
-    pushToast({
-      title: result.ok ? 'Horse created' : 'Could not create horse',
-      message: result.message,
-      tone: result.ok ? 'success' : 'error',
-    });
-    if (result.ok) {
-      recordAuditEvent({
-        actor: currentUserName,
-        action: 'created',
-        entityType: 'horse',
-        entityId: result.id ?? '',
-        summary: `Horse created from document "${document.title}" during review`,
-        context: { documentId: document.id },
-      });
-      if (result.id) {
-        navigate(`/horses/${result.id}`);
-      }
+    if (!result.ok || !result.id) {
+      pushToast({ title: 'Could not create horse', message: result.message, tone: 'error' });
+      return;
     }
+    const attached = horses.some((horse) => horse.id === result.id);
+    return {
+      id: result.id,
+      title: attached ? 'Document attached' : 'Horse created',
+      message: result.message,
+      summary: attached
+        ? `Attached "${document.title}" to an existing horse during review`
+        : `Horse created from document "${document.title}" during review`,
+    };
   };
 
   const menuDocument =
@@ -401,6 +398,7 @@ export default function Documents() {
   };
 
   const approveDocument = (document: DocumentRecord, targetHorseId?: string, keepDuplicate = false) => {
+    if (saving || unconfirmed(document.id)) return;
     if (documentDuplicateNeedsReview(document) && !keepDuplicate) {
       setDuplicateReview({ documentId: document.id, horseId: targetHorseId });
       return;
@@ -416,6 +414,7 @@ export default function Documents() {
     } else setReviewError({ id: document.id, message: result.message });
   };
   const archiveDocument = (id: string) => {
+    if (saving || unconfirmed(id)) return;
     const result = discardDocument(id);
     if (result.ok) {
       setIntakeOutcome(null);
@@ -777,22 +776,20 @@ export default function Documents() {
         ? matches[0]
         : undefined;
     const assign = (id: string) => {
-      setReviewAssignments((current) => ({ ...current, [document.id]: id }));
+      setAssignments({ scope, values: { ...reviewAssignments, [document.id]: id } });
       setReviewError(null);
     };
-    const columns = [
-      ['Horse name', document.entities.horseName],
-      ['Registration', document.entities.registrationNumber],
-      ['Owner', document.entities.ownerName],
-      ['Registry', document.entities.registry],
-      ['Exam date', document.entities.examDate],
-      ['Veterinarian', document.entities.veterinarian],
-      ['Color', document.entities.color],
-      ['Sex', document.entities.sex],
-      ['Foaled', document.entities.foaledOn],
-      ['Sire', document.entities.sire],
-      ['Dam', document.entities.dam],
-    ].filter(([, value]) => Boolean(value));
+    const locked = saving || unconfirmed(document.id);
+    const showChanges =
+      !locked &&
+      canReviewDocuments &&
+      canEditHorses &&
+      selected &&
+      !source.conflictReason &&
+      !source.missingIdentityReason &&
+      reviewSelectionCurrent({ documents: storedDocuments, horses }, original, selected);
+    const columns = reviewFactRows(source.sourceEntities, showChanges ? selected : undefined);
+    const additions = columns.filter((item) => item.addition).length;
     return (
       <article
         key={document.id}
@@ -855,11 +852,32 @@ export default function Documents() {
         {columns.length ? (
           <section className="cd-facts">
             <h3>From the file</h3>
+            {showChanges && (
+              <p>
+                {additions
+                  ? `Review ${additions} ${additions === 1 ? 'addition' : 'additions'} for ${selected.name}.`
+                  : `No empty fields to fill for ${selected.name}.`}{' '}
+                Check the original before applying.
+              </p>
+            )}
             <dl>
-              {columns.map(([label, value]) => (
+              {columns.map(({ label, value, addition, existing }) => (
                 <div key={label}>
                   <dt>{label}</dt>
-                  <dd>{value}</dd>
+                  <dd>
+                    <span>{value}</span>
+                    {showChanges && (
+                      <small data-fill={addition ? true : undefined}>
+                        {addition
+                          ? 'Fill empty field'
+                          : existing
+                            ? existing === value
+                              ? 'Already on record'
+                              : `Keep ${existing} on record`
+                            : 'File only'}
+                      </small>
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -879,7 +897,11 @@ export default function Documents() {
           )}
           <label className="cd-field">
             <span>Assign horse</span>
-            <select value={targetId} onChange={(event) => assign(event.target.value)} disabled={!canReviewDocuments}>
+            <select
+              value={targetId}
+              onChange={(event) => assign(event.target.value)}
+              disabled={!canReviewDocuments || locked}
+            >
               <option value="">Select horse</option>
               {horses.map((horse) => (
                 <option key={horse.id} value={horse.id}>
@@ -899,7 +921,7 @@ export default function Documents() {
               </>
             ) : null}
             {suggested && (
-              <button type="button" className="cat-btn" onClick={() => assign(suggested.id)}>
+              <button type="button" className="cat-btn" disabled={locked} onClick={() => assign(suggested.id)}>
                 Select {suggested.name}
               </button>
             )}
@@ -919,19 +941,28 @@ export default function Documents() {
                     : 'Approval makes this file available for selection. Nothing is sent.'}
         </p>
         {reviewError?.id === document.id ? <p role="alert">{reviewError.message}</p> : null}
+        {saving && <p role="status">Saving the record and audit entry on this device…</p>}
+        {unconfirmed(document.id) && (
+          <p role="alert">Keep XBAR open. Check device storage and the horse record before reloading.</p>
+        )}
         <div className="cd-actions">
           {canReviewDocuments ? (
             <button
               className="cat-btn cat-primary"
               type="button"
               onClick={() => approveDocument(document, targetId)}
-              disabled={!selected}
+              disabled={!selected || locked}
             >
               {documentDuplicateNeedsReview(document) ? 'Review duplicate' : 'Approve'}
             </button>
           ) : null}
           {!document.horseId && canCreateHorses ? (
-            <button type="button" className="cat-btn" onClick={() => createHorseFromReview(document)}>
+            <button
+              type="button"
+              className="cat-btn"
+              disabled={locked}
+              onClick={() => void saveReview(original, undefined, () => createHorseFromReview(document))}
+            >
               New horse
             </button>
           ) : null}
@@ -940,13 +971,14 @@ export default function Documents() {
               className="cat-btn"
               type="button"
               title="Copy file details into empty horse fields"
-              onClick={() => applyExtractedFacts(document)}
+              disabled={locked}
+              onClick={() => void saveReview(original, selected, () => applyExtractedFacts(document))}
             >
               Apply facts
             </button>
           ) : null}
           {canReviewDocuments ? (
-            <button className="cat-btn" type="button" onClick={() => archiveDocument(document.id)}>
+            <button className="cat-btn" type="button" disabled={locked} onClick={() => archiveDocument(document.id)}>
               Archive
             </button>
           ) : null}
