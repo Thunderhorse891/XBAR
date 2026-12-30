@@ -9,6 +9,7 @@ import {
 import { createOwnershipRecord, normalizeOwnershipRecord } from '../../src/store/xbarStoreLogic.ts';
 import { documentWithFreshSource, ownershipDocumentReviewKey } from '../../src/lib/ownershipDocumentReview.ts';
 import { useXbarStore } from '../../src/store/useXbarStore.ts';
+import { useCloudStore } from '../../src/store/useCloudStore.ts';
 await new Promise((resolve) => setImmediate(resolve));
 useXbarStore.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
 const empty = createEmptyWorkspaceState();
@@ -50,6 +51,63 @@ beforeEach(() =>
     ownershipRecords: [record],
   }),
 );
+
+test('ownership creation and linking recheck current permissions before any write', () => {
+  const { ensureOwnershipRecord, linkOwnershipProof } = useXbarStore.getState();
+  for (const currentRole of ['Owner', 'Medical Lead', 'Sales Lead', 'Ranch Manager', 'Pending access']) {
+    useXbarStore.setState({ currentRole, ownershipRecords: [] });
+    const before = useXbarStore.getState();
+    const denied = { ok: false, message: 'This role cannot change ownership data.' };
+    assert.deepEqual(ensureOwnershipRecord(horse.id), denied, currentRole);
+    assert.equal(useXbarStore.getState(), before);
+    useXbarStore.setState({ ownershipRecords: [record] });
+    const existing = useXbarStore.getState();
+    assert.deepEqual(linkOwnershipProof(record.id, requirement.id, source.id), denied, currentRole);
+    assert.equal(useXbarStore.getState(), existing);
+  }
+});
+
+test('a locked workspace or a downgraded cloud role blocks stale admin ownership actions', (context) => {
+  const cloud = useCloudStore.getState();
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  context.after(() => {
+    useCloudStore.setState(cloud, true);
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else delete globalThis.window;
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (key) => (key === 'xbar-records-owner' ? 'ranch-a' : null) } },
+  });
+  useCloudStore.setState({
+    session: { user: { id: 'user-a' } },
+    workspaceId: 'ranch-a',
+    workspaceRole: 'Admin',
+    workspaceReady: true,
+    autosaveReady: true,
+    autosaveUnlocked: false,
+  });
+  const { ensureOwnershipRecord, linkOwnershipProof } = useXbarStore.getState();
+  for (const workspaceRole of ['Admin', 'Owner']) {
+    useCloudStore.setState({ workspaceRole, autosaveUnlocked: workspaceRole === 'Owner' });
+    useXbarStore.setState({ ownershipRecords: [] });
+    const before = useXbarStore.getState();
+    assert.equal(ensureOwnershipRecord(horse.id).ok, false);
+    assert.equal(useXbarStore.getState(), before);
+    useXbarStore.setState({ ownershipRecords: [record] });
+    const existing = useXbarStore.getState();
+    assert.equal(linkOwnershipProof(record.id, requirement.id, source.id).ok, false);
+    assert.equal(useXbarStore.getState(), existing);
+  }
+  useCloudStore.setState({ workspaceRole: 'Admin' });
+  useXbarStore.setState({ ownershipRecords: [] });
+  const result = ensureOwnershipRecord(horse.id);
+  assert.equal(result.ok, true);
+  assert.ok(result.recordId);
+  assert.equal(ensureOwnershipRecord(horse.id).recordId, result.recordId);
+  assert.equal(useXbarStore.getState().ownershipRecords.length, 1);
+  assert.deepEqual(useXbarStore.getState().documents, [source]);
+});
 
 test('wrong type, unreviewed, unreadable and wrong horse cannot be linked as proof', () => {
   for (const patch of [

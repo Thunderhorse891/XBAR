@@ -131,6 +131,97 @@ test('global search selects the requested document and never substitutes a diffe
   await expect(library.getByRole('row', { name: 'Record 2 library actions' })).toBeVisible();
 });
 
+test('ownership creation and proof links follow role changes without losing the original', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.goto('/app/setup');
+  await page.getByLabel('Business name').fill('Synthetic Permissions');
+  await page.getByLabel('Ranch name').fill('Ownership Ranch');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await page.goto('/app/ownership');
+  await expect(page.locator('.ownership-ops')).toBeVisible();
+  const original = 'CERTIFICATE OF REGISTRATION\nRegistered Name: BLUE MOON\nRegistration Number: 1234567';
+  await page.evaluate(async (text) => {
+    const path = '/src/store/useXbarStore.ts';
+    const vault = '/src/lib/localFileVault.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const { storeLocalFile } = await import(/* @vite-ignore */ vault);
+    const result = store.getState().addHorse({
+      name: 'BLUE MOON',
+      registrationNumber: '1234567',
+      barnName: 'Blue',
+      sex: 'Mare',
+      segment: 'Sale Prospect',
+      status: 'Sale Prep',
+      owner: 'Ranch',
+      ownerEntity: 'Synthetic',
+      barn: 'East',
+      pasture: '',
+    });
+    if (!result.ok) throw Error(result.message);
+    const document: DocumentRecord = {
+      id: 'source',
+      horseId: result.id,
+      title: 'Original certificate',
+      fileName: 'original.txt',
+      type: 'Registration',
+      state: 'Ready',
+      localFileKey: await storeLocalFile(new Blob([text]), 'original.txt', 'text/plain', 'local'),
+      uploadedBy: 'Test',
+      uploadedAt: '2026-06-01',
+      confidence: 1,
+      duplicateRisk: 'Low',
+      source: 'Manual Upload',
+      entities: { horseName: 'BLUE MOON', registrationNumber: '1234567' },
+      extractedTextPreview: text,
+      summary: '',
+    };
+    store.setState({ documents: [document], ownershipRecords: [], currentRole: 'Owner' });
+  }, original);
+  const role = (currentRole: 'Owner' | 'Admin') =>
+    page.evaluate(async (next) => {
+      const path = '/src/store/useXbarStore.ts';
+      const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+      store.setState({ currentRole: next });
+    }, currentRole);
+  const row = page.locator('.ownership-row').filter({ hasText: 'BLUE MOON' });
+  await expect(row).toBeDisabled();
+  await expect(row).toContainText('Ask an admin');
+  await page.goto('/app/documents?stage=Library&from=search&document=source');
+  const library = page.locator('.cd-library');
+  await expect(library.getByRole('button', { name: 'Open file' })).toBeEnabled();
+  await role('Owner');
+  await library.getByRole('button', { name: 'Ownership' }).click();
+  await expect(page.getByText(/Only an admin can create ownership/)).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create ownership record' });
+  const link = page.getByRole('button', { name: 'Link document' });
+  await expect(create).toHaveCount(0);
+  await role('Admin');
+  await create.click();
+  const selection = page.getByLabel('Use for ownership record');
+  await selection.selectOption({ label: 'Registration certificate — missing' });
+  await expect(link).toBeEnabled();
+  await role('Owner');
+  await expect(selection).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  await role('Admin');
+  await selection.selectOption({ label: 'Registration certificate — missing' });
+  await link.click();
+  await role('Owner');
+  await expect(page.getByText('Linked: Registration certificate')).toBeVisible();
+  await expect(link).toHaveCount(0);
+  const bytes = await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const vault = '/src/lib/localFileVault.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const { readLocalFile } = await import(/* @vite-ignore */ vault);
+    const entry = await readLocalFile(store.getState().documents[0].localFileKey);
+    return entry?.blob.text();
+  });
+  expect(bytes).toEqual(original);
+});
+
 test('the first upload finishes in the requested review workflow and preserves its receipt', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

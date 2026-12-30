@@ -111,10 +111,23 @@ export function formatPercent(value: number) {
   return `${percentFormatter.format(value)}%`;
 }
 
+// A date-only value is a calendar day, not an instant in the viewer's zone.
+// ISO dates parse at UTC midnight. Keep the same zone for display and reject
+// impossible dates that the Date constructor silently rolls into next month.
+const calendarDayFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
 export function formatDateLabel(value: string) {
   const parsed = parseDateValue(value);
   if (!parsed) {
     return 'Not scheduled';
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return parsed.toISOString().slice(0, 10) === value ? calendarDayFormat.format(parsed) : 'Not scheduled';
   }
 
   return new Intl.DateTimeFormat('en-US', {

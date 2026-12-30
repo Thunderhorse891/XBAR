@@ -89,7 +89,9 @@ test('Open Group keeps Young Stock filter across reload and excludes other group
   await expect(card).toContainText(/Young Test Horse/i);
   await expect(card).not.toContainText(/Other Test Horse/i);
   await expect(page.getByRole('button', { name: 'Document gaps (1)', exact: true })).toBeVisible();
-  const placeholder = card.locator('.horse-media-fallback__label');
+  const compact = await page.evaluate(() => matchMedia('(max-width: 760px)').matches);
+  const placeholder = card.locator(compact ? '.xb-horse-emblem' : '.horse-media-fallback__label');
+  await expect(card.getByRole('img', { name: /Young Test Horse.*No photo/i })).toBeVisible();
   await expect(placeholder).toBeVisible();
   const caption = card.locator('.horse-card__media-bottom');
   await expect(caption).toBeVisible();

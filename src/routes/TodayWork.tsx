@@ -25,6 +25,10 @@ import './TodayWork.css';
 const TABS: Array<'All' | CareTaskCategory> = ['All', 'Documents', 'Care', 'Sales'];
 const priorityTone = { Blocker: 'danger', High: 'warning', Normal: 'neutral' } as const;
 
+function taskDate(due?: string) {
+  return due && isCalendarDay(due) ? formatDateLabel(due) : due || 'No date';
+}
+
 export default function TodayWork() {
   const workspaceId = useCloudStore((state) => state.workspaceId);
   const userId = useCloudStore((state) => state.session?.user?.id ?? '');
@@ -258,9 +262,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                     </span>
                   </label>
                   <div className="xs-task__right">
-                    <span className="xs-task__due">
-                      {t.due && isCalendarDay(t.due) ? formatDateLabel(t.due) : (t.due ?? 'No date')}
-                    </span>
+                    <span className="xs-task__due">{taskDate(t.due)}</span>
                     <button
                       type="button"
                       className="xs-quickbtn"
@@ -307,14 +309,15 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
           <>
             <div style={{ display: 'flex', gap: 8 }}>
               <StatusChip tone={priorityTone[open.priority]}>
-                {open.priority === 'Blocker' ? 'Cannot sell yet' : open.priority}
+                {open.priority === 'Blocker' ? 'Sale prep' : open.priority}
               </StatusChip>
-              <span className="xs-chip xs-chip--neutral">{open.due ? `Due ${open.due}` : 'No date on file'}</span>
+              <span className="xs-chip xs-chip--neutral">
+                {open.due ? `Due ${taskDate(open.due)}` : 'No date on file'}
+              </span>
             </div>
             <p className="xs-muted">{open.detail}</p>
             <p className="xs-muted">
-              Complete the work in its linked record to clear this task. Dismissing or snoozing only hides it on this
-              browser. A changed task returns for review.
+              Dismiss or snooze hides this task on this browser. Update the linked record to clear it.
             </p>
             <div className="xs-field">
               <span className="xs-section-label">Snooze until</span>
