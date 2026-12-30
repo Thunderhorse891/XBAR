@@ -169,7 +169,7 @@ export function buildCommandEntries(sources: CommandSources): CommandEntry[] {
     id: `document-${document.id}`,
     label: document.title,
     detail: `${document.type} · ${document.state}`,
-    path: '/documents',
+    path: '/documents?' + new URLSearchParams({ stage: 'Library', from: 'search', document: document.id }),
     group: 'Documents',
     keywords: `${document.type} ${document.state}`,
   }));

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Cloud, DatabaseBackup, House, Users } from 'lucide-react';
 import { validatePacketLogo, validatePacketProfile } from '../../api/_lib/packet-branding.js';
 import { validatePacketLogoRaster } from '../../api/_lib/packet-branding-raster.js';
 import { readRanchLogo } from '@/lib/ranchLogoUpload';
@@ -41,6 +42,24 @@ import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 import { saveBlobAsFile } from '@/lib/fileDownload';
 import { BACKUP_CONTEXT_CHANGED, includeCloudOriginals } from '@/lib/portableCloudOriginals';
 import type { RoleCapability } from '@/types/xbar';
+import '@/styles/settingsActions.css';
+
+const settingsSections = [
+  { id: 'profile', label: 'Ranch profile', icon: House },
+  { id: 'access', label: 'Team access', icon: Users },
+  { id: 'cloud', label: 'Cloud sync', icon: Cloud },
+  { id: 'backups', label: 'Backups', icon: DatabaseBackup },
+] as const;
+
+function openSection(section: (typeof settingsSections)[number]['id']) {
+  // Hash-based native navigation owns the fragment. Move focus in place
+  // without remounting forms or discarding work in another section.
+  const title = document.querySelector<HTMLElement>(`.settings-${section} .panel__title`);
+  if (!title) return;
+  title.tabIndex = -1;
+  title.focus({ preventScroll: true });
+  title.scrollIntoView({ block: 'start' });
+}
 
 function roleLabel(role: UserRole) {
   return role === 'Owner' ? 'Horse Owner / Client' : role;
@@ -924,36 +943,22 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader eyebrow="Settings" title="Settings" />
+      <PageHeader title="Settings" />
+      <nav className="settings-shortcuts" aria-label="Settings shortcuts">
+        {settingsSections.map(({ id, icon: Icon, label }) => (
+          <button type="button" key={id} onClick={() => openSection(id)}>
+            <Icon size={19} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </nav>
 
       <div className="dashboard-grid dashboard-grid--primary">
-        <Panel eyebrow="Access model" title="Commercial barn permissions">
-          <div className="stack-list">
-            <div className="stack-item">
-              <div className="stack-item__top">
-                <div className="stack-item__title">Role-based access protects the business model</div>
-                <Pill tone="blue">Multi-user</Pill>
-              </div>
-              <div className="stack-item__copy">
-                Owners, vets, medical leads, sales leads, and staff should never need full admin access. XBAR separates
-                workspace control from horse/client-facing access so commercial barns can invite people without exposing
-                the whole operation.
-              </div>
-            </div>
-            <div className="stack-item">
-              <div className="stack-item__top">
-                <div className="stack-item__title">Offline-capable browser workspace</div>
-                <Pill tone={online ? 'emerald' : 'amber'}>{online ? 'Online' : 'Offline'}</Pill>
-              </div>
-              <div className="stack-item__copy">
-                The app registers an offline shell and keeps local workspace data available in the browser. Barn staff
-                can keep working through poor signal, then use cloud sync when service is available.
-              </div>
-            </div>
-          </div>
-        </Panel>
-
-        <Panel eyebrow="Cloud" title="Cloud">
+        <Panel
+          className="settings-cloud"
+          title="Cloud"
+          meta={<Pill tone={online ? 'emerald' : 'amber'}>{online ? 'Device online' : 'Device offline'}</Pill>}
+        >
           {isSupabaseConfigured() ? (
             cloudSession ? (
               <>
@@ -1028,8 +1033,7 @@ export default function Settings() {
             ) : (
               <>
                 <p className="stack-item__copy">
-                  You are viewing this browser's saved workspace. Sign in to connect your cloud account and access its
-                  workspace and plan.
+                  These records are on this device. Sign in for your cloud workspace and plan.
                 </p>
                 <div className="inline-actions">
                   <button
@@ -1065,19 +1069,25 @@ export default function Settings() {
               </>
             )
           ) : (
-            <div className="bullet-list">
-              <div className="bullet-list__item">
-                Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to turn on cloud auth and sync.
-              </div>
-              <div className="bullet-list__item">Until then, this ranch data stays local to this browser.</div>
-            </div>
+            <p className="stack-item__copy">Cloud sync is off. Records stay in this browser.</p>
           )}
+          <details className="settings-help">
+            <summary>{isSupabaseConfigured() ? 'Working offline' : 'How to enable sync'}</summary>
+            {!isSupabaseConfigured() && (
+              <p className="stack-item__copy">
+                Cloud access requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the app configuration.
+              </p>
+            )}
+            <p className="stack-item__copy">
+              Offline work uses the files and records available on this device. Check the sync status after
+              reconnecting.
+            </p>
+          </details>
         </Panel>
 
-        <Panel eyebrow="Ranch profile" title="Profile">
+        <Panel className="settings-profile" title="Profile">
           <p className="stack-item__copy">
-            Your ranch name, logo, and contact details appear on newly built seller packets. Existing packets keep the
-            branding they were built with.
+            New packets use your ranch name, logo and contact details. Existing packets keep their original branding.
           </p>
           <div className="stack-item">
             <label className="field-stack">
@@ -1271,7 +1281,13 @@ export default function Settings() {
           </div>
         </Panel>
 
-        <Panel eyebrow="Ranch access" title="Access">
+        <Panel className="settings-access" title="Access">
+          <details className="settings-help">
+            <summary>Who can see ranch records?</summary>
+            <p className="stack-item__copy">
+              Compare permissions under Roles before inviting staff, vets or clients. Choose only the access they need.
+            </p>
+          </details>
           <div className="stack-list">
             <div className="stack-item">
               <div className="stack-item__top">
@@ -1579,7 +1595,7 @@ export default function Settings() {
         </Panel>
       </div>
 
-      <Panel eyebrow="Ranch backup" title="Backups">
+      <Panel className="settings-backups" eyebrow="Ranch backup" title="Backups">
         <p>
           Exports ranch records and available document, receipt and packet files. Keep a separate backup of horse-photo
           originals.

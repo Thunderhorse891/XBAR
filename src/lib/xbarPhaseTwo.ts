@@ -185,19 +185,12 @@ function describeDuplicateRisk(document: DocumentTrustInput) {
   return 'No duplicate warning on this document.';
 }
 
-export function buildDocumentTrustProfile(document: DocumentTrustInput, horses: HorseRecord[]): DocumentTrustProfile {
+// Stage counts use the same trust calculation as the full profile. Suggested
+// horse matches are informational and do not contribute to the score.
+export function buildDocumentTrustSummary(
+  document: DocumentTrustInput,
+): Omit<DocumentTrustProfile, 'candidateMatches'> {
   const entityCount = Object.values(document.entities).filter(Boolean).length;
-  const candidateMatches = rankHorseMatches(
-    horses,
-    `${document.title} ${document.extractedTextPreview} ${Object.values(document.entities).filter(Boolean).join(' ')}`,
-    document.entities,
-  ).map((match) => ({
-    horseId: match.horse.id,
-    horseName: match.horse.name,
-    confidence: Math.round(match.confidence * 100),
-    reason: match.reason,
-  }));
-
   const reviewReasons: string[] = [];
   if (document.state === 'Needs Review') reviewReasons.push('Human review still required before packet use');
   if (document.duplicateRisk !== 'Low') reviewReasons.push(describeDuplicateRisk(document));
@@ -227,9 +220,23 @@ export function buildDocumentTrustProfile(document: DocumentTrustInput, horses: 
     totalEntities: 6,
     duplicateSummary: describeDuplicateRisk(document),
     reviewReasons,
-    candidateMatches,
     readyForProfile: document.state === 'Ready' && document.duplicateRisk === 'Low' && trustScore >= 75,
   };
+}
+
+export function buildDocumentTrustProfile(document: DocumentTrustInput, horses: HorseRecord[]): DocumentTrustProfile {
+  const candidateMatches = rankHorseMatches(
+    horses,
+    `${document.title} ${document.extractedTextPreview} ${Object.values(document.entities).filter(Boolean).join(' ')}`,
+    document.entities,
+  ).map((match) => ({
+    horseId: match.horse.id,
+    horseName: match.horse.name,
+    confidence: Math.round(match.confidence * 100),
+    reason: match.reason,
+  }));
+
+  return { ...buildDocumentTrustSummary(document), candidateMatches };
 }
 
 export function buildHorsePacketCompleteness(

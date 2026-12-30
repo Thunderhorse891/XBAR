@@ -1,3 +1,5 @@
+import { matchingBillCost, validateSettlement } from '@/lib/ranchLedger';
+import { localIsoDate } from '@/lib/format';
 import { hasMeaningfulWorkspace } from '@/lib/cloudSyncPolicy';
 import { stableStringify } from '@/lib/relationalDiff';
 import { changeHorsePhoto } from '@/lib/horsePhotoGallery';
@@ -96,6 +98,8 @@ import type {
   WorkspaceInvitationRecord,
 } from '@/types/xbar';
 import type { BuyerRoomEvent, DocumentRecord, SalePacketBuild, SubscriptionProfile } from '@/types/xbar';
+import { breedingReminderDay } from '@/lib/ranchPriorities';
+import { isCalendarDay } from '@/lib/taskDeferrals';
 import { medicalCompletionUpdates, reconcileVetVisit, validateMedicalCompletion } from '@/lib/medicalEvidence';
 import { proposeHorseNameRepairs } from '@/lib/horseNameRepair';
 import type { XbarStore } from '@/store/xbarStoreTypes';
@@ -266,15 +270,15 @@ function serializeDocumentIntake<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-function horseArchiveContextError(capability: RoleCapability = 'editHorse'): string | null {
+function workspaceEditContextError(capability: RoleCapability = 'editHorse'): string | null {
   const cloud = useCloudStore.getState();
   const owner = vaultOwnerId();
   const recordedOwner = readRecordsOwner();
   if (recordedOwner && recordedOwner !== owner) {
-    return 'These records belong to another workspace. Reopen their workspace before changing the roster.';
+    return 'These records belong to another workspace. Reopen their workspace before editing records.';
   }
   // A configured local record set can remain visible while cloud reconciliation
-  // is pending or locked. Never archive it under a new identity or stale role.
+  // is pending or locked. Never edit it under a new identity or stale role.
   if (isSupabaseConfigured() || cloud.session || cloud.workspaceId) {
     if (
       !cloud.session?.user?.id ||
@@ -283,7 +287,7 @@ function horseArchiveContextError(capability: RoleCapability = 'editHorse'): str
       !cloud.autosaveUnlocked ||
       !recordedOwner
     ) {
-      return 'Wait for this workspace to finish loading, or resolve its sync warning, before changing the roster.';
+      return 'Wait for this workspace to finish loading, or resolve its sync warning, before editing records.';
     }
     return requireRoleCapability(cloud.workspaceRole, capability) ?? null;
   }
@@ -1204,7 +1208,7 @@ export const useXbarStore = create<XbarStore>()(
                   continue;
                 }
                 release = access.release;
-                const response = await fetch(access.url);
+                const response = access.localBlob ? new Response(access.localBlob) : await fetch(access.url);
                 if (!response.ok) throw new Error('Stored original could not be read.');
                 const blob = await response.blob();
                 legacyHashes.set(existing.id, await fingerprintDocument(blob));
@@ -1824,7 +1828,7 @@ export const useXbarStore = create<XbarStore>()(
         return { ok: true, message: `${document.title} was removed from active review.`, id: document.id };
       },
       changeHorsePhoto: (horseId, assetId, action) => {
-        const contextError = horseArchiveContextError('uploadMedia');
+        const contextError = workspaceEditContextError('uploadMedia');
         if (contextError) return { ok: false, message: contextError };
         const denied = requireRoleCapability(get().currentRole, 'uploadMedia');
         if (denied) return { ok: false, message: denied };
@@ -1835,7 +1839,7 @@ export const useXbarStore = create<XbarStore>()(
         if (!result.ok) return result;
         if (
           action === 'restore' &&
-          (!hasRoleCapability(get().currentRole, 'manageSales') || horseArchiveContextError('manageSales'))
+          (!hasRoleCapability(get().currentRole, 'manageSales') || workspaceEditContextError('manageSales'))
         ) {
           result.gallery = result.gallery.map((asset) =>
             asset.id === assetId && asset.status === 'Approved' ? { ...asset, status: 'Pending' } : asset,
@@ -1858,7 +1862,7 @@ export const useXbarStore = create<XbarStore>()(
         };
       },
       reviewHorseMedia: async (horseId, assetId, approved) => {
-        const contextError = horseArchiveContextError('manageSales');
+        const contextError = workspaceEditContextError('manageSales');
         if (contextError) return { ok: false, message: contextError };
         const matches = get().horses.filter((item) => item.id === horseId);
         if (matches.length !== 1) return { ok: false, message: 'A unique horse record could not be found.' };
@@ -2055,7 +2059,8 @@ export const useXbarStore = create<XbarStore>()(
         }
       },
       addExpenseReceipt: async (input) => {
-        const deniedMessage = requireRoleCapability(get().currentRole, 'manageAssets');
+        const deniedMessage =
+          requireRoleCapability(get().currentRole, 'manageAssets') ?? workspaceEditContextError('manageAssets');
         if (deniedMessage) {
           return { ok: false, message: deniedMessage };
         }
@@ -2066,6 +2071,17 @@ export const useXbarStore = create<XbarStore>()(
         }
 
         const state = get();
+        const checkDuplicate = () => {
+          const match = matchingBillCost(get().expenseReceipts, input);
+          if (!match || input.distinctFromReceiptId === match.id) return null;
+          return {
+            ok: false,
+            matchingReceiptId: match.id,
+            message: 'A matching cost exists. Review it in Expenses before adding a separate purchase.',
+          };
+        };
+        const duplicate = checkDuplicate();
+        if (duplicate) return duplicate;
         const receiptIdentity = readIntakeIdentity();
         const receiptOwner = vaultOwnerId();
         const receiptRecordsOwner = readRecordsOwner();
@@ -2073,11 +2089,8 @@ export const useXbarStore = create<XbarStore>()(
           intakeIdentityChanged(receiptIdentity, readIntakeIdentity()) ||
           vaultOwnerId() !== receiptOwner ||
           readRecordsOwner() !== receiptRecordsOwner ||
-          Boolean(receiptRecordsOwner && receiptRecordsOwner !== receiptOwner) ||
+          Boolean(workspaceEditContextError('manageAssets')) ||
           Boolean(requireRoleCapability(get().currentRole, 'manageAssets')) ||
-          Boolean(
-            receiptIdentity.userId && requireRoleCapability(useCloudStore.getState().workspaceRole, 'manageAssets'),
-          ) ||
           Boolean(input.horseId && !get().horses.some((horse) => horse.id === input.horseId));
         const interrupted = () => ({
           ok: false,
@@ -2136,6 +2149,8 @@ export const useXbarStore = create<XbarStore>()(
           // A completed upload belongs to the original identity even if the
           // active workspace changed while its bytes were being persisted.
           if (receiptContextChanged()) return interrupted();
+          const concurrentDuplicate = checkDuplicate();
+          if (concurrentDuplicate) return concurrentDuplicate;
           const receipt = createExpenseReceiptRecord(input, {
             localFileKey,
             storagePath: uploadedAsset?.storagePath,
@@ -2190,6 +2205,46 @@ export const useXbarStore = create<XbarStore>()(
         } finally {
           endVaultWrite();
         }
+      },
+      recordSettlement: (change) => {
+        const state = get();
+        const { source, amountCents, on } = change;
+        const bill = 'receiptDate' in source;
+        const capability = bill ? 'manageAssets' : 'manageSales';
+        const denied = requireRoleCapability(state.currentRole, capability) ?? workspaceEditContextError(capability);
+        if (denied) return { ok: false, message: denied };
+        const records = bill ? state.expenseReceipts : state.salesLeads;
+        // Require the exact snapshot shown when the editor opened. A second click,
+        // a replaced tenant record, or a concurrent edit cannot append twice.
+        const matching = records.filter((record) => record.id === source.id);
+        if (matching.length !== 1 || matching[0] !== source)
+          return { ok: false, message: 'Record changed. Reopen it and check the latest payment.' };
+        if (!bill) {
+          const blocked = featureGate(gateSubscription(state.subscription), 'buyerDealRoom');
+          if (blocked) return { ok: false, message: blocked };
+          if (
+            !state.horses.some((horse) => horse.id === source.horseId) ||
+            state.salesLeads.filter((lead) => lead.horseId === source.horseId && lead.outcome === 'Won').length !== 1
+          )
+            return { ok: false, message: 'Review conflicting sales for this horse first.' };
+        }
+        const error = validateSettlement(change, localIsoDate());
+        if (error) return { ok: false, message: error };
+        const actor = readIntakeIdentity().userId || state.currentRole;
+        const paymentHistory = [
+          ...(source.paymentHistory ?? []),
+          { amountCents, on, at: nowStamp(), actor, actorRole: state.currentRole },
+        ];
+        if (bill) {
+          set({
+            expenseReceipts: state.expenseReceipts.map((item) =>
+              item === source ? { ...item, paymentHistory } : item,
+            ),
+          });
+        } else {
+          set({ salesLeads: state.salesLeads.map((item) => (item === source ? { ...item, paymentHistory } : item)) });
+        }
+        return { ok: true, id: source.id, message: 'Payment updated.' };
       },
       createSalesLead: ({ horseId, name, channel, shareReady }) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'manageSales');
@@ -2283,6 +2338,29 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Lead not found.' };
         }
 
+        if ('paymentHistory' in patch) return { ok: false, message: 'Change payments in Money.' };
+        if (
+          patch.outcome === 'Won' &&
+          lead.outcome !== 'Won' &&
+          get().salesLeads.some(
+            (row) =>
+              row.horseId === lead.horseId &&
+              row.outcome === 'Won' &&
+              row.paymentHistory?.[row.paymentHistory.length - 1]?.amountCents,
+          )
+        )
+          return {
+            ok: false,
+            message: 'Another sale already has a recorded payment for this horse. Review it in Money.',
+          };
+        if (
+          lead.paymentHistory?.[lead.paymentHistory.length - 1]?.amountCents &&
+          (('outcome' in patch && patch.outcome !== lead.outcome) ||
+            ('stage' in patch && patch.stage !== lead.stage) ||
+            ('offerAmount' in patch && patch.offerAmount !== lead.offerAmount) ||
+            ('counterOfferAmount' in patch && patch.counterOfferAmount !== lead.counterOfferAmount))
+        )
+          return { ok: false, message: 'Review the recorded payment in Money before changing the sale.' };
         const nextOfferStatus = patch.offerStatus ?? lead.offerStatus;
         if (nextOfferStatus && ['Accepted', 'Deposit Due', 'Deposit Paid'].includes(nextOfferStatus)) {
           const horse = get().horses.find((item) => item.id === lead.horseId);
@@ -2461,8 +2539,9 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Medical events need a type, title, note, owner, and date.' };
         }
 
-        if (!get().horses.some((horse) => horse.id === horseId)) {
-          return { ok: false, message: 'Horse record not found for this medical event.' };
+        const targets = get().horses.filter((horse) => horse.id === horseId);
+        if (!horseId || targets.length !== 1 || targets[0]?.archive) {
+          return { ok: false, message: 'Select one active horse for this event.' };
         }
 
         const completionState = event.completionState ?? 'completed';
@@ -2504,17 +2583,24 @@ export const useXbarStore = create<XbarStore>()(
           return { ok: false, message: 'Breeding events need a title, note, owner, and date.' };
         }
 
-        if (!get().horses.some((horse) => horse.id === horseId)) {
-          return { ok: false, message: 'Horse record not found for this breeding event.' };
+        const targets = get().horses.filter((horse) => horse.id === horseId);
+        if (!horseId || targets.length !== 1 || targets[0]?.archive) {
+          return { ok: false, message: 'Select one active horse for this event.' };
         }
 
-        const nextEvent = createTimelineEvent({
-          title: event.title,
-          summary: event.body,
-          owner: event.author,
-          date: event.date,
-          category: 'Breeding',
-        });
+        if (!isCalendarDay(event.date)) return { ok: false, message: 'Check the breeding event date.' };
+        if (event.remindOn && !isCalendarDay(event.remindOn))
+          return { ok: false, message: 'Check the breeding reminder date.' };
+        const nextEvent = {
+          ...createTimelineEvent({
+            title: event.title,
+            summary: event.body,
+            owner: event.author,
+            date: event.date,
+            category: 'Breeding',
+          }),
+          ...(event.remindOn ? { remindOn: event.remindOn } : {}),
+        };
 
         set((state) => ({
           horses: state.horses.map((horse) =>
@@ -2529,6 +2615,45 @@ export const useXbarStore = create<XbarStore>()(
         }));
 
         return { ok: true, message: 'Breeding event added.', id: nextEvent.id };
+      },
+      reviewBreedingReminder: (horseId, eventId, expectedDay) => {
+        const state = get();
+        const denied = requireRoleCapability(state.currentRole, 'manageBreeding');
+        if (denied) return { ok: false, message: denied };
+        const matches = state.horses.filter((h) => h.id === horseId);
+        const horse = horseId && matches.length === 1 && !matches[0]?.archive ? matches[0] : undefined;
+        const events = horse?.breedingTimeline.filter((e) => e.id === eventId);
+        const event = events?.length === 1 ? events[0] : undefined;
+        if (
+          !horse ||
+          !event ||
+          !expectedDay ||
+          breedingReminderDay(event) !== expectedDay ||
+          event.reminderReviewedFor === expectedDay
+        )
+          return { ok: false, message: 'This reminder changed. Reopen it from Home.' };
+        const reviewed = { ...event, reminderReviewedFor: expectedDay };
+        const audit = createAuditEvent({
+          actor: state.currentRole,
+          action: 'updated',
+          entityType: 'breeding',
+          entityId: eventId,
+          summary: 'Breeding reminder reviewed',
+          context: { horseId, reminderDate: expectedDay },
+        });
+        set({
+          horses: state.horses.map((h) =>
+            h !== horse
+              ? h
+              : {
+                  ...h,
+                  breedingTimeline: h.breedingTimeline.map((e) => (e === event ? reviewed : e)),
+                  activity: h.activity.map((e) => (e.id === eventId && e.category === 'Breeding' ? reviewed : e)),
+                },
+          ),
+          auditEvents: [audit, ...state.auditEvents].slice(0, 500),
+        });
+        return { ok: true, message: 'Breeding reminder reviewed.', id: eventId };
       },
       updateBreedingEconomics: (horseId, economics) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'manageBreeding');
@@ -2720,7 +2845,7 @@ export const useXbarStore = create<XbarStore>()(
         };
       },
       archiveHorse: (horseId) => {
-        const contextError = horseArchiveContextError();
+        const contextError = workspaceEditContextError();
         if (contextError) return { ok: false, message: contextError };
         const state = get();
         const deniedMessage = requireRoleCapability(state.currentRole, 'editHorse');
@@ -2753,7 +2878,7 @@ export const useXbarStore = create<XbarStore>()(
         };
       },
       restoreHorse: (horseId, archiveId, expectedOwnerId) => {
-        const contextError = horseArchiveContextError();
+        const contextError = workspaceEditContextError();
         if (contextError) return { ok: false, message: contextError };
         const state = get();
         if (expectedOwnerId !== undefined && expectedOwnerId !== vaultOwnerId()) {
@@ -2842,10 +2967,13 @@ export const useXbarStore = create<XbarStore>()(
       updateMedicalEvent: (horseId, eventId, patch) => {
         const deniedMessage = requireRoleCapability(get().currentRole, 'manageMedical');
         if (deniedMessage) return { ok: false, message: deniedMessage };
-        const existing = get()
-          .horses.find((horse) => horse.id === horseId)
-          ?.medicalTimeline.find((event) => event.id === eventId);
-        if (!existing) return { ok: false, message: 'Medical event not found.' };
+        const horses = get().horses.filter((h) => h.id === horseId);
+        const events = horses[0]?.medicalTimeline.filter((e) => e.id === eventId);
+        const existing =
+          horseId && eventId && horses.length === 1 && !horses[0]?.archive && events?.length === 1
+            ? events[0]
+            : undefined;
+        if (!existing) return { ok: false, message: 'Select one current medical event on an active horse.' };
         const updated = { ...existing, ...patch };
         const completionError = validateMedicalCompletion(updated.date, updated.completionState);
         if (completionError) return { ok: false, message: completionError };
@@ -2858,9 +2986,22 @@ export const useXbarStore = create<XbarStore>()(
               ...reconciled,
               ...medicalCompletionUpdates(reconciled, updated),
               medicalTimeline,
-              activity: h.activity.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev)),
+              activity: h.activity.map((ev) =>
+                ev.id === eventId && ev.category === 'Medical' ? { ...ev, ...patch } : ev,
+              ),
             };
           }),
+          auditEvents: [
+            createAuditEvent({
+              actor: state.currentRole,
+              action: 'updated',
+              entityType: 'medical',
+              entityId: eventId,
+              summary: 'Medical event updated',
+              context: { horseId, completion: updated.completionState ?? 'unconfirmed' },
+            }),
+            ...state.auditEvents,
+          ].slice(0, 500),
         }));
         return { ok: true, message: 'Medical event updated.', id: eventId };
       },
@@ -2972,7 +3113,8 @@ export const useXbarStore = create<XbarStore>()(
         set((state) => ({ auditEvents: [event, ...state.auditEvents].slice(0, 500) }));
       },
       linkOwnershipProof: (recordId, requirementId, documentId) => {
-        const deniedMessage = requireRoleCapability(get().currentRole, 'manageOwnership');
+        const deniedMessage =
+          requireRoleCapability(get().currentRole, 'manageOwnership') ?? workspaceEditContextError('manageOwnership');
         if (deniedMessage) return { ok: false, message: deniedMessage };
 
         const record = get().ownershipRecords.find((item) => item.id === recordId);
@@ -3621,6 +3763,10 @@ export const useXbarStore = create<XbarStore>()(
         return { ok: true, message: `${stake.name} removed from the ownership split.` };
       },
       ensureOwnershipRecord: (horseId) => {
+        const deniedMessage =
+          requireRoleCapability(get().currentRole, 'manageOwnership') ?? workspaceEditContextError('manageOwnership');
+        if (deniedMessage) return { ok: false, message: deniedMessage };
+
         const existing = get().ownershipRecords.find((r) => r.horseId === horseId);
         if (existing) {
           return { ok: true, message: 'Ownership record already exists.', recordId: existing.id };

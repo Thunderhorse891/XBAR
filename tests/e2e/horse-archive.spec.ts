@@ -94,7 +94,11 @@ test('the horse profile offers Archive, Undo, and persistent Restore without los
 test('table archiving and restoring preserve the current search and view through history', async ({ page }) => {
   await createTestHorse(page);
   await page.goto('/app/horses?view=Table&search=Archive');
-  await page.getByRole('button', { name: 'Open ARCHIVE TEST HORSE horse record', exact: true }).press('Shift+F10');
+  const openRecord = page.getByRole('button', { name: 'Quick review ARCHIVE TEST HORSE', exact: true });
+  const recordRow = page.getByRole('row').filter({ has: openRecord });
+  await expect(recordRow.getByRole('cell')).toHaveCount(7);
+  await expect(openRecord).toHaveText('ARCHIVE TEST HORSE');
+  await openRecord.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Archive from roster', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Active (0)', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Archived (1)', exact: true }).click();
@@ -103,11 +107,18 @@ test('table archiving and restoring preserve the current search and view through
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Active (0)', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.goForward();
-  await page.getByRole('button', { name: 'Open ARCHIVE TEST HORSE horse record', exact: true }).press('Shift+F10');
+  await page.getByRole('button', { name: 'Quick review ARCHIVE TEST HORSE', exact: true }).press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Restore horse', exact: true }).click();
   await page.getByRole('button', { name: 'Active (1)', exact: true }).click();
   await expect(page.getByLabel('Search horse records')).toHaveValue('Archive');
-  await expect(page.getByRole('button', { name: 'Open ARCHIVE TEST HORSE horse record', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quick review ARCHIVE TEST HORSE', exact: true })).toBeVisible();
+  await openRecord.press('Enter');
+  const review = page.getByRole('dialog', { name: 'ARCHIVE TEST HORSE' });
+  const profile = review.getByRole('link', { name: 'Open horse record', exact: true });
+  await expect(profile).toBeInViewport();
+  await expect(review).toHaveJSProperty('scrollWidth', await review.evaluate((panel) => panel.clientWidth));
+  await profile.click();
+  await expect(page.locator('.horse-detail .xs-objhead__name')).toHaveText('ARCHIVE TEST HORSE');
 });
 
 test('archive controls respect the current role on roster and profile', async ({ page }) => {

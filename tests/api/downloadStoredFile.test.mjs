@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { downloadStoredFile } from '../../src/lib/downloadStoredFile.ts';
+import { downloadStoredFile, readStoredFile } from '../../src/lib/downloadStoredFile.ts';
 function fixture() {
   const f = { releases: 0, saves: [], fetches: [], current: true };
   f.deps = {
@@ -158,4 +158,23 @@ test('original-file fetch preserves the browser global receiver', async () => {
   };
   assert.equal((await downloadStoredFile({}, () => true, f.deps)).ok, true);
   assert.equal(f.saves.length, 1);
+});
+
+test('vault bytes obey size and empty-file checks without fetching a blocked blob URL', async () => {
+  const f = fixture();
+  const localBlob = new Blob(['original'], { type: 'application/octet-stream' });
+  const resolve = f.deps.getDocumentAccessUrl;
+  f.deps.getDocumentAccessUrl = async () => ({ ...(await resolve()), url: 'blob:https://example.test/id', localBlob });
+  const record = { localFileKey: 'owned-file' };
+  const read = await readStoredFile(record, () => true, f.deps);
+  assert.equal(read.ok, true);
+  assert.equal(read.blob, localBlob);
+  assert.equal(read.generated, false);
+  const oversized = await readStoredFile(record, () => true, f.deps, 1000, localBlob.size - 1);
+  assert.equal(oversized.ok, false);
+  assert.match(oversized.message, /size/);
+  f.deps.getDocumentAccessUrl = async () => ({ ...(await resolve()), localBlob: new Blob() });
+  assert.equal((await readStoredFile(record, () => true, f.deps)).ok, false);
+  assert.equal(f.fetches.length, 0);
+  assert.equal(f.releases, 3);
 });

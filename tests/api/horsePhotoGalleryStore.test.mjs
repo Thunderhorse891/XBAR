@@ -163,19 +163,19 @@ test('a changed or unresolved cloud workspace and an authoritative denied role r
 
 for (const status of ['Pending', 'Draft'])
   test(`selecting a ${status} primary never exposes its URL in the buyer profile`, async () => {
-    const { sanitizeHorseForBuyerView } = await import('../../src/lib/publicShare.ts');
+    const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
     useXbarStore.setState({ horses: [{ ...horse(), gallery: [photo('a'), photo('b', { status })] }] });
     change('b', 'primary');
-    const publicHorse = sanitizeHorseForBuyerView(horse());
+    const { horse: publicHorse } = parsePublicBuyerProfilePayload({ horse: horse() });
     assert.equal(publicHorse.gallery.length, 1);
     assert.equal(primaryHorseMedia(publicHorse).src, 'https://example.test/a.jpg');
     assert.equal(JSON.stringify(publicHorse).includes('https://example.test/b.jpg'), false);
   });
 test('a horse with no approved active photos has no buyer-facing primary image', async () => {
-  const { sanitizeHorseForBuyerView } = await import('../../src/lib/publicShare.ts');
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
   useXbarStore.setState({ horses: [{ ...horse(), gallery: [photo('a', { status: 'Pending' })] }] });
   change('a', 'primary');
-  const publicHorse = sanitizeHorseForBuyerView(horse());
+  const { horse: publicHorse } = parsePublicBuyerProfilePayload({ horse: horse() });
   assert.equal(primaryHorseMedia(publicHorse).src, null);
   assert.equal(publicHorse.profileImage, '');
 });

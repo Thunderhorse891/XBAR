@@ -115,7 +115,7 @@ test('A conflicting source requires a manual correction and opens the next file 
   await main.getByRole('button', { name: /Select River Song/i }).click();
   await expect(page.getByLabel('Assign horse')).toHaveValue('river');
   await expect(main.getByText('Check the horse before approval')).toHaveCount(0);
-  await main.getByRole('button', { name: 'Approve', exact: true }).click();
+  await main.getByRole('button', { name: 'Approve file', exact: true }).click();
   await expect(main.getByText(/scan-0.pdf approved/)).toBeVisible();
   await main.getByRole('button', { name: 'Next record' }).press('Enter');
   await expect(main.getByRole('heading', { name: 'scan-1.pdf' })).toBeVisible();

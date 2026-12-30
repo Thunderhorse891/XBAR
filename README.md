@@ -559,29 +559,22 @@ Website deployment does not execute this command. Historical metadata removal is
 - **Webhook replays**: Stripe webhook deliveries are idempotent on `stripe_event_id` — retried events are acknowledged without re-running the subscription sync.
 - **CI**: every push runs lint, format check, production-dependency audit, typecheck, unit tests, build, and a browser smoke test of the built bundle; CodeQL scans weekly and on PRs; Dependabot files grouped weekly updates.
 
-### Pending public-listing response projection (explicit approval required)
+### Legacy buyer links (private QA only)
 
-`20261005122848_public_listing_projection.sql` replaces only the existing legacy
-public-listing resolver body with an explicit buyer-field allowlist. It does not
-change grants, RLS, roles or customer records. It is prepared and tested against
-synthetic PostgreSQL data; **do not apply it to production without the owner's
-explicit approval**. Merge and web deployment do not apply this SQL.
-
-Read [the exact response contract, verification plan and emergency fallback](docs/reviews/public-listing-projection/PRODUCTION-APPROVAL.md)
-before staging or production application. The separate
-`supabase/checks/public-listing-projection.fail-closed.sql` temporarily refuses all
-buyer listing resolution if emergency containment is approved; never roll back
-to the historical raw-payload function, which would restore the disclosure.
-
-After the corresponding staging/production approval, the operator runs only the
-reviewed file against that approved destination:
+The December migration supersedes the October projection. Running October alone
+would restore document summaries on links without seller selections. Never replay
+the October migration against an already hardened instance. For a fresh disposable
+QA database, keep access disabled until both migrations and the checks below pass.
+[Review the QA results and release hold](docs/reviews/public-listing-projection/PRIVATE-QA.md).
 
 ```sh
-# Staging first, only after staging approval:
+# Fresh private QA only, after the earlier migrations. Never target production.
 psql "$STAGING_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261005122848_public_listing_projection.sql
-# Production separately, only after explicit production approval:
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261005122848_public_listing_projection.sql
+psql "$STAGING_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261226180500_private_legacy_document_fields.sql
+psql "$STAGING_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/database/legacy-listing-no-documents.sql
 ```
+
+Production requires separate owner approval. A web deployment cannot protect the raw database response.
 
 ### Supabase Bootstrap
 

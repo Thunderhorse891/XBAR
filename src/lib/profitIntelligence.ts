@@ -480,7 +480,7 @@ function buildFinancialInsights(
       id: `win-${bestSale.horseId}`,
       tone: 'win',
       title: `${bestSale.horseName} has your best agreed sale margin`,
-      detail: `Agreed sale value ${money(bestSale.value)} less recorded costs gives an estimated ${money(bestSale.profit)} margin before overhead (${bestSale.marginPercent.toFixed(0)}%). Payment collection is not tracked.`,
+      detail: `Agreed sale value ${money(bestSale.value)} less recorded costs gives an estimated ${money(bestSale.profit)} margin before overhead (${bestSale.marginPercent.toFixed(0)}%). Payment collection is not tracked in this estimate.`,
       horseId: bestSale.horseId,
       amount: bestSale.profit,
     });
@@ -492,7 +492,7 @@ function buildFinancialInsights(
       id: `loss-${worstSale.horseId}`,
       tone: 'risk',
       title: `${worstSale.horseName} sold below break-even`,
-      detail: `Agreed sale value ${money(worstSale.value)} is ${money(-worstSale.profit)} below recorded costs of ${money(worstSale.invested)}, before overhead. Payment collection is not tracked.`,
+      detail: `Agreed sale value ${money(worstSale.value)} is ${money(-worstSale.profit)} below recorded costs of ${money(worstSale.invested)}, before overhead. Payment collection is not tracked in this estimate.`,
       horseId: worstSale.horseId,
       amount: worstSale.profit,
     });
@@ -545,7 +545,7 @@ function buildFinancialInsights(
       id: 'overhead-drag',
       tone: 'risk',
       title: 'Recorded overhead exceeds agreed sale margin',
-      detail: `Estimated agreed sale margin is ${money(grossFromSales)} before ${money(integrity.overheadSpend)} of recorded overhead, leaving an estimated loss of ${money(integrity.overheadSpend - grossFromSales)}. Payment collection is not tracked.`,
+      detail: `Estimated agreed sale margin is ${money(grossFromSales)} before ${money(integrity.overheadSpend)} of recorded overhead, leaving an estimated loss of ${money(integrity.overheadSpend - grossFromSales)}. Payment collection is not tracked in this estimate.`,
       amount: grossFromSales - integrity.overheadSpend,
     });
   }
@@ -556,7 +556,7 @@ function buildFinancialInsights(
       id: 'blindspot-sale-price',
       tone: 'info',
       title: `${n} sold ${n === 1 ? 'horse has' : 'horses have'} no recorded sale price`,
-      detail: `Record what ${n === 1 ? 'it' : 'they'} sold for to estimate the agreed sale margin — until then ${n === 1 ? "it's" : "they're"} left out of the total. Payment collection is not tracked.`,
+      detail: `Record what ${n === 1 ? 'it' : 'they'} sold for to estimate the agreed sale margin — until then ${n === 1 ? "it's" : "they're"} left out of the total. Payment collection is not tracked in this estimate.`,
     });
   }
 
@@ -566,7 +566,7 @@ function buildFinancialInsights(
       id: 'blindspot-sold-cost',
       tone: 'info',
       title: `${n} sold ${n === 1 ? 'horse has' : 'horses have'} a price but no recorded cost`,
-      detail: `The agreed sale value is recorded, but without a cost basis the estimated margin is unknown — add ${n === 1 ? 'its' : 'their'} cost to complete the estimate. Payment collection is not tracked.`,
+      detail: `The agreed sale value is recorded, but without a cost basis the estimated margin is unknown — add ${n === 1 ? 'its' : 'their'} cost to complete the estimate. Payment collection is not tracked in this estimate.`,
     });
   }
 

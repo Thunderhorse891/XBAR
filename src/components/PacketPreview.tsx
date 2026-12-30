@@ -8,7 +8,17 @@ type Source = { blob?: Blob; url?: string; name: string; notices: string[]; expi
 
 // Rendering and downloading use the same Blob. A transient read failure must
 // retry the existing PDF, never generate a second billable packet.
-export function PacketPreview({ source, onShareReady }: { source: Source; onShareReady: (ready: boolean) => void }) {
+// Saved copies can retry the original read. Only the creation wizard supplies
+// onShareReady and gets the private link and PDF export controls.
+export function PacketPreview({
+  source,
+  onShareReady,
+  onRetry,
+}: {
+  source: Source;
+  onShareReady?: (ready: boolean) => void;
+  onRetry?: () => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const focusPoint = useRef<{ x: number; y: number } | null>(null);
@@ -84,7 +94,8 @@ export function PacketPreview({ source, onShareReady }: { source: Source; onShar
       const job = sheet.render({ canvas: target, viewport });
       cancel = () => job.cancel();
       await job.promise;
-      const content = await sheet.getTextContent();
+      // A damaged text layer should not hide a page that rendered successfully.
+      const content = await sheet.getTextContent().catch(() => ({ items: [] }));
       if (!abandoned) {
         setText(
           content.items
@@ -123,7 +134,7 @@ export function PacketPreview({ source, onShareReady }: { source: Source; onShar
     focusPoint.current = null;
   }, [ready, zoom, reading, page]);
   useEffect(() => {
-    onShareReady(Boolean(ready && url && !expired));
+    onShareReady?.(Boolean(ready && url && !expired));
   }, [ready, url, expired, onShareReady]);
   const copy = async () => {
     if (!url || expired || !ready) return;
@@ -246,6 +257,7 @@ export function PacketPreview({ source, onShareReady }: { source: Source; onShar
               type="button"
               className="cat-btn"
               onClick={() => {
+                if (onRetry) return onRetry();
                 setZoom(1);
                 setReading(false);
                 setAttempt((value) => value + 1);
@@ -271,36 +283,38 @@ export function PacketPreview({ source, onShareReady }: { source: Source; onShar
           </>
         )}
       </div>
-      <div className="packet-output">
-        <div className="packet-buttons">
-          <button
-            className={'cat-btn' + (url && !expired ? ' cat-primary' : '')}
-            type="button"
-            aria-describedby="packet-privacy"
-            title={!url || expired ? notice : pending || 'Copy Private Link'}
-            disabled={!ready || !url || expired}
-            onClick={() => void copy()}
-          >
-            <Link2 size={16} />
-            Copy Private Link
-          </button>
-          <button
-            className={'cat-btn' + (!url || expired ? ' cat-primary' : '')}
-            type="button"
-            disabled={!ready}
-            title={pending || 'Download PDF'}
-            onClick={() => void save()}
-          >
-            <Download size={16} />
-            Download PDF
-          </button>
+      {onShareReady && (
+        <div className="packet-output">
+          <div className="packet-buttons">
+            <button
+              className={'cat-btn' + (url && !expired ? ' cat-primary' : '')}
+              type="button"
+              aria-describedby="packet-privacy"
+              title={!url || expired ? notice : pending || 'Copy Private Link'}
+              disabled={!ready || !url || expired}
+              onClick={() => void copy()}
+            >
+              <Link2 size={16} />
+              Copy Private Link
+            </button>
+            <button
+              className={'cat-btn' + (!url || expired ? ' cat-primary' : '')}
+              type="button"
+              disabled={!ready}
+              title={pending || 'Download PDF'}
+              onClick={() => void save()}
+            >
+              <Download size={16} />
+              Download PDF
+            </button>
+          </div>
+          <p id="packet-privacy">{notice}</p>
+          <div role="status">{expired && status === 'Private link copied.' ? '' : status}</div>
+          {manual && url && !expired && (
+            <input aria-label="Private link" readOnly value={url} onFocus={(e) => e.target.select()} />
+          )}
         </div>
-        <p id="packet-privacy">{notice}</p>
-        <div role="status">{expired && status === 'Private link copied.' ? '' : status}</div>
-        {manual && url && !expired && (
-          <input aria-label="Private link" readOnly value={url} onFocus={(e) => e.target.select()} />
-        )}
-      </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 import type { ErrorInfo, ReactNode } from 'react';
-import { Component } from 'react';
+import { Component, useSyncExternalStore } from 'react';
+import { appBasePath, usesHashRouting } from '@/lib/routeCanon';
+import { isBrowserOnline, urlCarriesAuthCallback } from '@/lib/offlineRuntime';
 import { trackRuntimeEvent } from '@/lib/runtimeEvents';
 import { useCloudStore } from '@/store/useCloudStore';
 
@@ -10,6 +12,43 @@ type ErrorBoundaryProps = {
 type ErrorBoundaryState = {
   error?: Error;
 };
+
+function watchConnection(notify: () => void) {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+}
+
+function RecoveryControls({ assetFailure }: { assetFailure: boolean }) {
+  const online = useSyncExternalStore(watchConnection, isBrowserOnline, () => true);
+  // A full navigation starts with the current app shell, bypassing React's
+  // rejected lazy import. Never redirect sign-in links or buyer credentials.
+  const canReturnHome =
+    assetFailure &&
+    online &&
+    !usesHashRouting() &&
+    !urlCarriesAuthCallback(window.location.href) &&
+    window.location.pathname.startsWith(appBasePath + '/') &&
+    !/^[/]app[/]($|login|setup|reset-password|verify|profiles)([/]|$)/.test(window.location.pathname);
+  return (
+    <>
+      {!online && (
+        <p className="app-error-panel__copy" role="status">
+          Reconnect to the internet to reload.
+        </p>
+      )}
+      <div className="app-error-actions">
+        <button type="button" disabled={!online} onClick={() => window.location.reload()}>
+          Reload app
+        </button>
+        {canReturnHome && <a href={appBasePath}>Open Home</a>}
+      </div>
+    </>
+  );
+}
 
 class ErrorBoundaryImpl extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = {};
@@ -32,10 +71,6 @@ class ErrorBoundaryImpl extends Component<ErrorBoundaryProps, ErrorBoundaryState
     });
   }
 
-  handleReload = () => {
-    window.location.reload();
-  };
-
   render() {
     if (!this.state.error) {
       return this.props.children;
@@ -49,29 +84,23 @@ class ErrorBoundaryImpl extends Component<ErrorBoundaryProps, ErrorBoundaryState
     return (
       <div className="app-error-shell">
         <div className="app-error-panel" role="alert">
-          <div className="app-error-panel__eyebrow">
-            {screenLoadFailed ? 'Screen unavailable' : 'Application error'}
-          </div>
+          <img
+            src={import.meta.env.BASE_URL + 'brand/xbar-original-lockup-480.png'}
+            width="168"
+            height="94"
+            alt="XBAR"
+          />
           <h1 className="app-error-panel__title">
             {screenLoadFailed ? 'This screen could not load' : 'This screen hit a runtime problem'}
           </h1>
           <p className="app-error-panel__copy">
-            {screenLoadFailed
-              ? 'An app update or a connection interruption can prevent this screen from loading. Check your connection, then reload to try again.'
-              : 'The app stopped a broken screen. Reload to try again. If the problem continues, share the technical details with support.'}
-          </p>
-          <p className="app-error-panel__copy">
             Reloading does not clear saved workspace data. Any unsaved edits on this screen may be lost.
           </p>
+          <RecoveryControls assetFailure={screenLoadFailed} />
           <details className="app-error-panel__message">
             <summary>Technical details</summary>
             <p>{this.state.error.message}</p>
           </details>
-          <div className="inline-actions">
-            <button className="button button--primary" type="button" onClick={this.handleReload}>
-              Reload app
-            </button>
-          </div>
         </div>
       </div>
     );

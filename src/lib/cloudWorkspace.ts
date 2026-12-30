@@ -2199,6 +2199,8 @@ export async function getDocumentAccessUrl(
        */
       inlineSafe?: boolean;
       fileName?: string;
+      localBlob?: Blob;
+      generated?: boolean;
     }
   | { ok: false; message: string }
 > {
@@ -2232,6 +2234,8 @@ export async function getDocumentAccessUrl(
       return {
         ok: true,
         url: handle.url,
+        localBlob: handle.blob,
+        generated: handle.generated,
         release: handle.release,
         // Carried through so the caller downloads rather than navigating. The
         // url is already inert either way; this is what stops a blank tab.

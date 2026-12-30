@@ -42,13 +42,27 @@ const identity = (userId = 'user-a', workspaceId = 'workspace-a') => {
     autosaveUnlocked: true,
   });
 };
-beforeEach(() => {
+beforeEach((context) => {
+  // Successful cloud writes require an installed workspace, including its
+  // browser-local ownership marker. Keep the fake scoped to this test.
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  globalThis.__receiptOwner = 'workspace-a';
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (key) => (key === 'xbar-records-owner' ? globalThis.__receiptOwner : null) } },
+  });
+  context.after(() => {
+    delete globalThis.__receiptOwner;
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else delete globalThis.window;
+  });
   identity();
   useXbarStore.setState({ ...createEmptyWorkspaceState(), currentRole: 'Admin' });
   globalThis.__receiptUpload = async () => ({ storagePath: 'workspace-a/original.txt' });
 });
 
 for (const [name, change] of [
+  ['sync locked', () => useCloudStore.setState({ autosaveUnlocked: false })],
   ['workspace switch', () => identity('user-a', 'workspace-b')],
   ['account switch', () => identity('user-b', 'workspace-a')],
   ['sign out', () => identity('', null)],
@@ -149,6 +163,7 @@ test('unchanged local identity keeps the original receipt readable and records e
   const restore = installFakeIndexedDb();
   try {
     identity('', null);
+    globalThis.__receiptOwner = 'local';
     globalThis.__receiptUpload = async () => null;
     assert.equal((await useXbarStore.getState().addExpenseReceipt(input())).ok, true);
     const [receipt] = useXbarStore.getState().expenseReceipts;
@@ -159,4 +174,36 @@ test('unchanged local identity keeps the original receipt readable and records e
   } finally {
     restore();
   }
+});
+
+test('unsettled cloud records block bills and receipts before upload', async () => {
+  let uploads = 0;
+  globalThis.__receiptUpload = async () => {
+    uploads++;
+    return null;
+  };
+  const bill = { ...input(), receiptDate: '2020-01-01', billDueOn: '2020-01-02' };
+  for (const key of ['workspaceReady', 'autosaveReady', 'autosaveUnlocked']) {
+    useCloudStore.setState({ [key]: false });
+    assert.equal((await useXbarStore.getState().addExpenseReceipt(bill)).ok, false);
+    identity();
+  }
+  globalThis.__receiptOwner = '';
+  assert.equal((await useXbarStore.getState().addExpenseReceipt(bill)).ok, false);
+  assert.equal((await useXbarStore.getState().addExpenseReceipt(input())).ok, false);
+  assert.equal(uploads, 0);
+});
+
+test('duplicate bills or a matching receipt need a separate purchase confirmation', async () => {
+  const bill = { ...input(), file: null, receiptDate: '2020-01-01', billDueOn: '2020-01-02' };
+  const add = useXbarStore.getState().addExpenseReceipt;
+  const results = await Promise.all([add(bill), add(bill)]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  const first = useXbarStore.getState().expenseReceipts[0];
+  const match = await add({ ...bill, billDueOn: undefined, vendor: '  SYNTHETIC Supplier ' });
+  assert.equal(match.ok, false);
+  assert.equal(match.matchingReceiptId, first.id);
+  assert.equal((await add({ ...bill, distinctFromReceiptId: first.id })).ok, true);
+  assert.equal((await add({ ...bill, distinctFromReceiptId: first.id })).ok, false);
+  assert.equal(useXbarStore.getState().expenseReceipts.length, 2);
 });

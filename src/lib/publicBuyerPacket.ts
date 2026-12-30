@@ -1,4 +1,4 @@
-import type { DocumentRecord, HorseRecord, SharedListingRecord } from '../types/xbar.js';
+import type { HorseRecord, SharedListingRecord } from '../types/xbar.js';
 import { saveTextAsFile, type FileSaveResult } from './fileDownload.js';
 
 export type PublicBuyerPacketArtifact = {
@@ -8,10 +8,8 @@ export type PublicBuyerPacketArtifact = {
 
 export type PublicBuyerPacketHorse = Pick<
   HorseRecord,
-  'name' | 'breed' | 'sex' | 'age' | 'color' | 'registry' | 'registrationNumber' | 'aqhaNumber' | 'sale' | 'readiness'
+  'name' | 'breed' | 'sex' | 'age' | 'color' | 'registry' | 'registrationNumber' | 'aqhaNumber' | 'sale'
 >;
-
-export type PublicBuyerPacketDocument = Pick<DocumentRecord, 'title' | 'type' | 'summary'>;
 
 export type PublicBuyerPacketListing = Pick<SharedListingRecord, 'accessMode'>;
 
@@ -39,27 +37,13 @@ function row(label: string, value: unknown) {
 
 export function buildPublicBuyerPacketArtifact(params: {
   horse: PublicBuyerPacketHorse;
-  documents: PublicBuyerPacketDocument[];
   sharedListing?: PublicBuyerPacketListing;
   generatedAt?: Date;
 }): PublicBuyerPacketArtifact {
   const generatedOn = (params.generatedAt ?? new Date()).toISOString().slice(0, 10);
   const registration = params.horse.registrationNumber || params.horse.aqhaNumber;
-  const documents = params.documents.length
-    ? params.documents
-        .map(
-          (document) => `
-      <article>
-        <div class="document-heading">
-          <strong>${escapeHtml(document.title)}</strong>
-          <span>${escapeHtml(document.type)}</span>
-        </div>
-        <p>${escapeHtml(document.summary || 'Approved buyer-facing record.')}</p>
-      </article>`,
-        )
-        .join('')
-    : '<p class="muted">No approved buyer-facing documents are included.</p>';
-
+  // The downloadable legacy profile follows the same boundary even if an
+  // older caller passes extra document or internal readiness fields.
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -77,15 +61,13 @@ export function buildPublicBuyerPacketArtifact(params: {
     h2{font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:0 0 16px;color:#3478b8}
     table{width:100%;border-collapse:collapse}th,td{padding:10px 0;border-bottom:1px solid #edf0f3;text-align:left;vertical-align:top}
     th{width:34%;color:#66717d;font-size:12px;text-transform:uppercase;letter-spacing:.06em}td{font-weight:600}
-    article{padding:14px 0;border-bottom:1px solid #edf0f3}.document-heading{display:flex;justify-content:space-between;gap:12px}
-    article span,.muted{color:#66717d}article p{margin:6px 0 0;color:#4b5560}
     .notice{margin:0;padding:22px 36px;background:#f0f5fa;color:#4b5560;font-size:13px;line-height:1.6}
   </style>
 </head>
 <body>
   <main>
     <header>
-      <div class="eyebrow">XBAR verified buyer packet</div>
+      <div class="eyebrow">XBAR buyer packet</div>
       <h1>${escapeHtml(params.horse.name)}</h1>
       <p>Generated ${escapeHtml(generatedOn)} from the seller-approved public profile.</p>
     </header>
@@ -101,17 +83,15 @@ export function buildPublicBuyerPacketArtifact(params: {
       </table>
     </section>
     <section>
-      <h2>Release posture</h2>
+      <h2>Listing details</h2>
       <table>
         ${row('Listing state', params.horse.sale.listingState)}
-        ${row('Packet status', params.horse.readiness.packetStatus)}
-        ${row('Record complete', `${params.horse.readiness.score}%`)}
         ${row('Access mode', params.sharedListing?.accessMode)}
       </table>
     </section>
     <section>
-      <h2>Approved document summaries</h2>
-      ${documents}
+      <h2>Documents</h2>
+      <p>This profile does not include documents. Request them from the seller.</p>
     </section>
     <p class="notice">Information is provided by the seller for buyer review. Buyers remain responsible for independent verification of registration, ownership, health status, and sale terms before purchase or transfer.</p>
   </main>

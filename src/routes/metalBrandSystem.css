@@ -54,15 +54,15 @@ body:not(:has(.xs-shell.catalog))::before {
 /* Machined silver panels on the light workspace. */
 
 /* Catalog screens and dialogs supply their own flat surface and control styles. */
-.panel:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.stack-item:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.empty-state:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.context-menu:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.ownership-panel:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.ownership-workspace:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
+.panel:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.metric-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.stack-item:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.empty-state:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.horse-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.table-shell:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.context-menu:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.ownership-panel:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.ownership-workspace:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
   border-color: var(--xbar-metal-border) !important;
   background: var(--xbar-metal-panel) !important;
   box-shadow:
@@ -81,10 +81,10 @@ body:not(:has(.xs-shell.catalog))::before {
   position: relative;
 }
 
-.panel:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
-.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
-.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::after,
-.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *))::after {
+.panel:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::after,
+.metric-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::after,
+.horse-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::after,
+.table-shell:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -99,10 +99,10 @@ body:not(:has(.xs-shell.catalog))::before {
   );
 }
 
-.panel:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
-.metric-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
-.horse-card:not(:where(.cat-work *, .catalog[role='dialog'] *))::before,
-.table-shell:not(:where(.cat-work *, .catalog[role='dialog'] *))::before {
+.panel:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::before,
+.metric-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::before,
+.horse-card:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::before,
+.table-shell:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *))::before {
   background: linear-gradient(
     90deg,
     transparent,
@@ -119,10 +119,10 @@ body:not(:has(.xs-shell.catalog))::before {
 
 /* Steel controls with electric-blue active energy. */
 
-.button:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.icon-button:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-button[class*='border']:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-a[class*='border']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
+.button:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.icon-button:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+button[class*='border']:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+a[class*='border']:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
   border-color: rgba(96, 124, 154, 0.36) !important;
   background: linear-gradient(180deg, #ffffff, #eaf1f8) !important;
   box-shadow:
@@ -130,9 +130,9 @@ a[class*='border']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
     0 8px 18px -12px rgba(17, 21, 27, 0.4) !important;
 }
 
-.button--primary:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-button[class*='bg-[#1155dd]']:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-a[class*='bg-[#1155dd]']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
+.button--primary:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+button[class*='bg-[#1155dd]']:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+a[class*='bg-[#1155dd]']:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
   border-color: rgba(92, 196, 255, 0.78) !important;
   background: var(--accent-ink) !important;
   box-shadow:
@@ -144,10 +144,10 @@ a[class*='bg-[#1155dd]']:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
 
 /* Inset machined inputs — light. */
 
-input:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-select:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-textarea:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-.field-input:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
+input:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+select:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+textarea:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+.field-input:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
   border-color: rgba(96, 124, 154, 0.38) !important;
   background: #ffffff !important;
   box-shadow:
@@ -155,16 +155,16 @@ textarea:not(:where(.cat-work *, .catalog[role='dialog'] *)),
     inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
 }
 
-thead:not(:where(.cat-work *, .catalog[role='dialog'] *)),
-th:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
-  background: linear-gradient(180deg, #f4f9fe, #eaf1f8) !important;
+thead:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)),
+th:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
+  background: var(--table-head, linear-gradient(180deg, #f4f9fe, #eaf1f8)) !important;
   border-color: rgba(96, 124, 154, 0.26) !important;
 }
 
-tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)) {
-  background: #ffffff !important;
+tbody tr:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)) {
+  background: var(--table-surface, #ffffff) !important;
 }
 
-tbody tr:not(:where(.cat-work *, .catalog[role='dialog'] *)):hover {
+tbody tr:not(:where(.catalog .xs-page *, .catalog[role='dialog'] *)):hover {
   background: rgba(24, 168, 255, 0.08) !important;
 }

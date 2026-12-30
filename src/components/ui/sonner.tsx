@@ -11,7 +11,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme="light"
       className="toaster group"
-      expand
+      expand={false}
       containerAriaLabel="Action notifications"
       offset={{
         top: 'calc(env(safe-area-inset-top, 0px) + 24px)',

@@ -14,7 +14,8 @@ export function documentsForReview(storedDocuments: DocumentRecord[], horses: Ho
     const review = inspectDocumentHorseIdentity(document, horse);
     const held =
       document.state === 'Ready' &&
-      (document.identityReviewRequired ||
+      (!document.horseId ||
+        document.identityReviewRequired ||
         review.conflictReason ||
         documentIdentityCacheNeedsReview(document, horse) ||
         documentDuplicateNeedsReview(document));

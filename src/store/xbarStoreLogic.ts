@@ -1,3 +1,5 @@
+import { validBill } from '../lib/ranchLedger.js';
+import { localIsoDate } from '../lib/format.js';
 import {
   isOwnershipProofReviewed,
   assessOwnershipDocument,
@@ -87,6 +89,8 @@ export type LocationPatch = {
 };
 
 export type ExpenseReceiptInput = {
+  billDueOn?: string;
+  distinctFromReceiptId?: string;
   horseId?: string;
   title: string;
   category: ExpenseCategory;
@@ -294,6 +298,9 @@ export function validateExpenseReceiptInput(input: ExpenseReceiptInput) {
     requireValue(input.uploadedBy, 'Uploaded by', 2) ??
     (!Number.isFinite(input.amount) || input.amount <= 0 ? 'Amount must be greater than zero.' : null) ??
     (!input.receiptDate?.trim() ? 'Receipt date is required.' : null) ??
+    (input.billDueOn !== undefined && !validBill(input, localIsoDate())
+      ? 'Use an amount in cents, a bill date no later than today and a due date on or after the bill date.'
+      : null) ??
     validateExpenseQuantity(input)
   );
 }

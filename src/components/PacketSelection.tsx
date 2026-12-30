@@ -84,10 +84,12 @@ export function PacketSelection({ scope, horse, records, onBuild }: PacketSelect
   return (
     <>
       <div className="packet-label">
-        <h3>{records.length ? 'Included documents' : 'Ready to share'}</h3>
-        <span aria-live="polite">
-          {included.length} of {records.length}
-        </span>
+        <h3>{records.length ? 'Choose records' : 'No shareable records'}</h3>
+        {records.length > 0 && (
+          <span aria-live="polite">
+            {included.length} of {records.length} selected
+          </span>
+        )}
       </div>
       {changed && (
         <div className="packet-warning" role="alert">

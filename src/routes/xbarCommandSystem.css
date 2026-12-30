@@ -107,12 +107,12 @@ main.flex.flex-col {
 h1:not(.xs-hero__headline):not(:where(.cat-page *)),
 h2:not(:where(.cat-page *)),
 h3:not(:where(.cat-page *)) {
-  color: #0d1420 !important;
+  color: var(--workspace-heading, #0d1420) !important;
   letter-spacing: -0.03em;
 }
 
 .page-title {
-  font-size: clamp(1rem, 1.8vw, 1.55rem) !important;
+  font-size: var(--workspace-title-size, clamp(1rem, 1.8vw, 1.55rem)) !important;
   line-height: 1.06 !important;
 }
 
@@ -127,7 +127,7 @@ h3:not(:where(.cat-page *)) {
 .eyebrow,
 .panel__eyebrow,
 [class*='uppercase'][class*='tracking'] {
-  color: #1466d8 !important;
+  color: var(--workspace-accent, #1466d8) !important;
   font-weight: 800 !important;
   letter-spacing: 0.16em !important;
 }
@@ -153,7 +153,7 @@ p {
 .ownership-panel,
 .ownership-workspace {
   border-color: var(--border) !important;
-  background: linear-gradient(180deg, #ffffff, #f5fafe) !important;
+  background: var(--workspace-panel, linear-gradient(180deg, #ffffff, #f5fafe)) !important;
   color: var(--text) !important;
   box-shadow: var(--shadow-soft) !important;
 }
@@ -204,7 +204,7 @@ p {
 }
 
 .metric-card__value {
-  color: #0d1420 !important;
+  color: var(--workspace-heading, #0d1420) !important;
   font-size: clamp(1.7rem, 3vw, 2.4rem) !important;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.05em;
@@ -251,13 +251,13 @@ p {
 
 .pill--blue,
 [class*='text-[#1155dd]'] {
-  color: #1466d8 !important;
+  color: var(--workspace-accent, #1466d8) !important;
 }
 
 /* "Clear / verified" semantics are blue — no green in the system. */
 
 .pill--emerald {
-  color: #1466d8 !important;
+  color: var(--workspace-accent, #1466d8) !important;
   border-color: rgba(20, 102, 216, 0.32) !important;
   background: rgba(20, 102, 216, 0.08) !important;
 }
@@ -280,15 +280,15 @@ p {
 input,
 select,
 textarea {
-  border-color: var(--border-strong) !important;
-  background: #ffffff !important;
-  color: var(--text) !important;
+  border-color: var(--field-rule, var(--border-strong)) !important;
+  background: var(--field-surface, #ffffff) !important;
+  color: var(--field-value, var(--text)) !important;
   box-shadow: inset 0 1px 2px rgba(17, 21, 27, 0.06) !important;
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: rgba(90, 107, 127, 0.62) !important;
+  color: var(--field-placeholder, rgba(90, 107, 127, 0.62)) !important;
 }
 
 .field-input:focus,
@@ -297,7 +297,7 @@ select:focus,
 textarea:focus {
   border-color: rgba(45, 140, 255, 0.72) !important;
   box-shadow: 0 0 0 3px rgba(24, 168, 255, 0.16) !important;
-  outline: none !important;
+  outline: var(--field-ring, none) !important;
 }
 
 label,
@@ -313,22 +313,26 @@ label,
 button[class*='border'],
 a[class*='border'] {
   border-color: var(--border-strong) !important;
-  background: linear-gradient(180deg, #ffffff, #eef4fa) !important;
+  background: var(--workspace-button, linear-gradient(180deg, #ffffff, #eef4fa)) !important;
   color: var(--muted-strong) !important;
-  box-shadow:
+  box-shadow: var(
+    --workspace-elevation,
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 6px 16px -10px rgba(17, 21, 27, 0.3) !important;
+    0 6px 16px -10px rgba(17, 21, 27, 0.3)
+  ) !important;
 }
 
 .button--primary,
 button[class*='bg-[#1155dd]'],
 a[class*='bg-[#1155dd]'] {
   border-color: rgba(45, 140, 255, 0.72) !important;
-  background: var(--accent-ink) !important;
-  color: #ffffff !important;
-  box-shadow:
+  background: var(--workspace-primary, var(--accent-ink)) !important;
+  color: var(--workspace-on-primary, #ffffff) !important;
+  box-shadow: var(
+    --workspace-elevation,
     0 12px 26px -12px rgba(22, 111, 228, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.22)
+  ) !important;
 }
 
 .button:hover,
@@ -337,15 +341,15 @@ button[class*='border']:hover,
 a[class*='border']:hover {
   transform: translateY(-1px);
   border-color: rgba(45, 140, 255, 0.52) !important;
-  background: linear-gradient(180deg, #ffffff, #e7f1fb) !important;
-  color: #0d1420 !important;
+  background: var(--workspace-button, linear-gradient(180deg, #ffffff, #e7f1fb)) !important;
+  color: var(--workspace-heading, #0d1420) !important;
 }
 
 .button--primary:hover,
 button[class*='bg-[#1155dd]']:hover,
 a[class*='bg-[#1155dd]']:hover {
-  background: linear-gradient(180deg, #4aa0ff 0%, #207cff 100%) !important;
-  color: #ffffff !important;
+  background: var(--workspace-primary, linear-gradient(180deg, #4aa0ff 0%, #207cff 100%)) !important;
+  color: var(--workspace-on-primary, #ffffff) !important;
 }
 
 .button:active,
@@ -372,15 +376,15 @@ table,
   overflow: hidden;
   border: 1px solid var(--border) !important;
   border-radius: var(--radius-lg) !important;
-  background: #ffffff !important;
+  background: var(--table-surface, #ffffff) !important;
 }
 
 thead,
 th {
-  background: #f1f6fb !important;
+  background: var(--table-head, #f1f6fb) !important;
   color: var(--muted) !important;
   border-color: var(--border) !important;
-  font-size: 0.68rem !important;
+  font-size: var(--table-label-size, 0.68rem) !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase;
 }
@@ -393,7 +397,7 @@ td {
 }
 
 tbody tr {
-  background: #ffffff !important;
+  background: var(--table-surface, #ffffff) !important;
 }
 
 tbody tr:hover {
@@ -416,7 +420,7 @@ tbody tr[data-state='selected'],
 .horse-card__name,
 .key-value__value,
 .stack-item__title {
-  color: #0d1420 !important;
+  color: var(--workspace-heading, #0d1420) !important;
 }
 
 .horse-card__meta {
@@ -438,7 +442,7 @@ tbody tr[data-state='selected'],
 }
 
 .progress-bar--amber {
-  background: linear-gradient(90deg, #9a6700, #d6a74d) !important;
+  background: var(--workspace-progress, linear-gradient(90deg, #9a6700, #d6a74d)) !important;
 }
 
 .progress-bar--rose {

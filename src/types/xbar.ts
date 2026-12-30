@@ -41,7 +41,7 @@ export type ProcessingState = 'Queued' | 'Needs Review' | 'Matched' | 'Ready' | 
 export type Severity = 'low' | 'medium' | 'high';
 
 export type MedicalEventType =
-  'Vet visit' | 'Vaccine' | 'Coggins' | 'Injury' | 'Dental' | 'Deworming' | 'Treatment' | 'Historical note';
+  'Vet visit' | 'Vaccine' | 'Coggins' | 'Injury' | 'Dental' | 'Deworming' | 'Farrier' | 'Treatment' | 'Historical note';
 
 export type TransferStatus = 'Clear' | 'Pending Signatures' | 'AQHA Review' | 'Attention Required';
 
@@ -238,6 +238,9 @@ export interface BreedingRecordDetails {
 }
 
 export interface TimelineEvent {
+  /** Operator reminders are independent of medical, pregnancy and foaling outcomes. */
+  remindOn?: string;
+  reminderReviewedFor?: string;
   /** Absent on legacy records: completion is unconfirmed. */
   completionState?: 'planned' | 'completed';
   id: string;
@@ -431,7 +434,19 @@ export interface RanchAsset {
   notes: string;
 }
 
+/** Private cumulative payment history. Only the last entry contributes to totals. */
+export interface SettlementEntry {
+  amountCents: number;
+  on: string;
+  at: string;
+  actor: string;
+  actorRole?: WorkspaceAccessRole;
+}
+
 export interface ExpenseReceipt {
+  /** Absent on ordinary receipts, whose payment status is unknown. */
+  billDueOn?: string;
+  paymentHistory?: SettlementEntry[];
   id: string;
   horseId?: string;
   title: string;
@@ -522,6 +537,8 @@ export interface RoleWorkspace {
 }
 
 export interface SalesLead {
+  /** Manual receipts for a won sale include any applied deposit. */
+  paymentHistory?: SettlementEntry[];
   id: string;
   name: string;
   channel: 'Facebook' | 'Instagram' | 'Referral' | 'Site Inquiry';

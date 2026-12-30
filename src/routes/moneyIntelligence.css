@@ -230,3 +230,43 @@ button.fin-insight {
   font-size: 13px;
   font-weight: 500;
 }
+
+.cost-heading .xs-btn,
+.cost-scope {
+  min-height: 44px;
+}
+.cost-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.cost-scope input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--xb-brand);
+}
+.cost-summary .fin-stat--hero {
+  background: var(--xbar-graphite);
+}
+.cost-summary .fin-stat__sub,
+.cost-summary .fin-stat__label {
+  opacity: 1;
+}
+.cost-summary .fin-stat__value,
+.cost-ledger .fin-animal {
+  overflow-wrap: anywhere;
+}
+.cost-split {
+  display: none;
+}
+@media (max-width: 720px) {
+  .cost-split {
+    display: block;
+    color: var(--xb-muted);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+}

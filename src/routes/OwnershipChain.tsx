@@ -58,7 +58,6 @@ export default function OwnershipChain() {
         <PageHead
           eyebrow="Selling"
           title="Ownership History"
-          subtitle="The full ownership history for every horse — who owned it, what's been signed, and what documents are still missing."
           actions={
             <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
               Add Horse
@@ -89,7 +88,6 @@ export default function OwnershipChain() {
       <PageHead
         eyebrow="Selling"
         title="Ownership History"
-        subtitle="The full ownership history for every horse — who owned it, what's been signed, and what documents are still missing."
         actions={
           <>
             <ActionButton icon={<Upload size={15} />} onClick={() => navigate('/documents?upload=1')}>

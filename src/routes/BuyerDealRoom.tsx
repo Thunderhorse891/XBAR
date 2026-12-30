@@ -187,7 +187,6 @@ export default function BuyerDealRoom() {
         <PageHead
           eyebrow="Selling"
           title="Buyer follow-up"
-          subtitle="See what each buyer has, what they offered, and what needs a reply."
           actions={
             <ActionButton variant="primary" icon={<Send size={15} />} onClick={() => navigate('/sale-packets')}>
               Open Sale Packets
@@ -220,7 +219,6 @@ export default function BuyerDealRoom() {
       <PageHead
         eyebrow="Selling"
         title="Buyer follow-up"
-        subtitle="See what each buyer has, what they offered, and what needs a reply."
         actions={
           <ActionButton variant="primary" icon={<Send size={15} />} onClick={() => navigate('/sales')}>
             Open sales

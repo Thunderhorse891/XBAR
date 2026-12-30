@@ -384,10 +384,15 @@ export function SalePacketWizard({
           return;
         }
         if (!isNavigableFileUrl(remote.downloadUrl) || !/^https:\/\//i.test(remote.downloadUrl)) {
-          setGenerationFailure({
-            message: 'The service did not return a private PDF link.',
-            help: 'Check saved packets before retrying. A packet may already count toward your plan.',
-          });
+          setGenerationFailure(
+            packetFailureGuidance(
+              {
+                code: 'packet_link_unavailable',
+                message: 'The service did not return a private PDF link.',
+              },
+              canPresentPurchaseFlow,
+            ),
+          );
           return;
         }
         downloadUrl = remote.downloadUrl;
@@ -586,7 +591,7 @@ export function SalePacketWizard({
       if (!current()) return;
       setGenerationFailure(
         packetFailureGuidance(
-          { message: error instanceof Error ? error.message : 'The packet could not be generated.' },
+          error instanceof Error ? error : { message: 'The packet could not be generated.' },
           canPresentPurchaseFlow,
         ),
       );
@@ -687,8 +692,10 @@ export function SalePacketWizard({
                 <p>That horse is unavailable. Choose another record.</p>
               )}
               <p>
-                {readyDocs.length} {readyDocs.length === 1 ? 'record' : 'records'} ready to share. Seller-only files
-                stay private.
+                {readyDocs.length
+                  ? `${readyDocs.length} ${readyDocs.length === 1 ? 'record' : 'records'} available to select.`
+                  : 'No shareable records for this horse.'}{' '}
+                Seller-only files stay private.
               </p>
             </div>
           ) : null}
@@ -789,8 +796,7 @@ export function SalePacketWizard({
                               doc.mimeType.toLowerCase(),
                             ) && (
                               <small>
-                                The packet lists this file without its contents. Upload a PDF, JPEG or PNG to include
-                                its contents.
+                                Uncheck this file or replace it with a PDF, JPEG or PNG before generating the packet.
                               </small>
                             )}
                         </span>
@@ -890,6 +896,12 @@ export function SalePacketWizard({
           {generated ? (
             <details>
               <summary>More actions</summary>
+              {!generated.downloadUrl && (
+                <p>
+                  The saved HTML also includes sale and ownership details, care dates and file metadata. Review it
+                  before sharing.
+                </p>
+              )}
               <button className="packet-link" type="button" onClick={() => void generated.openOriginal()}>
                 {generated.downloadUrl ? 'Open original PDF' : 'Open saved HTML original'}
               </button>
@@ -938,6 +950,10 @@ export function SalePacketWizard({
           {generated ? (
             <button type="button" className="cat-btn" onClick={close}>
               Done
+            </button>
+          ) : step === 4 && generationFailure?.stopRetry ? (
+            <button type="button" className="cat-btn" onClick={close}>
+              Close
             </button>
           ) : step === 4 ? (
             <button

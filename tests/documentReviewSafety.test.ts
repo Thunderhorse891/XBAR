@@ -1218,3 +1218,93 @@ test('unfamiliar scanner wording still holds conflicting alias evidence before p
     }
   }
 });
+
+test('review shows exactly which source fields can be copied, preserving current values and parent identifiers', async () => {
+  const { reviewFactRows } = await import('../src/lib/documentFactReview.js');
+  const source = {
+    horseName: horse.name,
+    registrationNumber: '7001111',
+    ownerName: 'Ranch B',
+    color: ' Bay ',
+    breed: 'Quarter Horse',
+    sex: 'Mare',
+    sire: 'BLUE MOON',
+    sireRegistration: '7654321',
+    dam: 'UNKNOWN',
+    examDate: '2026-01-01',
+  };
+  const target = {
+    ...horse,
+    owner: 'Ranch A',
+    color: '',
+    breed: 'Quarter Horse',
+    registrationNumber: '',
+    bloodline: { ...horse.bloodline, sire: '', dam: '' },
+  };
+  const rows = reviewFactRows(source, target);
+  assert.deepEqual(
+    rows.filter((row) => row.addition).map((row) => [row.label, row.value]),
+    [
+      ['Registration', '7001111'],
+      ['Color', 'Bay'],
+      ['Sire', 'BLUE MOON (7654321)'],
+    ],
+  );
+  assert.equal(rows.find((row) => row.label === 'Owner')?.existing, 'Ranch A');
+  assert.equal(rows.find((row) => row.label === 'Owner')?.value, 'Ranch B');
+  assert.equal(
+    rows.some((row) => row.label === 'Dam'),
+    false,
+  );
+  assert.equal(
+    reviewFactRows(source).some((row) => row.addition),
+    false,
+  );
+});
+
+test('review refuses stale or ambiguous documents and horse IDs including archived copies', async () => {
+  const { reviewSelectionCurrent } = await import('../src/lib/documentFactReview.js');
+  const original = document({ horseId: undefined, state: 'Needs Review' });
+  const state = { documents: [original], horses: [horse] };
+  assert.equal(reviewSelectionCurrent(state, original), true);
+  assert.equal(reviewSelectionCurrent(state, original, horse), true);
+  assert.equal(reviewSelectionCurrent(state, { ...original }, horse), false);
+  assert.equal(reviewSelectionCurrent(state, original, { ...horse }), false);
+  const duplicate = { ...state, horses: [horse, { ...horse, archive: { id: 'archived', archivedAt: '2026-01-10' } }] };
+  assert.equal(reviewSelectionCurrent(duplicate, original), false);
+  assert.equal(reviewSelectionCurrent(duplicate, original, horse), false);
+  assert.equal(reviewSelectionCurrent({ ...state, documents: [original, { ...original }] }, original, horse), false);
+});
+
+test('review waits for both the horse and audit receipts and rejects missing, failed or unrelated writes', async () => {
+  const { reviewWritesConfirmed } = await import('../src/lib/documentFactReview.js');
+  const write = (value = true, name = 'xbar-live-workspace') => ({ name, completed: Promise.resolve(value) });
+  const before = write();
+  const record = write();
+  assert.equal(await reviewWritesConfirmed(before, before, write()), false);
+  assert.equal(await reviewWritesConfirmed(before, record, record), false);
+  assert.equal(await reviewWritesConfirmed(null, record, null), false);
+  assert.equal(await reviewWritesConfirmed(null, write(false), write()), false);
+  assert.equal(await reviewWritesConfirmed(null, record, write(false)), false);
+  assert.equal(await reviewWritesConfirmed(null, record, write(true, 'other-store')), false);
+  assert.equal(
+    await reviewWritesConfirmed(before, record, { ...write(), completed: Promise.reject(new Error('quota')) }),
+    false,
+  );
+  let finish!: (value: boolean) => void;
+  const audit = {
+    ...write(),
+    completed: new Promise<boolean>((resolve) => {
+      finish = resolve;
+    }),
+  };
+  let settled = false;
+  const saved = reviewWritesConfirmed(before, record, audit).then((ok) => {
+    settled = true;
+    return ok;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  finish(true);
+  assert.equal(await saved, true);
+});

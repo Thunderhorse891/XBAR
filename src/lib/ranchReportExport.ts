@@ -38,7 +38,7 @@ export function ranchReportToCsv(report: RanchReport, ranchName = ''): string {
   lines.push(
     csvRow([
       'Payment collection',
-      'Payment collection is not tracked. Closed-sale values and margins use agreed prices, not cash received.',
+      'Payment collection is not tracked in this report. Closed-sale values and margins use agreed prices, not cash received.',
     ]),
   );
   lines.push('');

@@ -11,6 +11,10 @@ import type { CostPerHorseSummary } from '../src/lib/costPerHorse.js';
 function summaryWith(overrides: Partial<CostPerHorseSummary> = {}): CostPerHorseSummary {
   return {
     horsesInCare: 2,
+    includeArchived: true,
+    archivedUnsold: 0,
+    windowCount: 5,
+    excludedTaggedTotal: 0,
     trackedDays: 90,
     perHorseDays: 90,
     windowTotal: 1800,
@@ -110,11 +114,44 @@ test('cost CSV includes supplier price rises when present', () => {
       ],
     }),
   );
-  assert.ok(csv.includes('"Supplier","Product","Rise (%)","Was ($/unit)","Now ($/unit)","Extra cost since rise ($)"'));
-  assert.ok(csv.includes('"Triple Crown Feed","Alfalfa hay","20","20","24","120"'));
+  assert.ok(
+    csv.includes('"Supplier","Product","Rise (%)","Was ($/unit)","Now ($/unit)","Extra cost since rise ($)","Unit"'),
+  );
+  assert.ok(csv.includes('"Triple Crown Feed","Alfalfa hay","20","20","24","120","bale"'));
 });
 
 test('cost CSV filename is dated and sortable', () => {
   assert.equal(costPerHorseFileName('2026-09-24'), 'xbar-cost-per-horse-2026-09-24.csv');
   assert.match(costPerHorseFileName(), /^xbar-cost-per-horse-\d{4}-\d{2}-\d{2}\.csv$/);
+});
+
+test('CSV identifies the chosen allocation and keeps excluded receipts in the ranch total', () => {
+  const csv = costPerHorseToCsv(summaryWith({ includeArchived: false, archivedUnsold: 1, excludedTaggedTotal: 25.12 }));
+  assert.ok(csv.includes('"Allocation","Active unsold horses only"'));
+  assert.ok(csv.includes('"Receipts counted","5"'));
+  assert.ok(csv.includes('"Tagged outside this group ($)","25.12"'));
+  assert.ok(csv.includes('"Receipts in window (total)","1800"'));
+  assert.ok(costPerHorseToCsv(summaryWith()).includes('"Allocation","All unsold horses including archives"'));
+});
+
+test('CSV leaves missing spending unknown instead of reporting a zero monthly cost', () => {
+  const csv = costPerHorseToCsv(
+    summaryWith({
+      windowCount: 0,
+      trackedDays: 0,
+      windowTotal: 0,
+      monthlyBurn: 0,
+      perHorseDays: 0,
+      perHorsePerDay: null,
+      groups: [],
+      horses: [],
+    }),
+  );
+  assert.ok(csv.includes('"Monthly burn","—"'));
+  assert.ok(csv.includes('"Receipts in window (total)","—"'));
+});
+
+test('CSV rounds fractional shared cents the same way as the displayed USD amount', () => {
+  const csv = costPerHorseToCsv(summaryWith({ perHorsePerDay: 2.01 / 2 }));
+  assert.ok(csv.includes('"Cost per horse per day","1.01"'));
 });

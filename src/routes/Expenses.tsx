@@ -1,10 +1,23 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useCloudStore } from '@/store/useCloudStore';
+import { useDayKey } from '@/hooks/useDayKey';
+import { recordedReceipts } from '@/lib/receiptFacts';
+import { settlementStatus } from '@/lib/ranchLedger';
+import { getWorkspacePersistReceipt } from '@/lib/workspaceStorage';
+import { monthKeyOf } from '@/lib/receiptMonths';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CommandBrief } from '@/components/CommandBrief';
 import { EmptyState } from '@/components/EmptyState';
 import { MetricCard, Panel, Pill, ProgressBar } from '@/components/app-ui';
 import { requestFeatureUpgrade } from '@/store/useUpgradeStore';
-import { formatCompactCurrency, formatCurrency, formatDateLabel, localIsoDate } from '@/lib/format';
+import {
+  formatCompactCurrency,
+  formatCurrency,
+  formatCurrencyCents,
+  formatDateLabel,
+  localIsoDate,
+} from '@/lib/format';
 import { buildProfitPortfolio } from '@/lib/profitIntelligence';
 import { profitIntelligenceGate } from '@/lib/subscriptionGates';
 import { useUiStore } from '@/store/useUiStore';
@@ -27,6 +40,15 @@ function monthKey(year: number, monthIndex: number) {
 }
 
 export default function Expenses() {
+  const account = useCloudStore((state) => state.session?.user.id);
+  const workspace = useCloudStore((state) => state.workspaceId);
+  const remoteRole = useCloudStore((state) => state.workspaceRole);
+  const role = useXbarStore((state) => state.currentRole);
+  // Remount before a different account can see a draft or its file.
+  return <ExpenseWorkspace key={JSON.stringify([account, workspace, remoteRole, role])} />;
+}
+
+function ExpenseWorkspace() {
   const navigate = useNavigate();
   const pushToast = useUiStore((state) => state.pushToast);
   const horses = useXbarStore((state) => state.horses);
@@ -37,10 +59,21 @@ export default function Expenses() {
   const updateHorse = useXbarStore((state) => state.updateHorse);
   const roleWorkspace = useCurrentRoleWorkspace();
   const canManageBudget = useCurrentRoleCapability('manageAssets');
+  const canUpload = useCurrentRoleCapability('uploadDocuments');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ExpenseFilter>('All');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [savingReceipt, setSavingReceipt] = useState(false);
+  const [matchingId, setMatchingId] = useState('');
+  const match = expenseReceipts.find((row) => row.id === matchingId);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [openingReceiptId, setOpeningReceiptId] = useState('');
   const profitPortfolio = useMemo(
     () => buildProfitPortfolio(horses, expenseReceipts, salesLeads),
@@ -57,7 +90,11 @@ export default function Expenses() {
   const requestedLog = searchParams.get('log');
   const logCategory = EXPENSE_CATEGORIES.find((category) => category === requestedLog);
   const logHorseId = requestedHorseId && horses.some((horse) => horse.id === requestedHorseId) ? requestedHorseId : '';
-  const [intakeOpen, setIntakeOpen] = useState(Boolean(logCategory));
+  const [intakeOpen, setIntakeOpen] = useState(
+    Boolean(logCategory) || requestedLog === 'receipt' || requestedLog === 'bill',
+  );
+  const [bill, setBill] = useState(requestedLog === 'bill');
+  const [billDueOn, setBillDueOn] = useState('');
   const [profitHorseId, setProfitHorseId] = useState(
     (requestedHorseId && horses.some((horse) => horse.id === requestedHorseId) ? requestedHorseId : horses[0]?.id) ??
       '',
@@ -88,8 +125,10 @@ export default function Expenses() {
   }, [intakeOpen]);
 
   // Business-control math: month buckets, category trend, horse and vendor totals.
+  const day = useDayKey();
   const spend = useMemo(() => {
-    const now = new Date();
+    const now = new Date(day + 'T12:00:00');
+    const included = new Set(recordedReceipts(expenseReceipts, now));
     // Last six month keys, oldest first; index 5 is the current month.
     const keys: string[] = [];
     for (let offset = 5; offset >= 0; offset -= 1) {
@@ -107,16 +146,17 @@ export default function Expenses() {
     const vendorTotals = new Map<string, number>();
     let receiptsThisMonth = 0;
 
-    expenseReceipts.forEach((receipt) => {
+    included.forEach((receipt) => {
       const key = (receipt.receiptDate ?? '').slice(0, 7);
-      if (monthTotals.has(key)) {
-        monthTotals.set(key, (monthTotals.get(key) ?? 0) + receipt.amount);
+      const month = receipt.receiptDate.length === 10 ? key : (monthKeyOf(receipt.receiptDate) ?? '');
+      if (monthTotals.has(month)) {
+        monthTotals.set(month, (monthTotals.get(month) ?? 0) + receipt.amount);
       }
-      if (key === currentKey) {
+      if (month === currentKey) {
         receiptsThisMonth += 1;
         categoryMtd.set(receipt.category, (categoryMtd.get(receipt.category) ?? 0) + receipt.amount);
       }
-      if (trailingKeys.includes(key)) {
+      if (trailingKeys.includes(month)) {
         categoryTrailing.set(receipt.category, (categoryTrailing.get(receipt.category) ?? 0) + receipt.amount);
       }
       const horseBucket = receipt.horseId ?? RANCH_WIDE;
@@ -171,6 +211,7 @@ export default function Expenses() {
       .slice(0, 5);
 
     return {
+      included,
       thisMonthTotal,
       lastMonthTotal,
       trailingAverage,
@@ -183,7 +224,7 @@ export default function Expenses() {
       topHorses,
       topVendors,
     };
-  }, [expenseReceipts, horses]);
+  }, [expenseReceipts, horses, day]);
 
   const heroStatus =
     spend.trailingAverage > 0 && spend.thisMonthTotal > spend.trailingAverage * 1.2
@@ -229,9 +270,16 @@ export default function Expenses() {
       .sort((left, right) => Date.parse(right.receiptDate) - Date.parse(left.receiptDate));
   }, [categoryFilter, expenseReceipts, horses, query]);
 
-  async function handleReceiptSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleReceiptSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!match) void saveReceipt();
+  }
+
+  async function saveReceipt(confirmed?: string) {
+    if (savingReceipt) return;
     setSavingReceipt(true);
+    const prior = getWorkspacePersistReceipt();
+
     const result = await addExpenseReceipt({
       horseId: draft.horseId || undefined,
       title: draft.title,
@@ -239,6 +287,8 @@ export default function Expenses() {
       vendor: draft.vendor,
       amount: Number(draft.amount),
       receiptDate: draft.receiptDate,
+      ...(bill ? { billDueOn } : {}),
+      ...(confirmed ? { distinctFromReceiptId: confirmed } : {}),
       // Only receipts bought by the unit carry a quantity; the store refuses half a pair.
       ...(PRICED_BY_UNIT_CATEGORIES.has(draft.category)
         ? { quantity: parseReceiptQuantity(draft.quantity), unit: draft.unit.trim() || undefined }
@@ -247,12 +297,38 @@ export default function Expenses() {
       uploadedBy: draft.uploadedBy,
       file: receiptFile,
     });
+    const persist = getWorkspacePersistReceipt();
+    const saved =
+      result.ok &&
+      persist &&
+      persist !== prior &&
+      persist.name === 'xbar-live-workspace' &&
+      (await persist.completed.catch(() => false));
+    if (!mounted.current) return;
+    setMatchingId(result.matchingReceiptId ?? '');
+    if (result.matchingReceiptId) {
+      setSavingReceipt(false);
+      return;
+    }
+    const entry = useXbarStore.getState().expenseReceipts.find((item) => item.id === result.id);
+    const missingFile = Boolean(result.ok && receiptFile && (!entry || !hasStoredFile(entry)));
+    const savedLabel = bill ? 'Bill saved on this device' : 'Receipt saved on this device';
     pushToast({
-      title: result.ok ? 'Receipt logged' : 'Receipt blocked',
-      message: result.message,
-      tone: result.ok ? 'success' : 'error',
+      title: !result.ok ? 'Entry blocked' : saved ? savedLabel : 'Device save unconfirmed',
+      message: !result.ok
+        ? result.message
+        : [
+            !saved && 'Keep XBAR open and check storage before reloading.',
+            missingFile && 'The file could not be saved. Keep the original.',
+            saved && bill && 'Review it under Bills due in Money.',
+            saved && !bill && !missingFile && result.message,
+          ]
+            .filter(Boolean)
+            .join(' '),
+      tone: !result.ok ? 'error' : !saved || missingFile ? 'warning' : 'success',
     });
     if (result.ok) {
+      setBillDueOn('');
       setDraft((current) => ({
         ...current,
         horseId: '',
@@ -264,6 +340,7 @@ export default function Expenses() {
         notes: '',
       }));
       setReceiptFile(null);
+      if (fileInput.current) fileInput.current.value = '';
       firstFieldRef.current?.focus();
     }
     setSavingReceipt(false);
@@ -272,30 +349,17 @@ export default function Expenses() {
   const momDeltaLabel =
     spend.momDelta === null ? '—' : `${spend.momDelta >= 0 ? '+' : ''}${Math.round(spend.momDelta)}%`;
 
-  return (
-    <div className="ops-experience">
-      <CommandBrief
-        eyebrow="Budget & Expenses"
-        entity="Spending"
-        status={heroStatus}
-        evidence={[
-          { label: 'This month', value: formatCurrency(spend.thisMonthTotal) },
-          { label: 'Last month', value: formatCurrency(spend.lastMonthTotal) },
-          { label: 'MoM delta', value: momDeltaLabel },
-          { label: 'Receipts this month', value: String(spend.receiptsThisMonth) },
-        ]}
-        risks={heroRisks}
-        nextAction={{ label: 'Log a receipt', onClick: () => setIntakeOpen(true) }}
-        secondaryActions={[{ label: 'Go to document upload', onClick: () => navigate('/documents?upload=1') }]}
-        variant="compact"
-      />
-
+  const pricing = (
+    <details className="expense-pricing" open={Boolean(requestedHorseId && !logCategory)}>
+      <summary>
+        <h2>Sale pricing and margins</h2>
+        <ChevronDown size={20} aria-hidden="true" />
+      </summary>
       <div className="ops-workspace ops-workspace--split">
         <section className="ops-panel ops-panel--wide">
           <div className="ops-section-heading">
             <div>
-              <span className="section-eyebrow">Margin Planning</span>
-              <h2>Know the break-even before setting the sale price</h2>
+              <h2>Break-even by horse</h2>
             </div>
             <Pill tone={profitGate ? 'amber' : 'emerald'}>{profitGate ? 'Ranch Ops' : 'Live margin'}</Pill>
           </div>
@@ -310,7 +374,7 @@ export default function Expenses() {
                 <MetricCard
                   label="Linked spend"
                   value={formatCompactCurrency(profitProfile.spend)}
-                  detail="Feed, vet, farrier, training, and receipts"
+                  detail="Horse receipts"
                   tone="blue"
                 />
                 <MetricCard
@@ -322,7 +386,7 @@ export default function Expenses() {
                 <MetricCard
                   label="Safe sale price"
                   value={profitProfile.costsKnown ? formatCompactCurrency(profitProfile.safeSalePrice) : 'Unknown'}
-                  detail="Break-even plus a 15% operating buffer"
+                  detail="Break-even + 15% buffer"
                   tone={!profitProfile.costsKnown ? 'amber' : profitProfile.profitLoss >= 0 ? 'emerald' : 'rose'}
                 />
               </div>
@@ -369,21 +433,22 @@ export default function Expenses() {
             <EmptyState
               compact
               title="No horses to price yet"
-              description="Create a horse record, then link receipts to calculate break-even and safe sale price."
+              description="Add a horse and link receipts to calculate break-even."
             />
           )}
         </section>
         <aside className="ops-panel ops-panel--form">
           <div className="ops-section-heading ops-section-heading--compact">
             <div>
-              <span className="section-eyebrow">Pricing action</span>
+              <span className="section-eyebrow">Sale price</span>
               <h2>{profitHorse?.name ?? 'Select horse'}</h2>
             </div>
-            <Pill tone={profitGate ? 'amber' : 'blue'}>{profitGate ? 'Upgrade to unlock' : 'Editable'}</Pill>
+            <Pill tone={profitGate ? 'amber' : 'blue'}>
+              {profitGate ? 'Ranch Ops' : canManageBudget ? 'Editable' : 'Read only'}
+            </Pill>
           </div>
           {profitGate ? (
             <div className="stack-item">
-              <div className="stack-item__title">Turn receipts into pricing decisions</div>
               <div className="stack-item__copy">{profitGate}</div>
               {canPresentPurchaseFlow() ? (
                 <button
@@ -391,7 +456,7 @@ export default function Expenses() {
                   type="button"
                   onClick={() => requestFeatureUpgrade('profitIntelligence')}
                 >
-                  Upgrade to unlock
+                  View Ranch Ops
                 </button>
               ) : null}
             </div>
@@ -434,225 +499,276 @@ export default function Expenses() {
                   });
                 }}
               >
-                Save pricing decision
+                Save pricing
               </button>
             </div>
           )}
         </aside>
       </div>
+    </details>
+  );
 
-      {intakeOpen ? (
-        <aside id="expense-intake" className="ops-panel ops-panel--form">
-          <div className="ops-section-heading ops-section-heading--compact">
-            <div>
-              <span className="section-eyebrow">Log receipt</span>
-              <h2>Add the cost while it is still fresh</h2>
-            </div>
-            <div className="inline-actions inline-actions--card">
-              <Pill tone={canManageBudget ? 'blue' : 'slate'}>{canManageBudget ? 'Enabled' : 'Read only'}</Pill>
+  const receiptForm = intakeOpen ? (
+    <aside id="expense-intake" className="ops-panel ops-panel--form">
+      <div className="ops-section-heading ops-section-heading--compact">
+        <div>
+          <h2>{bill ? 'Add bill' : 'Log receipt'}</h2>
+        </div>
+        <div className="inline-actions inline-actions--card">
+          {!canManageBudget ? <Pill tone="slate">Read only</Pill> : null}
+          <button
+            className="button button--ghost button--compact"
+            type="button"
+            disabled={savingReceipt}
+            onClick={() => setIntakeOpen(false)}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      <form className="ops-form" onChangeCapture={() => setMatchingId('')} onSubmit={handleReceiptSubmit}>
+        <label className="field-stack">
+          <span className="field-label">Category</span>
+          <select
+            ref={firstFieldRef}
+            className="field-input"
+            value={draft.category}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, category: event.target.value as ExpenseCategory }))
+            }
+            disabled={!canManageBudget || savingReceipt}
+          >
+            {EXPENSE_CATEGORIES.map((category) => (
+              <option key={category} value={category}>
+                {category}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-stack">
+          <span className="field-label">Horse</span>
+          <select
+            className="field-input"
+            value={draft.horseId}
+            onChange={(event) => setDraft((current) => ({ ...current, horseId: event.target.value }))}
+            disabled={!canManageBudget || savingReceipt}
+          >
+            <option value="">Ranch-wide</option>
+            {horses.map((horse) => (
+              <option key={horse.id} value={horse.id}>
+                {horse.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-stack">
+          <span className="field-label">{bill ? 'Bill label' : 'Receipt label'}</span>
+          <input
+            className="field-input"
+            value={draft.title}
+            onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))}
+            placeholder="Feed delivery"
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        <label className="field-stack">
+          <span className="field-label">Vendor</span>
+          <input
+            className="field-input"
+            value={draft.vendor}
+            onChange={(event) => setDraft((current) => ({ ...current, vendor: event.target.value }))}
+            placeholder="Co-op, vet, farrier"
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        <label className="field-stack">
+          <span className="field-label">Amount</span>
+          <input
+            className="field-input"
+            type="number"
+            min="0"
+            step="0.01"
+            value={draft.amount}
+            onChange={(event) => setDraft((current) => ({ ...current, amount: event.target.value }))}
+            placeholder="240.00"
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        {PRICED_BY_UNIT_CATEGORIES.has(draft.category) ? (
+          <>
+            <label className="field-stack">
+              <span className="field-label">Quantity (optional)</span>
+              <input
+                className="field-input"
+                inputMode="decimal"
+                value={draft.quantity}
+                onChange={(event) => setDraft((current) => ({ ...current, quantity: event.target.value }))}
+                placeholder="40"
+                disabled={!canManageBudget || savingReceipt}
+              />
+            </label>
+            <label className="field-stack">
+              <span className="field-label">Unit</span>
+              <input
+                className="field-input"
+                value={draft.unit}
+                onChange={(event) => setDraft((current) => ({ ...current, unit: event.target.value }))}
+                placeholder="bale, bag, ton"
+                disabled={!canManageBudget || savingReceipt}
+              />
+            </label>
+          </>
+        ) : null}
+        <label className="field-stack">
+          <span className="field-label">{bill ? 'Bill date' : 'Receipt date'}</span>
+          <input
+            className="field-input"
+            type="date"
+            value={draft.receiptDate}
+            onChange={(event) => setDraft((current) => ({ ...current, receiptDate: event.target.value }))}
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        {bill && (
+          <label className="field-stack">
+            <span className="field-label">Due date</span>
+            <input
+              className="field-input"
+              type="date"
+              required
+              min={draft.receiptDate}
+              value={billDueOn}
+              onChange={(e) => setBillDueOn(e.target.value)}
+              disabled={!canManageBudget || savingReceipt}
+            />
+          </label>
+        )}
+        <label className="field-stack">
+          <span className="field-label">Uploaded by</span>
+          <input
+            className="field-input"
+            value={draft.uploadedBy}
+            onChange={(event) => setDraft((current) => ({ ...current, uploadedBy: event.target.value }))}
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        <label className="field-stack">
+          <span className="field-label">{bill ? 'Bill file' : 'Receipt file'}</span>
+          <input
+            className="field-input"
+            type="file"
+            ref={fileInput}
+            accept=".pdf,image/*"
+            onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)}
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        <label className="field-stack field-stack--wide">
+          <span className="field-label">Notes</span>
+          <textarea
+            className="field-textarea"
+            rows={3}
+            value={draft.notes}
+            onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))}
+            placeholder="Optional note."
+            disabled={!canManageBudget || savingReceipt}
+          />
+        </label>
+        {bill && <small>Bill costs count once, on the bill date. Workspace members can see them.</small>}
+        {match && (
+          <div className="field-stack field-stack--wide" role="alert">
+            <strong>Possible duplicate</strong>
+            <span>
+              {match.title} · {match.vendor} · {formatCurrencyCents(match.amount)} · {match.receiptDate}
+            </span>
+            {match.billDueOn && (
               <button
-                className="button button--ghost button--compact"
                 type="button"
-                onClick={() => setIntakeOpen(false)}
+                className="button button--ghost"
+                onClick={() => navigate('/financials?bill=' + encodeURIComponent(match.id))}
               >
-                Close
+                Review existing bill
               </button>
-            </div>
-          </div>
-
-          <form className="ops-form" onSubmit={handleReceiptSubmit}>
-            <label className="field-stack">
-              <span className="field-label">Category</span>
-              <select
-                ref={firstFieldRef}
-                className="field-input"
-                value={draft.category}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, category: event.target.value as ExpenseCategory }))
-                }
-                disabled={!canManageBudget || savingReceipt}
-              >
-                {EXPENSE_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Horse</span>
-              <select
-                className="field-input"
-                value={draft.horseId}
-                onChange={(event) => setDraft((current) => ({ ...current, horseId: event.target.value }))}
-                disabled={!canManageBudget || savingReceipt}
-              >
-                <option value="">Ranch-wide</option>
-                {horses.map((horse) => (
-                  <option key={horse.id} value={horse.id}>
-                    {horse.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Receipt label</span>
-              <input
-                className="field-input"
-                value={draft.title}
-                onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))}
-                placeholder="Feed delivery"
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Vendor</span>
-              <input
-                className="field-input"
-                value={draft.vendor}
-                onChange={(event) => setDraft((current) => ({ ...current, vendor: event.target.value }))}
-                placeholder="Co-op, vet, farrier"
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Amount</span>
-              <input
-                className="field-input"
-                type="number"
-                min="0"
-                step="0.01"
-                value={draft.amount}
-                onChange={(event) => setDraft((current) => ({ ...current, amount: event.target.value }))}
-                placeholder="240.00"
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            {PRICED_BY_UNIT_CATEGORIES.has(draft.category) ? (
-              <>
-                <label className="field-stack">
-                  <span className="field-label">Quantity (optional)</span>
-                  <input
-                    className="field-input"
-                    inputMode="decimal"
-                    value={draft.quantity}
-                    onChange={(event) => setDraft((current) => ({ ...current, quantity: event.target.value }))}
-                    placeholder="40"
-                    disabled={!canManageBudget || savingReceipt}
-                  />
-                </label>
-                <label className="field-stack">
-                  <span className="field-label">Unit</span>
-                  <input
-                    className="field-input"
-                    value={draft.unit}
-                    onChange={(event) => setDraft((current) => ({ ...current, unit: event.target.value }))}
-                    placeholder="bale, bag, ton"
-                    disabled={!canManageBudget || savingReceipt}
-                  />
-                </label>
-              </>
-            ) : null}
-            <label className="field-stack">
-              <span className="field-label">Receipt date</span>
-              <input
-                className="field-input"
-                type="date"
-                value={draft.receiptDate}
-                onChange={(event) => setDraft((current) => ({ ...current, receiptDate: event.target.value }))}
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Uploaded by</span>
-              <input
-                className="field-input"
-                value={draft.uploadedBy}
-                onChange={(event) => setDraft((current) => ({ ...current, uploadedBy: event.target.value }))}
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            <label className="field-stack">
-              <span className="field-label">Receipt file</span>
-              <input
-                className="field-input"
-                type="file"
-                accept=".pdf,image/*"
-                onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)}
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
-            <label className="field-stack field-stack--wide">
-              <span className="field-label">Notes</span>
-              <textarea
-                className="field-textarea"
-                rows={3}
-                value={draft.notes}
-                onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))}
-                placeholder="Optional note."
-                disabled={!canManageBudget || savingReceipt}
-              />
-            </label>
+            )}
             <button
-              className="button button--primary ops-full-button"
-              type="submit"
+              type="button"
+              className="button button--ghost"
+              onClick={() => {
+                setMatchingId('');
+                setIntakeOpen(false);
+              }}
+            >
+              Keep existing cost
+            </button>
+            <button
+              className="button button--primary"
+              type="button"
+              onClick={(event) => {
+                if (event.currentTarget.form?.reportValidity()) void saveReceipt(match.id);
+              }}
               disabled={!canManageBudget || savingReceipt}
             >
-              {savingReceipt ? 'Logging...' : 'Log receipt'}
+              Add as a separate cost
             </button>
-            {receiptFile ? <Pill tone="slate">{receiptFile.name}</Pill> : null}
-          </form>
-        </aside>
-      ) : null}
+          </div>
+        )}
+        {!match && (
+          <button
+            className="button button--primary ops-full-button"
+            type="submit"
+            disabled={!canManageBudget || savingReceipt}
+          >
+            {savingReceipt ? 'Saving…' : bill ? 'Save unpaid bill' : 'Log receipt'}
+          </button>
+        )}
+        {receiptFile ? <Pill tone="slate">{receiptFile.name}</Pill> : null}
+      </form>
+    </aside>
+  ) : null;
 
-      <div className="ops-workspace ops-workspace--columns">
-        <Panel
-          title="Category breakdown"
-          description="Month-to-date spend by category."
-          meta={<Pill tone="blue">This month</Pill>}
-        >
-          {spend.categories.length ? (
-            <div className="stack-list">
-              {spend.categories.map(({ category, amount }) => {
-                const share = spend.thisMonthTotal > 0 ? (amount / spend.thisMonthTotal) * 100 : 0;
-                const isRiskCategory = spend.categoryRisk?.category === category;
-                return (
-                  <div key={category} className="stack-item">
-                    <div className="stack-item__top">
-                      <div className="stack-item__title">{category}</div>
-                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {formatCurrency(amount)} · {Math.round(share)}%
-                      </span>
+  const charts =
+    spend.included.size > 0 ? (
+      <>
+        <div className="ops-workspace ops-workspace--columns">
+          <Panel title="Category breakdown" meta={<Pill tone="blue">This month</Pill>}>
+            {spend.categories.length ? (
+              <div className="stack-list">
+                {spend.categories.map(({ category, amount }) => {
+                  const share = spend.thisMonthTotal > 0 ? (amount / spend.thisMonthTotal) * 100 : 0;
+                  const isRiskCategory = spend.categoryRisk?.category === category;
+                  return (
+                    <div key={category} className="stack-item">
+                      <div className="stack-item__top">
+                        <div className="stack-item__title">{category}</div>
+                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {formatCurrency(amount)} · {Math.round(share)}%
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={share}
+                        tone={
+                          isRiskCategory
+                            ? spend.categoryRisk && spend.categoryRisk.overagePercent >= 50
+                              ? 'rose'
+                              : 'amber'
+                            : 'blue'
+                        }
+                      />
                     </div>
-                    <ProgressBar
-                      value={share}
-                      tone={
-                        isRiskCategory
-                          ? spend.categoryRisk && spend.categoryRisk.overagePercent >= 50
-                            ? 'rose'
-                            : 'amber'
-                          : 'blue'
-                      }
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState
-              compact
-              title="No spend this month"
-              description="Log a receipt and the category split appears here."
-            />
-          )}
-        </Panel>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                compact
+                title="No spend this month"
+                description="Log a receipt and the category split appears here."
+              />
+            )}
+          </Panel>
 
-        <Panel
-          title="6-month trend"
-          description="Monthly totals, oldest to newest."
-          meta={<Pill tone="slate">Trailing view</Pill>}
-        >
-          {expenseReceipts.length ? (
+          <Panel title="6-month trend">
             <div className="stack-list">
               {spend.trend.map((month, index) => (
                 <div key={month.key} className="stack-item">
@@ -670,72 +786,57 @@ export default function Expenses() {
                 </div>
               ))}
             </div>
-          ) : (
-            <EmptyState compact title="No trend yet" description="Monthly totals build up as receipts are logged." />
-          )}
-        </Panel>
-      </div>
+          </Panel>
+        </div>
 
-      <div className="ops-workspace ops-workspace--columns">
-        <Panel
-          title="Cost per horse"
-          description="Top five by total spend; receipts without a horse group as Ranch-wide."
-          meta={<Pill tone="slate">All time</Pill>}
-        >
-          {spend.topHorses.length ? (
-            <div className="stack-list">
-              {spend.topHorses.map((row) => (
-                <div key={row.id} className="stack-item">
-                  <div className="stack-item__top">
-                    <div className="stack-item__title">{row.name}</div>
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(row.amount)}</span>
+        <div className="ops-workspace ops-workspace--columns">
+          <Panel
+            title="Cost per horse"
+            description="Top five. Unlinked receipts count as ranch-wide."
+            meta={<Pill tone="slate">All time</Pill>}
+          >
+            {spend.topHorses.length ? (
+              <div className="stack-list">
+                {spend.topHorses.map((row) => (
+                  <div key={row.id} className="stack-item">
+                    <div className="stack-item__top">
+                      <div className="stack-item__title">{row.name}</div>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(row.amount)}</span>
+                    </div>
+                    <ProgressBar value={(row.amount / (spend.topHorses[0]?.amount || 1)) * 100} tone="blue" />
                   </div>
-                  <ProgressBar value={(row.amount / (spend.topHorses[0]?.amount || 1)) * 100} tone="blue" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              compact
-              title="No horse costs yet"
-              description="Receipts tied to horses surface their cost here."
-            />
-          )}
-        </Panel>
+                ))}
+              </div>
+            ) : (
+              <EmptyState compact title="No horse costs yet" description="Link receipts to horses to see costs." />
+            )}
+          </Panel>
 
-        <Panel
-          title="Top vendors"
-          description="Top five vendors by total spend."
-          meta={<Pill tone="slate">All time</Pill>}
-        >
-          {spend.topVendors.length ? (
-            <div className="stack-list">
-              {spend.topVendors.map((row) => (
-                <div key={row.vendor} className="stack-item">
-                  <div className="stack-item__top">
-                    <div className="stack-item__title">{row.vendor}</div>
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(row.amount)}</span>
+          <Panel title="Top five vendors" meta={<Pill tone="slate">All time</Pill>}>
+            {spend.topVendors.length ? (
+              <div className="stack-list">
+                {spend.topVendors.map((row) => (
+                  <div key={row.vendor} className="stack-item">
+                    <div className="stack-item__top">
+                      <div className="stack-item__title">{row.vendor}</div>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(row.amount)}</span>
+                    </div>
+                    <ProgressBar value={(row.amount / (spend.topVendors[0]?.amount || 1)) * 100} tone="slate" />
                   </div>
-                  <ProgressBar value={(row.amount / (spend.topVendors[0]?.amount || 1)) * 100} tone="slate" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              compact
-              title="No vendors yet"
-              description="Vendor totals appear once receipts carry a vendor name."
-            />
-          )}
-        </Panel>
-      </div>
-
+                ))}
+              </div>
+            ) : (
+              <EmptyState compact title="No vendors yet" description="Add a vendor to a receipt." />
+            )}
+          </Panel>
+        </div>
+      </>
+    ) : null;
+  const receipts =
+    expenseReceipts.length > 0 ? (
       <section className="ops-panel ops-panel--wide">
         <div className="ops-section-heading">
-          <div>
-            <span className="section-eyebrow">Recent receipts</span>
-            <h2>Ranch costs with the horse context attached</h2>
-          </div>
+          <h2>Bills &amp; receipts</h2>
           <Pill tone="blue">{filteredReceipts.length} shown</Pill>
         </div>
 
@@ -766,6 +867,7 @@ export default function Expenses() {
           <div className="ops-record-grid">
             {filteredReceipts.map((receipt) => {
               const horse = horses.find((item) => item.id === receipt.horseId);
+              const status = receipt.billDueOn ? settlementStatus(receipt, day) : null;
               const content = (
                 <>
                   <div className="ops-record-card__top">
@@ -773,12 +875,24 @@ export default function Expenses() {
                       <span>{receipt.category}</span>
                       <strong>{receipt.title}</strong>
                     </div>
-                    <Pill tone="blue">{formatCurrency(receipt.amount)}</Pill>
+                    <Pill tone="blue">
+                      {Number.isFinite(receipt.amount) ? formatCurrencyCents(receipt.amount) : 'Amount unknown'}
+                    </Pill>
                   </div>
-                  <p>{receipt.notes || 'No notes added.'}</p>
+                  {receipt.notes && <p>{receipt.notes}</p>}
                   <div className="ops-record-meta">
                     <span>{horse?.name ?? RANCH_WIDE}</span>
                     <span>{receipt.vendor || 'Vendor pending'}</span>
+                    {receipt.billDueOn && (
+                      <span>
+                        {!status
+                          ? 'Review bill'
+                          : status.amountCents
+                            ? 'Paid ' + status.latest?.on
+                            : 'Due ' + receipt.billDueOn}
+                      </span>
+                    )}
+                    {!spend.included.has(receipt) && <span>Excluded from totals · check date and amount</span>}
                     <span>{formatDateLabel(receipt.receiptDate)}</span>
                     {hasStoredFile(receipt) ? <span>{storedFileLabel(receipt)}</span> : null}
                   </div>
@@ -836,32 +950,80 @@ export default function Expenses() {
               );
             })}
           </div>
-        ) : expenseReceipts.length ? (
-          <EmptyState compact title="No receipts match" description="Adjust the search or category filter." />
         ) : (
-          <EmptyState
-            title="Start with the receipts already in your truck, tack room, and inbox"
-            description="Feed, vet, farrier, travel, and supply costs become easier to trust once every receipt has a place."
-            action={
-              <button className="button button--primary" type="button" onClick={() => setIntakeOpen(true)}>
-                Log a receipt
-              </button>
-            }
-          />
+          <EmptyState compact title="No receipts match" description="Adjust the search or category filter." />
         )}
       </section>
+    ) : !intakeOpen ? (
+      <EmptyState compact title="No receipts yet" description="Receipts show costs by horse and category." />
+    ) : null;
 
+  return (
+    <div className="ops-experience">
+      <CommandBrief
+        eyebrow="Budget & Expenses"
+        entity="Spending"
+        status={spend.trailingAverage > 0 ? heroStatus : undefined}
+        evidence={
+          spend.included.size
+            ? [
+                { label: 'This month', value: formatCurrencyCents(spend.thisMonthTotal) },
+                { label: 'Last month', value: formatCurrencyCents(spend.lastMonthTotal) },
+                { label: 'Change', value: momDeltaLabel },
+                { label: 'Receipts this month', value: String(spend.receiptsThisMonth) },
+              ]
+            : []
+        }
+        risks={heroRisks}
+        nextAction={
+          canManageBudget && !intakeOpen
+            ? {
+                label: 'Log a receipt',
+                onClick: () => {
+                  setBill(false);
+                  setIntakeOpen(true);
+                },
+              }
+            : undefined
+        }
+        secondaryActions={[
+          ...(canManageBudget && !intakeOpen
+            ? [
+                {
+                  label: 'Add bill',
+                  onClick: () => {
+                    setBill(true);
+                    setIntakeOpen(true);
+                  },
+                },
+              ]
+            : []),
+          ...(canUpload ? [{ label: 'Upload document', onClick: () => navigate('/documents?upload=1') }] : []),
+        ]}
+        variant="compact"
+      />
+
+      {receiptForm}
+      {pricing}
+      {searchParams.get('view') === 'receipts' ? (
+        <>
+          {receipts}
+          {charts}
+        </>
+      ) : (
+        <>
+          {charts}
+          {receipts}
+        </>
+      )}
       <div className="ops-workspace ops-workspace--columns">
-        <Panel title="Where this connects" meta={<Pill tone="slate">Operating system</Pill>}>
+        <Panel title="Related records">
           <div className="ops-link-list">
-            <button type="button" onClick={() => navigate('/documents?upload=1')}>
-              Go to document upload
-            </button>
             <button type="button" onClick={() => navigate('/medical')}>
-              Review care costs beside health records
+              Health records
             </button>
             <button type="button" onClick={() => navigate('/horses')}>
-              Open the horse profiles tied to spending
+              Horse profiles
             </button>
           </div>
         </Panel>

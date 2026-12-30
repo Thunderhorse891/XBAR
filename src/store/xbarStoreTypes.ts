@@ -143,7 +143,8 @@ export type XbarStore = {
     assetId: string,
     action: import('../lib/horsePhotoGallery').HorsePhotoAction,
   ) => ActionResult;
-  addExpenseReceipt: (input: ExpenseReceiptInput) => Promise<ActionResult>;
+  addExpenseReceipt: (input: ExpenseReceiptInput) => Promise<ActionResult & { matchingReceiptId?: string }>;
+  recordSettlement: (change: import('../lib/ranchLedger.js').SettlementChange) => ActionResult;
   createSalesLead: (input: LeadInput) => ActionResult;
   updateSalesLead: (
     leadId: string,
@@ -180,8 +181,9 @@ export type XbarStore = {
   ) => ActionResult;
   addBreedingEvent: (
     horseId: string,
-    event: Pick<HorseNote, 'title' | 'body' | 'author'> & { date: string },
+    event: Pick<HorseNote, 'title' | 'body' | 'author'> & { date: string; remindOn?: string },
   ) => ActionResult;
+  reviewBreedingReminder: (horseId: string, eventId: string, expectedDay: string) => ActionResult;
   updateBreedingEconomics: (horseId: string, economics: BreedingEconomics) => ActionResult;
   deleteBreedingEvent: (horseId: string, eventId: string) => ActionResult;
   updateHorseLocation: (horseId: string, patch: LocationPatch) => ActionResult;

@@ -1,6 +1,6 @@
 // Relative .js imports keep this module compilable by the NodeNext test build
 // (tsconfig.test.json), matching the convention in xbarPhaseTwo/xbarStoreLogic.
-import { buildDocumentTrustProfile } from '../../lib/xbarPhaseTwo.js';
+import { buildDocumentTrustSummary } from '../../lib/xbarPhaseTwo.js';
 import { normalizeOwnershipRecord } from '../../store/xbarStoreLogic.js';
 import type { DocumentRecord, HorseRecord, IntakeBatch, OwnershipRecord } from '../../types/xbar.js';
 
@@ -70,7 +70,7 @@ export type DocumentStageBuckets = {
  */
 export function computeStageBuckets(
   documents: DocumentRecord[],
-  horses: HorseRecord[],
+  _horses: HorseRecord[],
   intakeBatches: IntakeBatch[],
   now: number = Date.now(),
 ): DocumentStageBuckets {
@@ -81,9 +81,7 @@ export function computeStageBuckets(
   const duplicates = documents.filter(
     (document) => document.state !== 'Archived' && document.duplicateRisk === 'Possible Duplicate',
   );
-  const buyerSafeDocuments = documents.filter(
-    (document) => buildDocumentTrustProfile(document, horses).readyForProfile,
-  );
+  const buyerSafeDocuments = readyDocuments.filter((document) => buildDocumentTrustSummary(document).readyForProfile);
   const processingBatches = intakeBatches.filter((batch) => batch.state !== 'Completed');
   const unmatchedDocuments = documents.filter((document) => !document.horseId && document.state !== 'Archived');
   const staleReviewCount = reviewQueue.filter((document) => {

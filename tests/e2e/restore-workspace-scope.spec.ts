@@ -254,7 +254,7 @@ async function openSettings(page: Page) {
   await page.getByPlaceholder('Pasture 1').fill('North');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('button', { name: /^Account menu(?: · .+)?$/ }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 }

@@ -356,47 +356,74 @@ a:focus-visible,
 
 .app-error-shell {
   min-height: 100vh;
+  min-height: 100svh;
   display: grid;
   place-items: center;
-  padding: 28px;
+  background: var(--xb-midnight);
+  color: var(--xbar-white);
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  font:
+    400 1rem/1.5 'Inter XBAR',
+    system-ui,
+    sans-serif;
 }
-
 .app-error-panel {
-  width: min(680px, 100%);
-  padding: 28px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  width: min(26rem, 100%);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-
-.app-error-panel__eyebrow {
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--blue);
-}
-
 .app-error-panel__title {
-  margin: 12px 0 0;
-  font-size: clamp(1.6rem, 3vw, 2rem);
-  letter-spacing: -0.04em;
+  margin: 16px 0 0;
+  font:
+    700 2rem/1.13 'Inter XBAR',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.045em;
+  color: inherit;
 }
-
-.app-error-panel__copy {
-  margin: 14px 0 0;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
+.app-error-panel__copy,
 .app-error-panel__message {
-  margin-top: 18px;
-  padding: 14px 16px;
-  border-radius: 4px;
-  background: rgba(210, 87, 112, 0.08);
-  border: 1px solid rgba(210, 87, 112, 0.16);
-  color: var(--muted-strong);
+  margin: 16px 0 0;
+  color: var(--xb-night-muted);
+}
+.app-error-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.app-error-actions :is(button, a),
+.app-error-panel__message summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--xb-sky);
+  font: inherit;
+}
+.app-error-actions :is(button, a) {
+  flex: 1 0 8rem;
+  justify-content: center;
+  border: 1px solid var(--xb-sky);
+  border-radius: 10px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.app-error-actions button {
+  color: var(--xb-midnight);
+  background: var(--xb-sky);
+}
+.app-error-actions button:disabled {
+  cursor: default;
+  background: var(--xb-night-muted);
+  border-color: var(--xb-night-muted);
+}
+.app-error-panel__message summary::after {
+  content: '+';
+  margin-left: auto;
+}
+.app-error-panel__message[open] summary::after {
+  content: '−';
 }
 
 .page-header {

@@ -11,6 +11,7 @@ import { useDayKey } from '@/hooks/useDayKey';
 import { track, events } from '@/lib/telemetry';
 import {
   SNOOZE_CHOICES,
+  isCalendarDay,
   addTaskDays,
   taskDeferralsKey,
   loadTaskDeferrals,
@@ -23,6 +24,10 @@ import './TodayWork.css';
 
 const TABS: Array<'All' | CareTaskCategory> = ['All', 'Documents', 'Care', 'Sales'];
 const priorityTone = { Blocker: 'danger', High: 'warning', Normal: 'neutral' } as const;
+
+function taskDate(due?: string) {
+  return due && isCalendarDay(due) ? formatDateLabel(due) : due || 'No date';
+}
 
 export default function TodayWork() {
   const workspaceId = useCloudStore((state) => state.workspaceId);
@@ -125,7 +130,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
     });
     pushToast({
       title: kind === 'dismiss' ? 'Dismissed today' : 'Task snoozed',
-      message: `Hidden on this browser until ${formatDateLabel(`${until}T12:00:00`)}. The linked work is still due.`,
+      message: `Hidden on this browser until ${formatDateLabel(`${until}T12:00:00`)}. The linked record is unchanged.`,
       tone: 'success',
     });
   };
@@ -152,7 +157,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
       <PageHead
         eyebrow="Daily work"
         title="Care Tasks"
-        subtitle="Documents to finish, care that's due, and buyer follow-ups due today or earlier. Deferrals are saved on this browser only."
+        subtitle="Deferrals stay on this browser."
         actions={
           <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
             Add Horse
@@ -208,6 +213,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={tab === t}
                   className={`xs-fchip${tab === t ? ' xs-fchip--active' : ''}`}
                   onClick={() => setTab(t)}
                 >
@@ -233,25 +239,30 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                   : 'No tasks due in this view.'}
               </div>
             ) : (
-              filtered.map((t) => (
+              filtered.map((t, index) => (
                 <div
                   key={t.id}
                   className={`xs-task care-task-row${t.priority === 'Blocker' ? ' xs-task--blocker' : ''}`}
                 >
                   <StatusChip tone={priorityTone[t.priority]}>
-                    {t.priority === 'Blocker' ? 'Cannot sell yet' : t.priority}
+                    {t.priority === 'Blocker' ? 'Sale prep' : t.priority}
                   </StatusChip>
-                  <button
-                    type="button"
-                    className="xs-fieldbtn care-task-opener"
-                    aria-label={`Open task: ${t.title}`}
-                    onClick={() => setOpenTask(t)}
-                  >
-                    <span className="xs-task__title">{t.title}</span>
-                    <span className="xs-task__meta">{t.detail}</span>
-                  </button>
+                  <label className="xs-fieldbtn care-task-opener">
+                    <button
+                      type="button"
+                      className="xs-task__title"
+                      aria-label={`Open task: ${t.title}`}
+                      aria-describedby={`task-description-${index}`}
+                      onClick={() => setOpenTask(t)}
+                    >
+                      {t.title}
+                    </button>
+                    <span className="xs-task__meta" id={`task-description-${index}`}>
+                      {t.detail}
+                    </span>
+                  </label>
                   <div className="xs-task__right">
-                    <span className="xs-task__due">{t.due}</span>
+                    <span className="xs-task__due">{taskDate(t.due)}</span>
                     <button
                       type="button"
                       className="xs-quickbtn"
@@ -298,14 +309,15 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
           <>
             <div style={{ display: 'flex', gap: 8 }}>
               <StatusChip tone={priorityTone[open.priority]}>
-                {open.priority === 'Blocker' ? 'Cannot sell yet' : open.priority}
+                {open.priority === 'Blocker' ? 'Sale prep' : open.priority}
               </StatusChip>
-              <span className="xs-chip xs-chip--neutral">Due {open.due}</span>
+              <span className="xs-chip xs-chip--neutral">
+                {open.due ? `Due ${taskDate(open.due)}` : 'No date on file'}
+              </span>
             </div>
             <p className="xs-muted">{open.detail}</p>
             <p className="xs-muted">
-              Complete the work in its linked record to clear this task. Dismissing or snoozing only hides it on this
-              browser. A changed task returns for review.
+              Dismiss or snooze hides this task on this browser. Update the linked record to clear it.
             </p>
             <div className="xs-field">
               <span className="xs-section-label">Snooze until</span>

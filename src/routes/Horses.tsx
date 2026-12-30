@@ -16,7 +16,7 @@ import { formatCompactCurrency } from '@/lib/format';
 import { useUiStore } from '@/store/useUiStore';
 import { buildHorsePacketCompleteness } from '@/lib/xbarPhaseTwo';
 import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
-import type { HorseSegment, HorseSex, HorseStatus } from '@/types/xbar';
+import type { HorseLocation, HorseSegment, HorseSex, HorseStatus } from '@/types/xbar';
 import { canSubmitHorseCreate, horseCreateFieldErrors } from '@/lib/horseCreateGate';
 import { proposeHorseNameRepairs } from '@/lib/horseNameRepair';
 import { documentsForReview } from '@/features/documents/review';
@@ -58,6 +58,10 @@ const statusTone: Record<HorseStatus, 'blue' | 'slate' | 'amber' | 'rose' | 'eme
   Pasture: 'slate',
   Retired: 'slate',
 };
+
+function rosterLocation({ barn, pasture }: HorseLocation) {
+  return [barn, pasture].filter(Boolean).join(' · ') || 'Not recorded';
+}
 
 const rosterDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 const rosterGroups = ['All', 'Mare', 'Gelding', 'Attention'];
@@ -261,12 +265,15 @@ export default function Horses() {
       id: `horse-${horse.id}`,
       eyebrow: 'Horse Record',
       title: horse.name,
-      description: `${horse.segment} in ${horse.location.barn}. Open the horse record for identity, care, ownership, documents, buyer movement, and operating history.`,
+      description: horse.segment,
       facts: [
         { label: 'Sex / age', value: `${horse.sex} · ${horseAgeLabel(horse)}` },
         { label: 'Status', value: horse.status },
         { label: 'Legal owner', value: horse.owner },
-        { label: 'Location', value: `${horse.location.barn} | ${horse.location.pasture}` },
+        {
+          label: 'Location',
+          value: rosterLocation(horse.location),
+        },
         { label: 'Registration', value: horse.aqhaNumber || horse.registrationNumber || 'Pending' },
         { label: 'Next document action', value: actions[0]?.action ?? 'None pending' },
       ],
@@ -1104,23 +1111,11 @@ export default function Horses() {
                     <tr
                       key={horse.id}
                       className="table-row--interactive"
-                      tabIndex={0}
-                      aria-label={`Open ${horse.name} horse record`}
-                      title="Press Enter to open. Press Shift+F10 for actions."
+                      // Keep all seven cells available when InteractionBootstrap adds button semantics.
+                      role="row"
                       onClick={(event) => {
-                        event.currentTarget.focus({ preventScroll: true });
+                        event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
                         openHorseDetails(horse);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          openHorseDetails(horse);
-                        }
-                        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-                          event.preventDefault();
-                          const bounds = event.currentTarget.getBoundingClientRect();
-                          openHorseMenu(horse.id, bounds.left + 32, bounds.top + 32);
-                        }
                       }}
                       onContextMenu={(event) => {
                         event.preventDefault();
@@ -1128,13 +1123,18 @@ export default function Horses() {
                       }}
                     >
                       <td>
-                        <span className="table-link">{horse.name}</span>
+                        <button
+                          type="button"
+                          className="table-link"
+                          aria-label={`Quick review ${horse.name}`}
+                          title="Press Enter to open. Press Shift+F10 for actions."
+                        >
+                          {horse.name}
+                        </button>
                       </td>
                       <td>{horse.segment}</td>
                       <td>{horse.owner}</td>
-                      <td>
-                        {horse.location.barn} · {horse.location.pasture}
-                      </td>
+                      <td>{rosterLocation(horse.location)}</td>
                       <td>{horse.documents.length}</td>
                       <td>{documentActionsById.get(horse.id)?.[0]?.action ?? 'None pending'}</td>
                       <td>

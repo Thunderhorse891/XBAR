@@ -444,3 +444,45 @@ test('week-long snoozes survive westward date-line travel', () => {
     assert.equal(taskIsDeferred(loadTaskDeferrals(storage, 'scope', [task], day), task, day), true);
   });
 });
+
+test('undated care stays reviewable without an invented deadline and a real date breaks the snooze', () => {
+  const care = (dentalDate: string) =>
+    buildCareTasks(
+      {
+        ...input,
+        horses: [
+          {
+            ...horse('mare', 'Broodmare'),
+            medicalTimeline: [
+              {
+                id: 'dental',
+                category: 'Medical',
+                title: 'Dental',
+                status: 'Dental',
+                owner: 'Vet',
+                summary: '',
+                date: dentalDate,
+                completionState: 'completed',
+              },
+            ],
+          },
+        ],
+      },
+      now,
+    ).find((t) => t.id === 'care-mare')!;
+  const review = care('2026-02-30');
+  assert.equal(review.title, 'Check care records — mare');
+  assert.equal(review.due, undefined);
+  assert.equal(review.priority, 'Normal');
+  assert.match(review.detail, /Dental Float/);
+  assert.equal(review.to, '/horses/mare');
+  const snoozed = { [review.id]: { revision: review.revision, until: '2026-10-08' } };
+  assert.equal(taskIsDeferred(snoozed, review, TODAY), true);
+  // Missing wormer evidence comes first in the board, ahead of overdue dental work.
+  const mixed = care('2025-10-01');
+  assert.equal(mixed.title, 'Care due — mare');
+  assert.equal(mixed.due, '2026-10-01');
+  assert.equal(mixed.priority, 'High');
+  assert.match(mixed.detail, /^Dental Float · Check records for Wormer, Coggins$/);
+  assert.equal(taskIsDeferred(snoozed, mixed, TODAY), false);
+});

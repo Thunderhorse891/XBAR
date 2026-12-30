@@ -9,6 +9,7 @@ import {
 import { createOwnershipRecord, normalizeOwnershipRecord } from '../../src/store/xbarStoreLogic.ts';
 import { documentWithFreshSource, ownershipDocumentReviewKey } from '../../src/lib/ownershipDocumentReview.ts';
 import { useXbarStore } from '../../src/store/useXbarStore.ts';
+import { useCloudStore } from '../../src/store/useCloudStore.ts';
 await new Promise((resolve) => setImmediate(resolve));
 useXbarStore.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
 const empty = createEmptyWorkspaceState();
@@ -50,6 +51,63 @@ beforeEach(() =>
     ownershipRecords: [record],
   }),
 );
+
+test('ownership creation and linking recheck current permissions before any write', () => {
+  const { ensureOwnershipRecord, linkOwnershipProof } = useXbarStore.getState();
+  for (const currentRole of ['Owner', 'Medical Lead', 'Sales Lead', 'Ranch Manager', 'Pending access']) {
+    useXbarStore.setState({ currentRole, ownershipRecords: [] });
+    const before = useXbarStore.getState();
+    const denied = { ok: false, message: 'This role cannot change ownership data.' };
+    assert.deepEqual(ensureOwnershipRecord(horse.id), denied, currentRole);
+    assert.equal(useXbarStore.getState(), before);
+    useXbarStore.setState({ ownershipRecords: [record] });
+    const existing = useXbarStore.getState();
+    assert.deepEqual(linkOwnershipProof(record.id, requirement.id, source.id), denied, currentRole);
+    assert.equal(useXbarStore.getState(), existing);
+  }
+});
+
+test('a locked workspace or a downgraded cloud role blocks stale admin ownership actions', (context) => {
+  const cloud = useCloudStore.getState();
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  context.after(() => {
+    useCloudStore.setState(cloud, true);
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else delete globalThis.window;
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (key) => (key === 'xbar-records-owner' ? 'ranch-a' : null) } },
+  });
+  useCloudStore.setState({
+    session: { user: { id: 'user-a' } },
+    workspaceId: 'ranch-a',
+    workspaceRole: 'Admin',
+    workspaceReady: true,
+    autosaveReady: true,
+    autosaveUnlocked: false,
+  });
+  const { ensureOwnershipRecord, linkOwnershipProof } = useXbarStore.getState();
+  for (const workspaceRole of ['Admin', 'Owner']) {
+    useCloudStore.setState({ workspaceRole, autosaveUnlocked: workspaceRole === 'Owner' });
+    useXbarStore.setState({ ownershipRecords: [] });
+    const before = useXbarStore.getState();
+    assert.equal(ensureOwnershipRecord(horse.id).ok, false);
+    assert.equal(useXbarStore.getState(), before);
+    useXbarStore.setState({ ownershipRecords: [record] });
+    const existing = useXbarStore.getState();
+    assert.equal(linkOwnershipProof(record.id, requirement.id, source.id).ok, false);
+    assert.equal(useXbarStore.getState(), existing);
+  }
+  useCloudStore.setState({ workspaceRole: 'Admin' });
+  useXbarStore.setState({ ownershipRecords: [] });
+  const result = ensureOwnershipRecord(horse.id);
+  assert.equal(result.ok, true);
+  assert.ok(result.recordId);
+  assert.equal(ensureOwnershipRecord(horse.id).recordId, result.recordId);
+  assert.equal(useXbarStore.getState().ownershipRecords.length, 1);
+  assert.deepEqual(useXbarStore.getState().documents, [source]);
+});
 
 test('wrong type, unreviewed, unreadable and wrong horse cannot be linked as proof', () => {
   for (const patch of [
@@ -775,7 +833,7 @@ for (const priorStatus of ['verified', 'linked']) {
 }
 
 test('source-clear approval removes unsupported matching-identity cache from buyer view and trust scoring', async () => {
-  const { sanitizeDocumentForBuyerView } = await import('../../src/lib/publicShare.ts');
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
   const { buildDocumentTrustProfile } = await import('../../src/lib/xbarPhaseTwo.ts');
   const pending = {
     ...source,
@@ -816,13 +874,13 @@ test('source-clear approval removes unsupported matching-identity cache from buy
   const inflatedTrust = buildDocumentTrustProfile({ ...pending, state: 'Ready' }, [horse]);
   assert.equal(useXbarStore.getState().reviewDocument(source.id, horse.id).ok, true);
   const approved = useXbarStore.getState().documents[0];
-  const buyerDocument = sanitizeDocumentForBuyerView(approved);
+  const profile = parsePublicBuyerProfilePayload({ horse, documents: [approved] });
+  assert.deepEqual(profile?.documents, []);
   for (const key of ['ownerName', 'color', 'sire', 'dam']) {
-    assert.equal(buyerDocument.entities[key], undefined, `${key} must not reach buyers`);
     assert.equal(approved.entities[key], undefined, `${key} must not remain in approved operational cache`);
   }
-  assert.equal(buyerDocument.entities.horseName, horse.name);
-  assert.equal(buyerDocument.entities.registrationNumber, horse.registrationNumber);
+  assert.equal(approved.entities.horseName, horse.name);
+  assert.equal(approved.entities.registrationNumber, horse.registrationNumber);
   const trust = buildDocumentTrustProfile(approved, [horse]);
   const sourceOnlyTrust = buildDocumentTrustProfile({ ...approved, entities: source.entities }, [horse]);
   assert.equal(trust.entityCount, 2);
@@ -1218,4 +1276,45 @@ test('the review labels withhold seller-only, missing, unassigned and unapproved
   assert.equal(documentShareStatus({ ...source, localFileKey: undefined }), 'Missing');
   assert.equal(documentShareStatus({ ...source, state: 'Archived' }), 'Missing');
   assert.equal(documentShareStatus(undefined), 'Missing');
+});
+
+test('legacy profiles ignore remote and preview document metadata without hiding approved horse photos', async () => {
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
+  const secret = 'PRIVATE_PROFILE_SENTINEL';
+  const ready = {
+    ...source,
+    state: 'Ready',
+    title: secret,
+    summary: secret,
+    fileName: secret,
+    entities: { ownerName: secret, veterinarian: secret },
+  };
+  const photo = {
+    id: 'approved',
+    kind: 'Hero',
+    status: 'Approved',
+    label: 'Side',
+    url: 'https://example.invalid/horse.jpg',
+  };
+  const data = {
+    horse: {
+      ...horse,
+      documents: [secret],
+      readiness: { packetStatus: secret, score: 95 },
+      gallery: [
+        { ...photo, summary: secret },
+        { ...photo, kind: 'Document Cover', label: secret },
+      ],
+      bloodline: { ...horse.bloodline, nested: secret },
+    },
+  };
+  for (const documents of [undefined, null, [ready], [ready, { ...ready, state: 'Needs Review' }], { secret }]) {
+    const profile = parsePublicBuyerProfilePayload({ ...data, documents });
+    assert.deepEqual(profile?.documents, []);
+    assert.equal(profile.horse.name, horse.name);
+    assert.equal(profile.horse.gallery.length, 1);
+    assert.equal(profile.horse.profileImage, photo.url);
+    assert.equal('readiness' in profile.horse, false);
+    assert.ok(!JSON.stringify(profile).includes(secret));
+  }
 });

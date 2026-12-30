@@ -105,13 +105,16 @@ test('sale packets opens the real packet generator once a horse exists', async (
   await seedHorse(page, 'Packet Horse');
   await page.getByRole('link', { name: 'Buyer Packet', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Buyer Packet' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Ready to share' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No shareable records' })).toBeVisible();
+  await expect(page.locator('.packet-studio')).not.toContainText(/0 of 0|ready to share/i);
   await page
     .locator('.packet-detail')
     .filter({ hasText: /packet horse/i })
     .getByRole('button', { name: 'Build packet' })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Buyer Packet' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Buyer Packet' })).toContainText(
+    'No shareable records for this horse.',
+  );
   await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Horse' })).toHaveValue(/.+/);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Ownership review needed before building this packet.')).toBeVisible();
@@ -173,7 +176,7 @@ test('sales renders the buyer follow-up sales surface', async ({ page }) => {
 
 test('billing page shows tier cards', async ({ page }) => {
   await bootstrapWorkspace(page);
-  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('button', { name: /^Account menu(?: · .+)?$/ }).click();
   await page.getByRole('menuitem', { name: 'Billing', exact: true }).click();
   await expect(page.getByRole('menu')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Review Billing' })).toBeVisible();
@@ -479,7 +482,7 @@ test('review-stage "New horse" attaches to an existing match instead of duplicat
     window.history.pushState({}, '', '/app/documents');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await page.getByRole('button', { name: 'New horse' }).click();
+  await page.getByRole('button', { name: /Attach to Silver Canyon King/i }).click();
   await expect(page).toHaveURL(/\/horses\//, { timeout: 30_000 });
 
   // The roster still holds exactly one Silver Canyon King.
@@ -690,7 +693,7 @@ test('OCR identity: conflicting review action refuses and a retry uses the corre
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: /^Documents(?:\s+\d+)?$/ })
     .click();
-  await row.getByRole('button', { name: 'New horse' }).click();
+  await row.getByRole('button', { name: /Attach to Blue Moon/i }).click();
   await expect(page).toHaveURL(/\/horses\//);
   await expectHorseFact(page, 'Registry', /\b1234567\b/);
   const result = await page.evaluate(async () => {
@@ -957,6 +960,22 @@ test('renamed batch duplicates require comparison acknowledgment and keeping a c
   await confirmation
     .getByRole('checkbox', { name: 'I compared the files and want to keep this copy attached to the selected horse.' })
     .check();
+  // A new copy with the same ID must never inherit the old acknowledgement.
+  await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ modulePath);
+    store.setState({
+      documents: store
+        .getState()
+        .documents.map((item: { fileName: string }) =>
+          item.fileName === 'renamed-copy.txt' ? { ...item, uploadedBy: 'New uploader' } : item,
+        ),
+    });
+  });
+  await expect(confirmation).not.toBeVisible();
+  await copy.getByRole('button', { name: 'Review duplicate', exact: true }).click();
+  await expect(keep).toBeDisabled();
+  await confirmation.getByRole('checkbox').check();
   await keep.click();
   await expect(confirmation).not.toBeVisible();
   const result = await page.evaluate(async () => {
@@ -1190,16 +1209,16 @@ for (const conflict of ['cross-file', 'single-file'] as const) {
   }
 }
 
-test('unknown microchip text allows facts and approval while preserving the recorded identifier', async ({ page }) => {
+async function openSourceForReview(page: Page, color = '') {
   await bootstrapWorkspace(page);
   await seedHorse(page, 'Chip Review Horse');
-  const horseId = await page.evaluate(async () => {
+  const horseId = await page.evaluate(async (color: string) => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
     const horse = useXbarStore.getState().horses[0];
-    useXbarStore.setState({ horses: [{ ...horse, color: '', microchipId: '982000123456789' }] });
+    useXbarStore.setState({ horses: [{ ...horse, color, microchipId: '982000123456789' }] });
     return horse.id as string;
-  });
+  }, color);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Upload Document' }).click();
   const drawer = page.getByRole('dialog', { name: 'Upload Document' });
@@ -1215,9 +1234,41 @@ test('unknown microchip text allows facts and approval while preserving the reco
   await expect(page).toHaveURL(/\/app\/documents(?:\?|$)/);
   await expect(page.getByRole('tab', { name: /^Review/ })).toHaveAttribute('aria-selected', 'true');
   const actions = page.getByRole('group', { name: 'unknown-chip-source review actions' });
-  await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
+  await expect(actions).toBeVisible();
+  const colorRow = actions.locator('.cd-facts dl > div').filter({ has: page.locator('dt', { hasText: /^Color$/ }) });
+  await expect(colorRow.locator('dd')).toContainText('Bay');
+  return { actions, colorRow };
+}
+
+test('review contrasts the extracted color with the recorded color at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { actions, colorRow } = await openSourceForReview(page, 'Gray');
+  await expect(colorRow).toContainText('Keep Gray on record');
+  await expect(colorRow).not.toContainText('Fill empty field');
+  await expect(actions.getByRole('button', { name: 'Open file' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('review retains the source and warns if no device receipt confirms a fact import', async ({ page }) => {
+  const { actions, colorRow } = await openSourceForReview(page);
+  await expect(colorRow).toContainText('Fill empty field');
+  await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
+    useXbarStore.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
+  });
+  await actions.getByRole('button', { name: 'Approve horse details', exact: true }).click();
+  await expect(page.getByText('Device save not confirmed', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Facts applied to record', { exact: true })).toHaveCount(0);
+  await expect(actions.getByRole('button', { name: 'Open file' })).toBeVisible();
+});
+
+test('unknown microchip text allows facts and approval while preserving the recorded identifier', async ({ page }) => {
+  const { actions, colorRow } = await openSourceForReview(page);
+  await expect(colorRow).toContainText('Fill empty field');
+  await actions.getByRole('button', { name: 'Approve horse details', exact: true }).click();
   await expect(page.getByText('Facts applied to record', { exact: true })).toBeVisible();
-  await actions.getByRole('button', { name: 'Approve', exact: true }).click();
+  await actions.getByRole('button', { name: 'Approve file', exact: true }).click();
   const saved = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore } = await import(/* @vite-ignore */ modulePath);
@@ -1272,7 +1323,7 @@ test('a second chip in a source list blocks facts and approval without altering 
   });
   // Matched is a tentative horse assignment in the Review queue, not approval.
   expect(initialState).toBe('Matched');
-  await actions.getByRole('button', { name: 'Apply facts', exact: true }).click();
+  await actions.getByRole('button', { name: 'Check horse details', exact: true }).click();
   await expect(
     // The toast repeats the conflict while visible. Verify the durable notice in the file being reviewed.
     actions
@@ -1282,7 +1333,7 @@ test('a second chip in a source list blocks facts and approval without altering 
       }),
   ).toBeVisible();
   await expect(page.getByText('Facts need review', { exact: true })).toBeVisible();
-  await actions.getByRole('button', { name: 'Approve', exact: true }).click();
+  await actions.getByRole('button', { name: 'Approve file', exact: true }).click();
   await expect(page.getByText('Approval blocked', { exact: true })).toBeVisible();
   await expect(actions).toBeVisible();
   const saved = await page.evaluate(async () => {
@@ -1405,6 +1456,17 @@ async function packetPersistenceCounts(page: Page) {
   });
 }
 
+test('a device packet with no readable originals stops without saving a file or consuming a packet', async ({
+  page,
+}) => {
+  const wizard = await readyLocalPacketWizard(page);
+  const before = await packetPersistenceCounts(page);
+  await wizard.getByRole('button', { name: 'Generate sale packet' }).click();
+  await expect(wizard.getByRole('alert')).toContainText(/selected originals/);
+  await expect(wizard.getByRole('button', { name: 'Retry sale packet' })).toBeEnabled();
+  expect(await packetPersistenceCounts(page)).toEqual(before);
+});
+
 test('invalid restored ranch raster fails before any local packet record or file is saved', async ({ page }) => {
   const logo =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAACElEQVR4nAMAAAAAAUgGidIAAAAASUVORK5CYII=';
@@ -1503,6 +1565,7 @@ test('buyer PDF preview and link exclude private records and retry without charg
       json: {
         ok: true,
         packetId: 'test',
+        horseId: input.horseId,
         downloadUrl: signed,
         includedDocumentIds: input.documentIds,
         unavailableDocuments: [],
@@ -1548,4 +1611,52 @@ test('buyer PDF preview and link exclude private records and retry without charg
   await button('Copy Private Link').click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(signed);
   expect((await download()).equals(bytes)).toBe(true);
+});
+
+test('setup marks, reminder priorities and ownership actions have accessible roles', async ({ page }) => {
+  await bootstrapWorkspace(page);
+  await seedHorse(page, 'Orchard Sky');
+  await page.getByRole('button', { name: /Workspace basics/ }).click();
+  const checklist = page.locator('.xs-checklist');
+  await expect(checklist.getByRole('img', { name: 'Done', exact: true })).toHaveCount(2);
+  await expect(checklist.getByRole('img', { name: 'Not done', exact: true }).first()).toBeVisible();
+
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await expect(
+    page
+      .locator('.xbar-task-list')
+      .getByRole('img', { name: / priority$/ })
+      .first(),
+  ).toBeVisible();
+
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/app/ownership');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const relationships = page.getByRole('list', { name: 'Horse ownership relationships' });
+  const item = relationships.getByRole('listitem');
+  await expect(item).toHaveCount(1);
+  await expect(item.getByRole('button', { name: /^Orchard Sky/i })).toBeVisible();
+  await expect(item.getByRole('button', { name: /Open ownership actions for Orchard Sky/i })).toBeVisible();
+});
+
+test('an unconfirmed file cannot stay ready in the library', async ({ page }) => {
+  const { actions } = await openSourceForReview(page);
+  const previous = await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ modulePath);
+    store.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
+    return store.getState().documents[0];
+  });
+  expect(previous.state).toBe('Matched');
+  await actions.getByRole('button', { name: 'Approve file', exact: true }).click();
+  await expect(page.getByText('Device save not confirmed', { exact: true }).first()).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Approve file', exact: true })).toBeDisabled();
+  await expect(actions.getByRole('alert')).toContainText('Keep XBAR open');
+  const state = await page.evaluate(async () => {
+    const modulePath = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ modulePath);
+    return store.getState().documents[0];
+  });
+  expect(state).toEqual(previous);
 });

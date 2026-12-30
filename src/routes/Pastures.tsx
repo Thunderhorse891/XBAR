@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, Move } from 'lucide-react';
+import { ChevronRight, Move } from 'lucide-react';
 import { useUiStore } from '@/store/useUiStore';
 import { useXbarStore } from '@/store/useXbarStore';
-import { ActionButton, Card, PageHead, SlideOverDrawer, StatusChip } from '@/components/saas';
+import { ActionButton, PageHead, SlideOverDrawer, StatusChip } from '@/components/saas';
 import type { HorseRecord } from '@/types/xbar';
 
 type Location = { id: string; name: string; kind: 'Barn' | 'Pasture'; horses: HorseRecord[] };
@@ -40,7 +40,6 @@ export default function Pastures() {
       <PageHead
         eyebrow="Ranch"
         title="Pastures"
-        subtitle="Where every horse is, what needs attention, and which locations have open issues."
         actions={
           <>
             <ActionButton
@@ -54,13 +53,7 @@ export default function Pastures() {
         }
       />
 
-      <Card>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--xbar-text-muted)', fontSize: 13 }}>
-          <MapPin size={16} /> {locations.length} location{locations.length === 1 ? '' : 's'} configured. Click a
-          location to see the horses currently there.
-        </div>
-      </Card>
-
+      {!locations.length && <p className="xs-muted">No locations yet.</p>}
       <div className="xs-grid-2">
         {locations.map((p) => (
           <button
@@ -79,9 +72,9 @@ export default function Pastures() {
                   {p.kind} · {p.horses.length} horse{p.horses.length === 1 ? '' : 's'}
                 </div>
               </div>
-              <StatusChip tone={p.horses.length ? 'info' : 'neutral'}>
-                {p.horses.length ? 'Occupied' : 'Empty'}
-              </StatusChip>
+              <span className="xs-location-action">
+                View horses <ChevronRight size={16} aria-hidden />
+              </span>
             </div>
           </button>
         ))}

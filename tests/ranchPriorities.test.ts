@@ -218,3 +218,75 @@ test('a source-only conflict on a legacy ready file opens the scoped library, no
   assert.equal(rows[0]?.href, '/documents?stage=Library&from=profile&horse=mare%261');
   assert.equal(rows[0]?.kind, 'identity');
 });
+
+test('planned care opens the exact appointment, with a same-day farrier suggestion only for a matching barn and provider', () => {
+  const plan = {
+    id: 'shoe/1',
+    date: base.today,
+    status: 'Farrier',
+    completionState: 'planned',
+    category: 'Medical',
+    title: 'Private details',
+    summary: 'Private notes',
+  };
+  const mare = {
+    ...horse,
+    location: { ranch: 'Double Creek', barn: 'East' },
+    assignments: { farrier: 'Private provider' },
+    medicalTimeline: [
+      plan,
+      { ...plan, id: 'late', date: '2026-03-23' },
+      { ...plan, id: 'invalid', date: '2026-02-30' },
+    ],
+  } as unknown as HorseRecord;
+  const second = { ...mare, id: 'b', name: 'Bay' };
+  const rows = (horses: HorseRecord[]) => buildRanchPriorities({ ...base, horses });
+  const linked = rows([mare, second]);
+  assert.equal(linked.length, 2);
+  assert.equal(linked[1]?.href, '/medical?horse=mare%261&event=shoe%2F1');
+  assert.match(linked[1]!.detail, /2 horses/);
+  assert.doesNotMatch(JSON.stringify(linked), /Private/);
+  assert.deepEqual(rows([second, mare]), linked);
+  for (const other of [
+    { ...second, location: { ...second.location, barn: 'West' } },
+    { ...second, assignments: { ...second.assignments, farrier: 'Other' } },
+    { ...second, archive: { id: 'gone', archivedAt: base.today } },
+  ])
+    assert.doesNotMatch(JSON.stringify(rows([mare, other])), /2 horses/);
+  assert.deepEqual(
+    rows([{ ...mare, medicalTimeline: [{ ...mare.medicalTimeline[0], completionState: 'completed' }] }]),
+    [],
+  );
+});
+
+test('the daily list follows explicit dates, excludes hidden sales, and never treats an appointment as a confirmed visit', () => {
+  const planned = { id: 'p', date: '2026-03-07', category: 'Medical', status: 'Vet visit', completionState: 'planned' };
+  const future = { ...planned, id: 'f', date: '2026-03-22' };
+  const mare = {
+    ...horse,
+    medicalTimeline: [future, planned],
+    breedingTimeline: [
+      {
+        id: 'bb/1',
+        date: '2026-03-05',
+        category: 'Breeding',
+        details: { recordType: 'pregnancy-check', dueDate: '2026-03-15' },
+      },
+    ],
+  } as unknown as HorseRecord;
+  const input = {
+    ...base,
+    horses: [mare],
+    canSell: false,
+    salesLeads: [{ id: 'b', horseId: horse.id, stage: 'Offer', nextFollowUp: base.today } as SalesLead],
+  };
+  const rows = buildRanchPriorities(input);
+  assert.deepEqual(
+    rows.map((r) => r.href),
+    ['/medical?horse=mare%261&event=p', '/breeding?horse=mare%261&event=bb%2F1', '/medical?horse=mare%261&event=f'],
+  );
+  assert.match(rows[0]!.detail, /unconfirmed/i);
+  assert.equal(rows[0]?.urgency, 'urgent');
+  assert.equal(rows[1]?.urgency, 'soon');
+  assert.equal(buildRanchPriorities({ ...input, canSell: true }).filter((r) => r.kind === 'buyer').length, 1);
+});

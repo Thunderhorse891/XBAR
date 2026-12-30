@@ -6,7 +6,7 @@ import type {
   SubscriptionProfile,
   SubscriptionTier,
 } from '../types/xbar.js';
-import { receiptDay, localDay } from './receiptFacts.js';
+import { receiptDay, localDay, recordedReceipts } from './receiptFacts.js';
 export { receiptDay } from './receiptFacts.js';
 import { hasActivePaidPlan } from './subscriptionDecision.js';
 import { compareTimestampDesc } from './format.js';
@@ -119,6 +119,12 @@ export type FeedSupplierSummary = {
 
 export type CostPerHorseSummary = {
   horsesInCare: number;
+  /** Archiving organizes the roster. Only exclude an unsold archive on explicit request. */
+  includeArchived: boolean;
+  archivedUnsold: number;
+  windowCount: number;
+  /** Tagged to a horse outside the selection. Still counted in ranch-wide spending. */
+  excludedTaggedTotal: number;
   /** Days of records the burn window covers: 0 with no receipts, never more than COST_WINDOW_DAYS. */
   trackedDays: number;
   /**
@@ -159,11 +165,6 @@ function normalizeKey(value: string | undefined): string {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
-}
-
-function validAmount(receipt: ExpenseReceipt): number | null {
-  const amount = Number(receipt.amount);
-  return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
 /** Unit price for a feed receipt, or null when it was logged without a usable quantity and unit. */
@@ -304,7 +305,10 @@ function buildPriceRises(dated: DatedReceipt[], today: number): { rises: Supplie
      * spike that came back down is not where a rise began. The latest is
      * judged alone, so a rise that has come down is not current.
      */
-    const holds = (price: number, before: number) => (price - before) / before >= PRICE_RISE_THRESHOLD;
+    // Both unit prices can carry division error. Allow only floating-point
+    // noise at the threshold (e.g. $12 to $12.60), before rounding for display.
+    const holds = (price: number, before: number) =>
+      price - before >= before * (PRICE_RISE_THRESHOLD - 2 * Number.EPSILON);
     const heldFrom = (index: number) => {
       const before = priceBefore(index);
       if (!(before > 0)) return false;
@@ -391,7 +395,8 @@ function buildFeedSuppliers(windowReceipts: DatedReceipt[]): FeedSupplierSummary
 }
 
 export function buildCostPerHorse(input: {
-  horses: Pick<HorseRecord, 'id' | 'name'>[];
+  horses: Pick<HorseRecord, 'id' | 'name' | 'archive'>[];
+  includeArchived?: boolean;
   receipts: ExpenseReceipt[];
   salesLeads?: SalesLead[];
   now?: Date;
@@ -399,16 +404,20 @@ export function buildCostPerHorse(input: {
   const now = input.now ?? new Date();
   const today = localDay(now);
   const sold = soldHorseIds(input.salesLeads ?? []);
-  const inCare = input.horses.filter((horse) => !sold.has(horse.id));
+  const includeArchived = input.includeArchived ?? true;
+  const unsold = input.horses.filter((horse) => !sold.has(horse.id));
+  const archivedUnsold = unsold.filter((horse) => horse.archive).length;
+  const inCare = includeArchived ? unsold : unsold.filter((horse) => !horse.archive);
   const inCareIds = new Set(inCare.map((horse) => horse.id));
   const headcount = inCare.length;
 
-  // Future-dated receipts have not been spent yet and stay out of every figure.
-  const dated: DatedReceipt[] = input.receipts.flatMap((receipt) => {
-    const day = receiptDay(receipt.receiptDate);
-    const amount = validAmount(receipt);
-    return day !== null && amount !== null && day <= today ? [{ receipt, day, amount }] : [];
-  });
+  // Apply the same date and amount rules as the ranch report. Never coerce a
+  // missing amount to zero or let it stretch the period used for a daily rate.
+  const dated: DatedReceipt[] = recordedReceipts(input.receipts, now).map((receipt) => ({
+    receipt,
+    day: receiptDay(receipt.receiptDate)!,
+    amount: receipt.amount,
+  }));
 
   /*
    * Per-horse figures count receipts for horses in care plus ranch-wide ones.
@@ -424,19 +433,21 @@ export function buildCostPerHorse(input: {
   // sold-horse receipt would divide today's herd spend by months of nothing.
   const windowDays = (first: number) => (Number.isFinite(first) ? Math.min(COST_WINDOW_DAYS, today - first + 1) : 0);
   const firstDay = dated.reduce((min, entry) => Math.min(min, entry.day), Infinity);
-  const trackedDays = windowDays(firstDay);
-  const windowReceipts = dated.filter((entry) => entry.day >= today - trackedDays + 1);
+  const windowReceipts = dated.filter((entry) => entry.day >= today - COST_WINDOW_DAYS + 1);
+  const trackedDays = windowReceipts.length ? windowDays(firstDay) : 0;
   const allocatedFirstDay = allocatedDated.reduce((min, entry) => Math.min(min, entry.day), Infinity);
-  const perHorseDays = windowDays(allocatedFirstDay);
-  const allocatedWindow = allocatedDated.filter((entry) => entry.day >= today - perHorseDays + 1);
+  const allocatedWindow = windowReceipts.filter((entry) => isAllocated(entry.receipt));
+  const perHorseDays = allocatedWindow.length && headcount ? windowDays(allocatedFirstDay) : 0;
 
   let windowTotal = 0;
+  let excludedTaggedTotal = 0;
   let shared = 0;
   const direct = new Map<string, number>();
-  const groupAllocated = new Map<CostGroup, number>(COST_GROUPS.map((group) => [group, 0]));
+  const groupAllocated = new Map<CostGroup, number>();
   let unpricedFeedPurchases = 0;
   for (const entry of windowReceipts) {
     windowTotal += entry.amount;
+    if (!isAllocated(entry.receipt)) excludedTaggedTotal += entry.amount;
     if (costGroupFor(entry.receipt.category) === 'Feed' && unitPriceOf(entry.receipt) === null) {
       unpricedFeedPurchases += 1;
     }
@@ -458,7 +469,7 @@ export function buildCostPerHorse(input: {
     return {
       group,
       total,
-      perHorsePerDay: perDayDivisor ? total / perDayDivisor : null,
+      perHorsePerDay: perDayDivisor && groupAllocated.has(group) ? total / perDayDivisor : null,
       share: allocated > 0 ? total / allocated : 0,
     };
   });
@@ -485,12 +496,12 @@ export function buildCostPerHorse(input: {
     // the line never shows a receipt the headline figures leave out.
     const end = today - (TREND_WEEKS - index - 1) * 7;
     const start = Math.max(end - 6, today - COST_WINDOW_DAYS + 1);
-    const total = allocatedDated
+    const total = allocatedWindow
       .filter((entry) => entry.day >= start && entry.day <= end)
       .reduce((sum, entry) => sum + entry.amount, 0);
     // A week that ended before anything was logged is missing history, not a $0
     // week; the week records began in is divided by the days it actually covers.
-    const known = Number.isFinite(allocatedFirstDay) && end >= allocatedFirstDay && headcount > 0;
+    const known = perHorseDays > 0 && end >= allocatedFirstDay;
     const daysCovered = end - Math.max(start, allocatedFirstDay) + 1;
     return { weekStart: isoDay(start), total, perHorsePerDay: known ? total / daysCovered / headcount : null };
   });
@@ -509,6 +520,10 @@ export function buildCostPerHorse(input: {
 
   return {
     horsesInCare: headcount,
+    includeArchived,
+    archivedUnsold,
+    windowCount: windowReceipts.length,
+    excludedTaggedTotal,
     trackedDays,
     perHorseDays,
     windowTotal,

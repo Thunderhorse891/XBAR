@@ -5,6 +5,7 @@ import { billingPath } from '@/lib/billingRoutes';
 import { useXbarStore } from '@/store/useXbarStore';
 import { hasActivePaidPlan } from '@/lib/subscriptionDecision';
 import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
+import '@/styles/settingsActions.css';
 
 type Step = {
   id: string;
@@ -114,19 +115,13 @@ export default function GettingStarted() {
 
   return (
     <>
-      <PageHead
-        eyebrow="Setup"
-        title="Getting started"
-        subtitle="Use real workspace activity to see what is ready and what still needs attention."
-      />
+      <PageHead title="Getting started" />
 
       <Card>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+        <div className="setup-progress">
           <ProgressRing value={progress} size={56} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: 'var(--xbar-font-display)', fontSize: 24, fontWeight: 600 }}>
-              Workflow checklist
-            </div>
+          <div>
+            <h2 className="xs-card__title">Workflow checklist</h2>
             <div className="xs-card__sub">
               {doneCount} of {steps.length} steps are complete.
             </div>
@@ -140,7 +135,11 @@ export default function GettingStarted() {
       <div className="xs-checklist">
         {steps.map((s) => (
           <div key={s.id} className={`xs-checkitem${s.done ? ' xs-checkitem--done' : ''}`}>
-            <span className={`xs-check${s.done ? ' xs-check--done' : ''}`} aria-label={s.done ? 'Done' : 'Not done'}>
+            <span
+              className={`xs-check${s.done ? ' xs-check--done' : ''}`}
+              role="img"
+              aria-label={s.done ? 'Done' : 'Not done'}
+            >
               {s.done ? <Check size={15} /> : null}
             </span>
             <div className="xs-checkitem__body">

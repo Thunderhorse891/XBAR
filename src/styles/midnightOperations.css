@@ -1,0 +1,321 @@
+/* Keep receipt printouts on white paper. The night palette stays local to
+   verified routes, away from independent dialogs and hosted payment pages. */
+@media screen {
+  .catalog.xb-night
+    .xs-main
+    > .xs-page:is(
+      [data-workspace-view='/costs'],
+      [data-workspace-view='/today'],
+      [data-workspace-view='/health-care']
+    ) {
+    --workspace-heading: var(--xb-ink);
+    --xbar-text: var(--xb-ink);
+    --xbar-text-muted: var(--xb-muted);
+    --xbar-muted: var(--xb-muted);
+    --xbar-border: var(--xb-line);
+    --xbar-surface: var(--xb-paper);
+    --xbar-surface-warm: var(--xb-soft);
+    --xbar-sand-soft: var(--xb-soft);
+    --xbar-saddle: var(--xb-sky);
+    background: var(--xb-paper);
+    color: var(--xb-ink);
+    font-family: var(--cat-sans);
+    color-scheme: dark;
+    gap: 20px;
+
+    & > .xs-card {
+      padding: 16px 0 0;
+      border: 0;
+      border-top: 1px solid var(--xb-line);
+      border-radius: 0;
+      box-shadow: none;
+    }
+    & .xs-card__sub,
+    & .xs-mrow__detail {
+      font-size: 0.8125rem;
+      line-height: 1.45;
+    }
+    & .xs-page__head {
+      align-items: start;
+    }
+    & .xs-eyebrow {
+      color: var(--xb-sky);
+    }
+    & .xs-title,
+    & .xs-card__title {
+      color: var(--xb-ink);
+    }
+    & .xs-title {
+      font: 700 clamp(2rem, 8.4vw, 2.625rem)/1.12 var(--cat-sans);
+      letter-spacing: -0.045em;
+    }
+    & .xs-subtitle {
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+    & :is(.xs-btn, .xs-fchip, .xs-quickbtn) {
+      min-height: 44px;
+      min-width: 44px;
+      white-space: normal;
+      height: auto;
+      border-radius: 9px;
+      padding: 8px 12px;
+      background: var(--xb-soft);
+      color: var(--xb-ink);
+    }
+    & .xs-btn--primary {
+      color: var(--xb-midnight);
+      background: var(--xb-sky);
+      border-color: var(--xb-sky);
+    }
+    & :is(.xs-btn, .xs-fchip, .xs-quickbtn):hover {
+      border-color: var(--xb-brand);
+    }
+    & .xs-fchip--active {
+      color: var(--xb-sky);
+      border-color: var(--xb-sky);
+      background: var(--xb-frost);
+    }
+    & .xs-chip {
+      color: var(--xb-midnight);
+      border-radius: 5px;
+    }
+    & :is(.xs-chip--info, .xs-chip--neutral) {
+      color: var(--xb-ink);
+      background: var(--xb-soft);
+    }
+  }
+
+  .catalog.xb-night [data-workspace-view='/costs'],
+  .catalog [data-workspace-view='/financials'] {
+    --workspace-progress: var(--xb-sky);
+    & .fin-hero {
+      gap: 0;
+      border-block-start: 1px solid var(--xb-line);
+    }
+    & .fin-stat {
+      min-width: 0;
+      gap: 5px;
+      padding: 18px 0;
+      background: transparent;
+      box-shadow: none;
+      border: none;
+      border-radius: 0;
+      overflow-wrap: anywhere;
+    }
+    & .fin-stat__label,
+    & .fin-stat__sub {
+      color: var(--xb-muted);
+      opacity: 1;
+    }
+    & .fin-stat__value {
+      font: 700 1.625rem/1.15 var(--cat-sans);
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+    & .fin-stat--hero .fin-stat__value {
+      font-size: clamp(2.5rem, 9vw, 3rem);
+      color: var(--xb-sky);
+    }
+    & .xbar-spark path[stroke] {
+      stroke: var(--xb-sky);
+    }
+    & .xbar-spark stop {
+      stop-color: var(--xb-sky);
+    }
+    & .fin-cost__top {
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    & .progress-track,
+    & button.fin-animal {
+      background: var(--xb-soft);
+    }
+
+    & button.fin-animal {
+      color: var(--xb-ink);
+      overflow-wrap: anywhere;
+    }
+    & button.fin-animal:hover {
+      background: var(--xb-frost);
+    }
+    @media (max-width: 900px) {
+      &[data-workspace-view='/costs'] .xs-topbar__right {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+      }
+      & .fin-stat + .fin-stat {
+        border-top: 1px solid var(--xb-line);
+      }
+      & .fin-stat:last-child {
+        padding-bottom: 0;
+      }
+    }
+    @media (min-width: 901px) {
+      & .fin-hero {
+        column-gap: 22px;
+      }
+    }
+  }
+
+  .catalog.xb-night [data-workspace-view='/today'] {
+    & .xs-stickybar {
+      margin: 0;
+      padding-block: 6px;
+      background: var(--xb-paper);
+    }
+    & .care-task-row {
+      background: transparent;
+      border-radius: 0;
+      padding-inline: 0;
+    }
+    & .care-task-opener {
+      padding-inline: 0;
+      border: 0;
+      background: transparent;
+      min-height: 44px;
+      gap: 2px;
+    }
+    & .xs-task__title {
+      color: var(--xb-brand);
+      font-size: 1rem;
+    }
+    & .xs-task__meta {
+      font-weight: 400;
+      font-size: 0.875rem;
+    }
+  }
+
+  .catalog.xb-night [data-workspace-view='/health-care'] {
+    & .xs-grid-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    & .xs-card {
+      --xbar-danger: color-mix(in srgb, var(--xbar-danger-soft) 65%, var(--xb-paper));
+      padding: 12px 0;
+      border: 0;
+      border-block: 1px solid var(--xb-line);
+      border-radius: 0;
+      overflow-wrap: anywhere;
+    }
+    & .xs-tablewrap {
+      --table-surface: var(--xb-paper);
+      --table-head: var(--xb-soft);
+      --text: var(--xb-ink);
+      --muted: var(--xb-muted);
+      --border: var(--xb-line);
+      overflow-x: auto;
+    }
+    & .xs-table :is(th, td) {
+      padding-inline: clamp(5px, 1.5vw, 12px);
+    }
+    & .xs-table td a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      min-width: 44px;
+      color: var(--xb-sky);
+      text-decoration: underline;
+    }
+  }
+
+  /* The Settings eyebrow repeats the adjacent page title verbatim. */
+  .catalog.xb-night [data-workspace-view='/settings'] > .page-header .eyebrow {
+    display: none;
+  }
+
+  .catalog.xb-night .xs-main > .xs-page:not(.cat-work) {
+    background: var(--xb-paper);
+    --shadow-soft: none;
+    & :is(.page-header, .command-brief, .ops-hero, .xs-page__head) {
+      --workspace-heading: var(--xb-ink);
+      --workspace-title-size: clamp(2rem, 8.4vw, 2.625rem);
+      color: var(--xb-ink);
+      background: var(--xb-paper);
+      border: 0;
+      border-radius: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    & .command-brief::before {
+      content: none;
+    }
+    & :is(.command-brief__entity, .page-title, .ops-hero h1, .xs-title) {
+      color: var(--xb-ink);
+      font: 700 clamp(2rem, 8.4vw, 2.625rem)/1.12 var(--cat-sans);
+      letter-spacing: -0.045em;
+    }
+    & :is(.command-brief__eyebrow, .command-brief__evidence a, .ops-kicker, .xs-eyebrow) {
+      color: var(--xb-sky);
+    }
+    & :is(.command-brief__evidence dt, .command-brief__summary, .command-brief__disabled-reason, .xs-subtitle) {
+      color: var(--xb-muted);
+    }
+    & .command-brief__evidence {
+      border-color: var(--xb-line);
+    }
+    & :is(.command-brief__evidence dd, .command-brief__status, .command-brief__risk) {
+      color: var(--xb-ink);
+    }
+    & :is(.command-brief__primary, .command-brief__secondary) {
+      color: var(--xb-midnight);
+      background: var(--xb-sky);
+      border-color: var(--xb-sky);
+      min-height: 44px;
+      box-shadow: none;
+    }
+    & .command-brief__secondary,
+    & .ops-hero__ledger {
+      color: var(--xb-ink);
+      background: var(--xb-soft);
+      border-color: var(--xb-line);
+    }
+  }
+}
+
+.xs-fchips.care-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.care-filters .xs-fchip {
+  min-height: 44px;
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+.care-register .xs-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.care-register .xs-table :is(td, th) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.45;
+}
+.care-register .xs-table :is(td, th):last-child {
+  width: 38%;
+  text-align: right;
+}
+.care-register .xs-table td a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  max-width: 100%;
+  font-weight: 600;
+}
+.care-register .xs-table .xs-muted {
+  margin-top: 4px;
+}
+
+@media screen {
+  .catalog [data-workspace-view='/health-care'] .care-scope {
+    color: var(--xb-brand);
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    text-decoration: underline;
+  }
+}

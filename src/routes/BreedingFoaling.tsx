@@ -46,7 +46,6 @@ export default function BreedingFoaling() {
         <PageHead
           eyebrow="Care"
           title="Breeding & Foaling"
-          subtitle="Cover dates, preg checks, foaling windows, and registration — tracked from pairing to foal."
           actions={
             <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
               Add Broodmare
@@ -76,7 +75,6 @@ export default function BreedingFoaling() {
       <PageHead
         eyebrow="Care"
         title="Breeding & Foaling"
-        subtitle="Cover dates, preg checks, foaling windows, and registration — tracked from pairing to foal."
         actions={
           <>
             <ActionButton

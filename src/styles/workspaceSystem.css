@@ -1,0 +1,278 @@
+/* The signed-in canvas and its dialogs share the same locally hosted type.
+   Keep paper exports and buyer-facing surfaces independent. */
+@media screen {
+  .catalog.xs-shell .xs-main > .xs-page,
+  .catalog:is(.xs-drawer, .packet-modal) {
+    --font-ui: var(--cat-sans);
+    --font-display: var(--cat-sans);
+    --xbar-font-ui: var(--cat-sans);
+    --xbar-font-display: var(--cat-sans);
+    --workspace-title-size: clamp(1.8rem, 8.4vw, 2.625rem);
+    font-family: var(--cat-sans);
+  }
+  .catalog.xs-shell
+    .xs-main
+    > .xs-page
+    :is(
+      h1.xs-title,
+      .page-title,
+      .command-brief__entity,
+      .ops-hero h1,
+      .checkout-heading h1,
+      h1.cat-title:not(.ranch-home *),
+      .xs-objhead__name
+    ),
+  .catalog.xs-drawer .xs-drawer__title {
+    font: 700 var(--workspace-title-size)/1.12 var(--cat-sans);
+    letter-spacing: -0.045em;
+    overflow-wrap: anywhere;
+  }
+  .catalog.xs-shell .xs-main > .xs-page:not(.cat-work) {
+    --workspace-heading: var(--xb-ink);
+    --workspace-accent: var(--xb-brand);
+    --workspace-panel: var(--xb-paper);
+    --workspace-primary: var(--xb-blue);
+    --workspace-on-primary: var(--xbar-white);
+    --workspace-button: var(--xb-soft);
+    --workspace-elevation: none;
+    --shadow-soft: none;
+    --text: var(--xb-ink);
+    --muted: var(--xb-muted);
+    --muted-strong: var(--xb-ink);
+    --surface: var(--xb-paper);
+    --surface-strong: var(--xb-soft);
+    --surface-elevated: var(--xb-soft);
+    --border: var(--xb-line);
+    --border-strong: var(--cat-control);
+    --field-surface: var(--xb-paper);
+    --field-value: var(--xb-ink);
+    --field-placeholder: var(--xb-muted);
+    --field-rule: var(--cat-control);
+    --table-surface: var(--xb-paper);
+    --table-head: var(--xb-soft);
+    --xbar-text: var(--xb-ink);
+    --xbar-muted: var(--xb-muted);
+    --xbar-surface: var(--xb-paper);
+    --xbar-surface-warm: var(--xb-paper);
+    --xbar-surface-cool: var(--xb-soft);
+    --xbar-border: var(--xb-line);
+    color: var(--xb-ink);
+    background: var(--xb-paper);
+    & :is(.page-header, .ops-hero, .command-brief) {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    & :is(.xs-btn, .xs-quickbtn, .xs-fchip, .button, .icon-button, .command-brief__primary, .command-brief__secondary) {
+      min-width: 44px;
+      min-height: 44px;
+      font: 700 0.9375rem/1.3 var(--cat-sans);
+      letter-spacing: -0.02em;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      box-shadow: none;
+    }
+    & :is(input:not([type='radio'], [type='checkbox'], [type='range']), select, textarea) {
+      min-height: 44px;
+      font: 400 1rem/1.4 var(--cat-sans);
+    }
+    & :is(.xs-card__title, .panel__title, .ops-panel h2, .xs-empty__title, .empty-state__title) {
+      font: 700 1.125rem/1.25 var(--cat-sans);
+      letter-spacing: -0.025em;
+    }
+    & :is(.xs-card, .xs-stattile, .xs-checkitem, .xs-empty, .ops-panel) {
+      background: var(--workspace-panel);
+      color: var(--xb-ink);
+      border-color: var(--xb-line);
+      box-shadow: none;
+    }
+    & :is(.xs-btn, .xs-fchip, .xs-quickbtn) {
+      color: var(--xb-ink);
+      background: var(--workspace-button);
+      border-color: var(--xb-line);
+    }
+    & :is(.xs-btn--primary, .xs-fchip--active, .xs-fchip[aria-pressed='true']) {
+      color: var(--workspace-on-primary);
+      background: var(--workspace-primary);
+      border-color: var(--workspace-primary);
+    }
+    & :is(.xs-eyebrow, .section-eyebrow, .ops-kicker, .command-brief__eyebrow) {
+      color: var(--xb-brand);
+      font: 700 0.8125rem/1.4 var(--cat-sans);
+      letter-spacing: 0.085em;
+    }
+    & :is(.xs-stattile__value, .xs-card__title, .xs-empty__title, .xs-checkitem__title, .xs-table td) {
+      color: var(--xb-ink);
+    }
+    &
+      :is(
+        .xs-stattile__label,
+        .xs-subtitle,
+        .xs-muted,
+        .xs-empty__sub,
+        .xs-stattile__sub,
+        .xs-empty__body,
+        .xs-card__sub,
+        .xs-field__label,
+        .xs-table th
+      ) {
+      color: var(--xb-muted);
+    }
+  }
+  .catalog.xs-shell.xb-night .xs-main > .xs-page:not(.cat-work) {
+    color-scheme: dark;
+    --workspace-panel: var(--xb-soft);
+    --workspace-button: var(--xb-navy);
+    --workspace-primary: var(--xb-sky);
+    --workspace-on-primary: var(--xb-midnight);
+  }
+}
+@media screen {
+  .catalog.xs-shell .xs-main > .xs-page[data-workspace-view='/billing'] {
+    & :is(.checkout-route, .checkout-panel) {
+      color: var(--xb-ink);
+      background: var(--xb-paper);
+      border: 0;
+      padding: 0;
+      box-shadow: none;
+      font-family: var(--cat-sans);
+    }
+    &
+      :is(
+        .checkout-plan,
+        .checkout-trial,
+        .checkout-card-box,
+        .checkout-total,
+        .checkout-status-list > div,
+        .checkout-return-banner,
+        .checkout-billing-toggle
+      ) {
+      color: var(--xb-ink);
+      background: var(--xb-soft);
+      border-color: var(--xb-line);
+      box-shadow: none;
+    }
+    &
+      :is(
+        .checkout-heading,
+        .checkout-plan,
+        .checkout-trial,
+        .checkout-card-box,
+        .checkout-total,
+        .checkout-status-list,
+        .checkout-return-banner
+      )
+      :is(h1, h2, h3, strong, b, li, .checkout-plan__price) {
+      color: var(--xb-ink);
+      font-family: var(--cat-sans);
+    }
+    &
+      :is(
+        .checkout-heading,
+        .checkout-plan,
+        .checkout-trial,
+        .checkout-card-box,
+        .checkout-total,
+        .checkout-status-list,
+        .checkout-return-banner
+      )
+      :is(p, span, small),
+    & .checkout-note {
+      color: var(--xb-muted);
+      font-size: 0.9375rem;
+    }
+    &
+      :is(
+        .checkout-heading > p,
+        .checkout-status-list span,
+        .checkout-card-box__top > span,
+        .checkout-total > span,
+        .checkout-plan > p:first-child
+      ) {
+      color: var(--xb-brand);
+      font-size: 0.8125rem;
+    }
+    & .checkout-plan--selected {
+      border-color: var(--xb-brand);
+    }
+    &
+      :is(
+        .checkout-primary-action,
+        .checkout-secondary-action,
+        .checkout-inline-action,
+        .checkout-billing-toggle button
+      ) {
+      min-height: 44px;
+      color: var(--xb-ink);
+      background: var(--xb-paper);
+      font: 700 0.9375rem/1.35 var(--cat-sans);
+      border-color: var(--xb-line);
+    }
+    & :is(.checkout-primary-action, .checkout-billing-toggle button.checkout-billing-toggle--active) {
+      color: var(--workspace-on-primary);
+      background: var(--workspace-primary);
+    }
+  }
+}
+@media screen {
+  .catalog.xs-shell .xs-main > .xs-page:not(.cat-work) {
+    & :is(.panel__eyebrow, .xs-location-action) {
+      color: var(--xb-brand) !important;
+      font-size: 0.8125rem;
+    }
+    & .xs-location-action {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      font-weight: 700;
+    }
+    & .xs-mrow__detail {
+      color: var(--xb-muted);
+    }
+    & .button--primary {
+      background: var(--workspace-primary) !important;
+      color: var(--workspace-on-primary) !important;
+    }
+    & :is(.xs-chip, .pill, .pill--slate, .pill--rose, .pill--amber, .pill--blue, .pill--emerald) {
+      background: var(--xb-frost) !important;
+      color: var(--xb-ink) !important;
+      font-size: 0.8125rem;
+      letter-spacing: 0.015em;
+      line-height: 1.35;
+      white-space: normal;
+    }
+    & :is(.pill--rose, .xs-chip--danger, .xs-chip--brass, .pill--amber) {
+      color: var(--xb-ink) !important;
+      border-color: var(--cat-control) !important;
+    }
+    & :is(a, button):focus-visible {
+      outline: 3px solid var(--xb-brand);
+      outline-offset: 2px;
+    }
+  }
+}
+
+@media screen {
+  .catalog .xs-page .ownership-proof-row__info summary {
+    min-height: 44px;
+    padding-block: 12px;
+    cursor: pointer;
+  }
+  body:has(.xs-shell.catalog) [data-sonner-toast].xbar-action-toast {
+    font:
+      400 0.9375rem/1.4 'Inter XBAR',
+      sans-serif;
+  }
+  body:has(.xs-shell.catalog.xb-night) [data-sonner-toast].xbar-action-toast {
+    color: var(--xbar-white);
+    background: var(--xb-navy);
+    border-color: var(--xb-menu-glow);
+    box-shadow: none;
+  }
+  body:has(.xs-shell.catalog.xb-night)
+    [data-sonner-toast].xbar-action-toast
+    :is([data-close-button], [data-description]) {
+    color: var(--xbar-warm-white);
+  }
+}

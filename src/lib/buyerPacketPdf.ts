@@ -4,6 +4,7 @@ import type { HorseRecord, OwnershipRecord, WorkspaceProfile } from '../types/xb
 import type { LocalPacketAttachment, UnattachedDocument } from './localPacketAttachments';
 import { base64ToBytes } from './localFileVault';
 import { loadReportBranding } from './reportBranding';
+import { PacketSourceError } from './salePacketGuidance';
 import { toPacketDisclosure } from './salePacketDisclosure';
 
 // Use only the already resolved, reviewed files. Never pass through a whole
@@ -75,7 +76,9 @@ export async function renderBuyerPdf(input: {
     coverBytes,
     attachments: attachments.filter((item) => item.mimeType !== 'text/plain'),
     watermarkText: input.watermark,
-    onOmission: (note) => notices.push(note),
+    onOmission: () => {
+      throw new PacketSourceError('A selected original could not be added to the PDF. Check its format and try again.');
+    },
   });
   return { blob: new Blob([bytes], { type: 'application/pdf' }), notices };
 }

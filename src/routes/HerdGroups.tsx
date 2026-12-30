@@ -52,7 +52,6 @@ export default function HerdGroups() {
         <PageHead
           eyebrow="Ranch"
           title="Herd Groups"
-          subtitle="Your horses grouped by what they're for — sale prospects, broodmares, studs, young stock, and more."
           actions={
             <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
               Add Horse
@@ -82,7 +81,6 @@ export default function HerdGroups() {
       <PageHead
         eyebrow="Ranch"
         title="Herd Groups"
-        subtitle="Your horses grouped by what they're for — sale prospects, broodmares, studs, young stock, and more."
         actions={
           <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
             Add Horse

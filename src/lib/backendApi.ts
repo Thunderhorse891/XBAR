@@ -92,6 +92,7 @@ export type RemoteSalePacketSeal = {
 
 export type RemoteSalePacket = {
   packetId: string;
+  horseId: string;
   downloadUrl: string;
   expiresInSeconds: number;
   watermarkText: string;
@@ -111,8 +112,38 @@ export async function createSalePacketRemote(
     buyerName?: string;
     buyerEmail?: string;
     watermarkText?: string;
-    documentIds?: string[];
+    documentIds: string[];
   },
 ): Promise<BackendResult<RemoteSalePacket>> {
-  return postJson<RemoteSalePacket>('/api/sale-packets', auth, input);
+  const result = await postJson<RemoteSalePacket>('/api/sale-packets', auth, input);
+  // A dropped response may follow a committed save. Never recommend another
+  // generation or expose a link without a receipt for this horse and selection.
+  const unconfirmed = {
+    ok: false,
+    code: 'packet_save_unconfirmed',
+    message: 'XBAR could not confirm what was saved. No link is available here.',
+  } as const;
+  if (!result.ok) {
+    if (!result.status || result.status < 400 || result.status === 408 || (result.status >= 500 && !result.code))
+      return unconfirmed;
+    return result;
+  }
+  const ids = result.includedDocumentIds;
+  if (
+    result.ok !== true ||
+    result.horseId !== input.horseId ||
+    typeof result.packetId !== 'string' ||
+    !result.packetId.trim() ||
+    !Number.isFinite(result.expiresInSeconds) ||
+    result.expiresInSeconds <= 0 ||
+    !Array.isArray(ids) ||
+    !ids.length ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !input.documentIds.includes(id)) ||
+    !Array.isArray(result.unavailableDocuments) ||
+    result.unavailableDocuments.some((reason) => typeof reason !== 'string') ||
+    ids.length + result.unavailableDocuments.length !== input.documentIds.length
+  )
+    return unconfirmed;
+  return result;
 }

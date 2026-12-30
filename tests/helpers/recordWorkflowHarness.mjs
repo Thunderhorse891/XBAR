@@ -85,6 +85,7 @@ export async function renderRoute(name, changes = {}, params = '', options = {})
             let code;
             if (path === 'react')
               code = `export const useMemo=(fn,deps)=>{const i=f.cursor++;const prev=f.slots[i];if(!prev||deps.some((v,j)=>v!==prev.deps[j]))f.slots[i]={deps,value:fn()};return f.slots[i].value};
+                export const useSyncExternalStore=(_subscribe,snapshot)=>snapshot();
                 export const useId=()=>useMemo(()=>"fixture-id-"+f.cursor,[]);
                 export const useLayoutEffect=(fn,deps)=>useEffect(fn,deps);
                 export const useRef=(v)=>{const i=f.cursor++;return f.slots[i]??=({current:v})};

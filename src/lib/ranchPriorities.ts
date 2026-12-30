@@ -1,4 +1,6 @@
-import type { DocumentRecord, HorseRecord, OwnershipRecord, SalesLead } from '../types/xbar.js';
+import type { TimelineEvent, DocumentRecord, HorseRecord, OwnershipRecord, SalesLead } from '../types/xbar.js';
+import { medicalEventTypes } from '../features/health/constants.js';
+import { careDay } from './medicalEvidence.js';
 import { buyerFollowUpPath } from './buyerRoutes.js';
 import { buildCareBoardRows } from './dashboardOps.js';
 import { documentDuplicateNeedsReview } from './documentDuplicates.js';
@@ -6,11 +8,16 @@ import { buildExpiryRadar } from './documentExpiry.js';
 import { documentIdentityCacheNeedsReview, inspectDocumentHorseIdentity } from './ownershipDocumentReview.js';
 import { addTaskDays, isCalendarDay } from './taskDeferrals.js';
 
+export function breedingReminderDay(event: TimelineEvent) {
+  const date = event.remindOn ?? (event.details && 'dueDate' in event.details ? event.details.dueDate : undefined);
+  return date && isCalendarDay(date) ? date : undefined;
+}
+
 export type RanchPriority = {
   id: string;
   horseId: string;
   horseName: string;
-  kind: 'identity' | 'expiry' | 'care' | 'ownership' | 'buyer';
+  kind: 'identity' | 'expiry' | 'care' | 'ownership' | 'buyer' | 'breeding';
   title: string;
   detail: string;
   actionLabel: string;
@@ -28,6 +35,7 @@ type RanchInput = {
   today: string;
   canUpload?: boolean;
   canReview?: boolean;
+  canSell?: boolean;
 };
 
 const rank = { urgent: 0, soon: 1, review: 2 };
@@ -52,6 +60,7 @@ export function buildRanchPriorities({
   today,
   canUpload = true,
   canReview = true,
+  canSell = true,
 }: RanchInput): RanchPriority[] {
   if (!isCalendarDay(today)) return [];
   const now = new Date(today + 'T12:00:00');
@@ -147,14 +156,48 @@ export function buildRanchPriorities({
   // Coggins is covered above. The care board supplies the canonical reminder
   // windows for completed care, independent of purchases or planned visits.
   const careCutoff = addTaskDays(today, 14);
-  for (const row of buildCareBoardRows(active, [], [], now)) {
-    const horse = byId.get(row.horseId);
-    if (!horse) continue;
+  // Even horses with no cadence flags can have booked appointments.
+  const week = addTaskDays(today, 7);
+  const farrierGroups = new Map<string, { horses: Set<string>; entries: RanchPriority[] }>();
+  for (const horse of active) {
     const medicalPath = '/medical?horse=' + encodeURIComponent(horse.id);
     // Medical shows follow-ups through the next 14 days. Group identical
     // reminders without disclosing treatment summaries or practitioner names.
     const followUps = new Set<string>();
     for (const event of horse.medicalTimeline ?? []) {
+      const planned = event.completionState === 'planned' ? careDay(event.date) : null;
+      if (event.id && planned && planned <= careCutoff) {
+        const type = medicalEventTypes.find((value) => value === event.status);
+        const id = JSON.stringify(['planned', horse.id, event.id]);
+        const when = planned === today ? 'Today' : label(planned);
+        add(horse, {
+          id,
+          kind: 'care',
+          title: type === 'Farrier' ? 'Farrier visit' : type ? 'Planned ' + type.toLowerCase() : 'Planned care',
+          detail: when + (planned < today ? ' · Completion unconfirmed' : ''),
+          href: medicalPath + '&event=' + encodeURIComponent(event.id),
+          actionLabel: 'View plan',
+          ...timing(planned),
+        });
+        // An assignment is only a clue. Never book, merge or confirm any visit.
+        const provider = horse.assignments?.farrier?.trim();
+        const barn = horse.location?.barn?.trim();
+        const ranch = horse.location?.ranch?.trim();
+        if (
+          type === 'Farrier' &&
+          planned >= today &&
+          provider &&
+          barn &&
+          ranch &&
+          ![provider, barn, ranch].some((value) => /^(pending|unknown|unassigned|n\/a|tbd|none|-)$/i.test(value))
+        ) {
+          const key = JSON.stringify([provider, ranch, barn, planned]);
+          const group = farrierGroups.get(key) ?? { horses: new Set<string>(), entries: [] };
+          group.horses.add(horse.id);
+          group.entries.push(rows.get(id)!);
+          farrierGroups.set(key, group);
+        }
+      }
       const day = event.details && 'followUpDue' in event.details ? event.details.followUpDue : undefined;
       if (!day || !isCalendarDay(day) || day > careCutoff || followUps.has(day)) continue;
       followUps.add(day);
@@ -168,6 +211,29 @@ export function buildRanchPriorities({
         ...timing(day),
       });
     }
+    for (const event of horse.breedingTimeline ?? []) {
+      const day = breedingReminderDay(event);
+      if (!event.id || event.reminderReviewedFor === day || !day || day > week) continue;
+      add(horse, {
+        id: JSON.stringify(['breeding', horse.id, event.id]),
+        kind: 'breeding',
+        title: 'Breeding reminder',
+        detail: due(day) + ' · Date on record',
+        actionLabel: 'View record',
+        href: '/breeding?horse=' + encodeURIComponent(horse.id) + '&event=' + encodeURIComponent(event.id),
+        ...timing(day),
+      });
+    }
+  }
+  for (const group of farrierGroups.values()) {
+    if (group.horses.size < 2) continue;
+    for (const item of group.entries)
+      item.detail += ' · ' + group.horses.size + ' horses share a barn and farrier. Check for one visit.';
+  }
+  for (const row of buildCareBoardRows(active, [], [], now)) {
+    const horse = byId.get(row.horseId);
+    if (!horse) continue;
+    const medicalPath = '/medical?horse=' + encodeURIComponent(horse.id);
     for (const signal of row.signals) {
       if (signal.key === 'coggins' || signal.status === 'clear' || !signal.dueDate) continue;
       add(horse, {
@@ -184,7 +250,6 @@ export function buildRanchPriorities({
 
   // Ownership records can be assigned a date at creation. Present the date
   // as an internal reminder, never a statutory transfer deadline.
-  const week = addTaskDays(today, 7);
   // Ownership opens the first record matching the horse. Never advertise a
   // deadline from a different record than that destination.
   const seenOwners = new Set<string>();
@@ -209,7 +274,7 @@ export function buildRanchPriorities({
       ...timing(day),
     });
   }
-  for (const lead of salesLeads) {
+  for (const lead of canSell ? salesLeads : []) {
     const horse = byId.get(lead.horseId);
     const day = lead.nextFollowUp;
     if (!horse || !lead.id || lead.stage === 'Closed' || !day || !isCalendarDay(day) || day > week) continue;
