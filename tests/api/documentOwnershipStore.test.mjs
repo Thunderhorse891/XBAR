@@ -775,7 +775,7 @@ for (const priorStatus of ['verified', 'linked']) {
 }
 
 test('source-clear approval removes unsupported matching-identity cache from buyer view and trust scoring', async () => {
-  const { sanitizeDocumentForBuyerView } = await import('../../src/lib/publicShare.ts');
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
   const { buildDocumentTrustProfile } = await import('../../src/lib/xbarPhaseTwo.ts');
   const pending = {
     ...source,
@@ -816,13 +816,13 @@ test('source-clear approval removes unsupported matching-identity cache from buy
   const inflatedTrust = buildDocumentTrustProfile({ ...pending, state: 'Ready' }, [horse]);
   assert.equal(useXbarStore.getState().reviewDocument(source.id, horse.id).ok, true);
   const approved = useXbarStore.getState().documents[0];
-  const buyerDocument = sanitizeDocumentForBuyerView(approved);
+  const profile = parsePublicBuyerProfilePayload({ horse, documents: [approved] });
+  assert.deepEqual(profile?.documents, []);
   for (const key of ['ownerName', 'color', 'sire', 'dam']) {
-    assert.equal(buyerDocument.entities[key], undefined, `${key} must not reach buyers`);
     assert.equal(approved.entities[key], undefined, `${key} must not remain in approved operational cache`);
   }
-  assert.equal(buyerDocument.entities.horseName, horse.name);
-  assert.equal(buyerDocument.entities.registrationNumber, horse.registrationNumber);
+  assert.equal(approved.entities.horseName, horse.name);
+  assert.equal(approved.entities.registrationNumber, horse.registrationNumber);
   const trust = buildDocumentTrustProfile(approved, [horse]);
   const sourceOnlyTrust = buildDocumentTrustProfile({ ...approved, entities: source.entities }, [horse]);
   assert.equal(trust.entityCount, 2);
@@ -1218,4 +1218,45 @@ test('the review labels withhold seller-only, missing, unassigned and unapproved
   assert.equal(documentShareStatus({ ...source, localFileKey: undefined }), 'Missing');
   assert.equal(documentShareStatus({ ...source, state: 'Archived' }), 'Missing');
   assert.equal(documentShareStatus(undefined), 'Missing');
+});
+
+test('legacy profiles ignore remote and preview document metadata without hiding approved horse photos', async () => {
+  const { parsePublicBuyerProfilePayload } = await import('../../src/lib/publicShare.ts');
+  const secret = 'PRIVATE_PROFILE_SENTINEL';
+  const ready = {
+    ...source,
+    state: 'Ready',
+    title: secret,
+    summary: secret,
+    fileName: secret,
+    entities: { ownerName: secret, veterinarian: secret },
+  };
+  const photo = {
+    id: 'approved',
+    kind: 'Hero',
+    status: 'Approved',
+    label: 'Side',
+    url: 'https://example.invalid/horse.jpg',
+  };
+  const data = {
+    horse: {
+      ...horse,
+      documents: [secret],
+      readiness: { packetStatus: secret, score: 95 },
+      gallery: [
+        { ...photo, summary: secret },
+        { ...photo, kind: 'Document Cover', label: secret },
+      ],
+      bloodline: { ...horse.bloodline, nested: secret },
+    },
+  };
+  for (const documents of [undefined, null, [ready], [ready, { ...ready, state: 'Needs Review' }], { secret }]) {
+    const profile = parsePublicBuyerProfilePayload({ ...data, documents });
+    assert.deepEqual(profile?.documents, []);
+    assert.equal(profile.horse.name, horse.name);
+    assert.equal(profile.horse.gallery.length, 1);
+    assert.equal(profile.horse.profileImage, photo.url);
+    assert.equal('readiness' in profile.horse, false);
+    assert.ok(!JSON.stringify(profile).includes(secret));
+  }
 });

@@ -155,18 +155,19 @@ test('buyer packet downloads dispatch seller follow-up pressure', () => {
   assert.match(summary.action.reason, /packet download/);
 });
 
-test('public buyer packet includes approved summaries without internal record data', () => {
+test('legacy HTML ignores even Ready documents and internal coverage from an older caller', () => {
   const documents = [
     {
       id: 'doc-1',
       title: 'Current Coggins',
+      state: 'Ready',
       type: 'Coggins',
       summary: 'Negative EIA test confirmed.',
       fileName: 'private-source-file.pdf',
       extractedTextPreview: 'PRIVATE OCR TEXT',
       entities: { ownerName: 'PRIVATE OWNER' },
     },
-  ] as unknown as Parameters<typeof buildPublicBuyerPacketArtifact>[0]['documents'];
+  ];
   const horseWithPrivateData = {
     ...horse,
     name: 'Blue Moon',
@@ -182,16 +183,19 @@ test('public buyer packet includes approved summaries without internal record da
     medicalNotes: 'PRIVATE MEDICAL NOTE',
   } as HorseRecord;
 
-  const artifact = buildPublicBuyerPacketArtifact({
-    horse: horseWithPrivateData,
-    documents,
-    generatedAt: new Date('2026-06-12T12:00:00.000Z'),
-  });
+  const legacyInput = { horse: horseWithPrivateData, documents, generatedAt: new Date('2026-06-12T12:00:00.000Z') };
+  const artifact = buildPublicBuyerPacketArtifact(legacyInput);
 
   assert.equal(artifact.fileName, 'xbar-buyer-packet-blue-moon.html');
   assert.match(artifact.html, /Blue Moon/);
-  assert.match(artifact.html, /Current Coggins/);
-  assert.match(artifact.html, /Negative EIA test confirmed/);
+  assert.match(artifact.html, /AQHA-123/);
+  assert.match(artifact.html, /Request them from the seller/);
+  assert.doesNotMatch(artifact.html, /Coggins|Negative EIA test confirmed|doc-1/);
+  assert.doesNotMatch(artifact.html, /92%|Packet status|verified buyer|Approved document/i);
+  assert.equal(
+    artifact.html,
+    buildPublicBuyerPacketArtifact({ horse: legacyInput.horse, generatedAt: legacyInput.generatedAt }).html,
+  );
   assert.doesNotMatch(artifact.html, /PRIVATE MEDICAL NOTE/);
   assert.doesNotMatch(artifact.html, /PRIVATE OCR TEXT/);
   assert.doesNotMatch(artifact.html, /PRIVATE OWNER/);

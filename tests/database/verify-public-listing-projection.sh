@@ -29,3 +29,16 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/checks/public-listing-projection.fail-clo
 psql -X -v ON_ERROR_STOP=1 -v expect_fixed=closed -f tests/database/public-listing-projection.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261005122848_public_listing_projection.sql
 psql -X -v ON_ERROR_STOP=1 -v expect_fixed=1 -f tests/database/public-listing-projection.sql
+
+# Direct links predate per-file consent. The corrected resolver must also
+# survive replacement, emergency closure and reapplication on a clean fixture.
+private_projection=supabase/migrations/20261226180500_private_legacy_document_fields.sql
+restricted_links=tests/database/legacy-listing-no-documents.sql
+psql -X -v ON_ERROR_STOP=1 -f "$private_projection"
+psql -X -v ON_ERROR_STOP=1 -f "$restricted_links"
+psql -X -v ON_ERROR_STOP=1 -f "$private_projection"
+psql -X -v ON_ERROR_STOP=1 -f "$restricted_links"
+psql -X -v ON_ERROR_STOP=1 -f supabase/checks/public-listing-projection.fail-closed.sql
+psql -X -v ON_ERROR_STOP=1 -v expect_fixed=closed -f tests/database/public-listing-projection.sql
+psql -X -v ON_ERROR_STOP=1 -f "$private_projection"
+psql -X -v ON_ERROR_STOP=1 -f "$restricted_links"

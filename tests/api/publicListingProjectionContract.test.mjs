@@ -92,3 +92,28 @@ test('projected primary-first media remains compatible with the actual buyer pic
   assert.match(candidate, /order by coalesce\(asset -> 'isPrimary' = 'true'::jsonb, false\) desc/);
   assert.match(candidate, /and asset ->> 'url' <> ''/);
 });
+
+test('the final legacy resolver withholds all documents and keeps the original link and photo gates', () => {
+  const patch = readFileSync('supabase/migrations/20261226180500_private_legacy_document_fields.sql', 'utf8');
+  const executable = patch.replace(/--[^\n]*/g, '');
+  assert.doesNotMatch(executable, /\b(?:grant|revoke|alter|drop|delete|insert|update)\b/i);
+  assert.doesNotMatch(executable, /\b(?:from|join)\s+(?:public\.)?documents\b/i);
+  assert.equal((executable.match(/'documents'/g) ?? []).length, 1);
+  assert.match(executable, /'documents',\s*'\[\]'::jsonb/);
+  const source = (text) =>
+    text.slice(
+      text.indexOf('  select\n    sl.workspace_id'),
+      text.indexOf("  select coalesce(\n    jsonb_agg(\n      jsonb_build_object(\n        'id', document_id,"),
+    );
+  const expected = source(candidate).trim();
+  assert.match(expected, /releaseConfirmedAt/);
+  assert.match(expected, /share_token/);
+  assert.match(expected, /gallery_payload/);
+  assert.ok(patch.includes(expected));
+  const fixture = readFileSync('tests/database/legacy-listing-no-documents.sql', 'utf8');
+  assert.match(fixture, /set local role anon/);
+  assert.match(fixture, /result -> 'documents' is distinct from '\[\]'::jsonb/);
+  assert.match(fixture, /rollback;\s*$/);
+  assert.match(runner, /legacy-listing-no-documents\.sql/);
+  assert.ok(runner.lastIndexOf('-f "$private_projection"') > runner.lastIndexOf('fail-closed.sql'));
+});

@@ -1,5 +1,7 @@
 # Public listing SQL: scoped production approval
 
+> **Historical only.** This revision still returned unselected document summaries. Do not apply it alone. See [the private QA release hold](PRIVATE-QA.md).
+
 The prepared operation replaces only `public.xbar_resolve_public_listing_legacy(p_share_path text, p_share_token text default null) returns jsonb`. The public wrapper `public.xbar_resolve_public_listing(text,text)` is unchanged. No table, row, owner, grant, RLS policy, role, credential or storage permission changes. The selected listing's existing Live/release/token checks remain unchanged.
 
 Formal migration: `supabase/migrations/20261005122848_public_listing_projection.sql`, generated using the official npm Supabase CLI2.81.3 `migration new public_listing_projection`, then populated with the reviewed function body. This file has not been applied to production. The CI workflow uses only its isolated local PostgreSQL service; repository publication, merge and web deployment do not apply database migrations.
