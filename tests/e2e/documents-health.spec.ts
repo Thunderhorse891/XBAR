@@ -73,6 +73,64 @@ test('active document filters reconcile and open the chosen review without expos
   await expect(page.getByRole('row', { name: 'Original 3 library actions' })).toBeVisible();
 });
 
+test('global search selects the requested document and never substitutes a different original', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('xbar-command-center-entry', 'true'));
+  await page.goto('/app/setup');
+  await page.getByLabel('Business name').fill('Synthetic Search');
+  await page.getByLabel('Ranch name').fill('Search Ranch');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    const documents: DocumentRecord[] = (['Needs Review', 'Archived', 'Ready'] as const).map((state, i) => ({
+      id: 'record&' + i,
+      title: 'Record ' + i,
+      fileName: 'original-' + i + '.pdf',
+      type: 'Vet Record',
+      state,
+      uploadedBy: 'Test',
+      uploadedAt: '2026-06-01',
+      confidence: 0,
+      duplicateRisk: 'Low',
+      source: 'Manual Upload',
+      entities: {},
+      extractedTextPreview: '',
+      summary: '',
+    }));
+    store.setState({ documents });
+  });
+  const library = page.locator('.cd-library');
+  for (const i of [2, 1, 0]) {
+    await page.getByRole('button', { name: /Search horses, documents/ }).click();
+    await page.getByPlaceholder('Search horses, documents, buyers, and modules').fill('Record ' + i);
+    await page
+      .locator('.command-palette__result')
+      .filter({ hasText: 'Record ' + i })
+      .click();
+    const row = library.getByRole('row', { name: 'Record ' + i + ' library actions' });
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await expect(row).toBeInViewport();
+    await expect(library.locator('tbody tr')).toHaveCount(1);
+    await expect(row).toContainText('original-' + i + '.pdf');
+    if (i === 1) {
+      await expect(row).toContainText('Archived');
+      await expect(row.getByRole('button', { name: 'Review' })).toHaveCount(0);
+    }
+  }
+  await page.evaluate(async () => {
+    const path = '/src/store/useXbarStore.ts';
+    const { useXbarStore: store } = await import(/* @vite-ignore */ path);
+    store.setState({ documents: store.getState().documents.slice(1) });
+  });
+  await expect(library).toContainText('This document is unavailable');
+  await expect(library.locator('tbody tr')).toHaveCount(0);
+  await library.getByRole('button', { name: 'Browse library' }).click();
+  await expect(library.getByRole('button', { name: 'Active (1)' })).toBeVisible();
+  await expect(library.getByRole('row', { name: 'Record 2 library actions' })).toBeVisible();
+});
+
 test('the first upload finishes in the requested review workflow and preserves its receipt', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

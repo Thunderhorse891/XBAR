@@ -32,14 +32,25 @@
 @media (max-width: 640px) {
   .xs-task.care-task-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
+    gap: 0 8px;
   }
   .care-task-row > .xs-chip {
-    grid-column: 1 / -1;
     justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .care-task-row .xs-task__right {
-    flex-direction: column;
-    align-items: flex-end;
+    grid-column: 2;
+    grid-row: 1;
+    gap: 8px;
+  }
+  .care-task-row .care-task-opener {
+    grid-column: 1 / -1;
+  }
+  .care-task-row .xs-quickbtn {
+    min-width: 44px;
+    min-height: 44px;
+    scroll-margin-block: 7rem;
   }
 }

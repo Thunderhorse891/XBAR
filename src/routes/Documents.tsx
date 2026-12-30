@@ -234,6 +234,7 @@ export default function Documents() {
     next.delete('upload');
     next.delete('details');
     next.delete('document');
+    if (next.get('from') === 'search') next.delete('from');
     next.set('stage', stage);
     setSearchParams(next, { replace: true, preventScrollReset: true });
   };
@@ -811,15 +812,22 @@ export default function Documents() {
   // Packet generation is the guided premium workflow (release gate, margin,
   // buyer capture, and buyer-folder logging) — see SalePacketWizard.
 
-  const shareGroups = horses
-    .map((horse) => ({
-      horse,
-      documents: readyDocuments.filter(
-        (document) => document.horseId === horse.id && documentShareStatus(document) === 'Ready to Share',
-      ),
-    }))
-    .filter((group) => group.documents.length > 0);
-  const unassignedReadyDocuments = readyDocuments.filter((document) => !document.horseId);
+  const shareGroups = useMemo(() => {
+    if (activeStage !== 'Share') return [];
+    const byHorse = new Map<string, DocumentRecord[]>();
+    for (const document of readyDocuments) {
+      if (!document.horseId || documentShareStatus(document) !== 'Ready to Share') continue;
+      const group = byHorse.get(document.horseId);
+      if (group) group.push(document);
+      else byHorse.set(document.horseId, [document]);
+    }
+    return horses.flatMap((horse) => {
+      const linked = byHorse.get(horse.id);
+      return linked ? [{ horse, documents: linked }] : [];
+    });
+  }, [activeStage, horses, readyDocuments]);
+  const unassignedReadyDocuments =
+    activeStage === 'Share' ? readyDocuments.filter((document) => !document.horseId) : [];
   const stages = PIPELINE_STAGES.map((stage) => ({
     ...stage,
     label: stage.id === 'Processing' ? 'Reading' : stage.label,
@@ -1317,7 +1325,10 @@ export default function Documents() {
         ) : null}
         {activeStage === 'Library' ? (
           <DocumentLibrary
-            currentId={selectedId}
+            currentId={searchParams.get('from') === 'search' ? (searchParams.get('document') ?? '') : selectedId}
+            onShowLibrary={
+              searchParams.get('from') === 'search' ? () => navigate('/documents?stage=Library') : undefined
+            }
             documents={scopedDocuments}
             horses={horses}
             openingDocumentId={openingDocumentId}

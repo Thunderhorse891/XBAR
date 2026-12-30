@@ -103,3 +103,31 @@ test('Open Group keeps Young Stock filter across reload and excludes other group
   }
   await page.screenshot({ path: testInfo.outputPath('ranch-young-stock-filter.png'), fullPage: true });
 });
+
+test('empty equipment opens on creation and the first item can be found and edited on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  await page.goto('/app/assets');
+  await expect(page.getByText('Fleet ready')).toHaveCount(0);
+  await expect(page.getByText(/asset is unavailable/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save asset changes' })).toHaveCount(0);
+  const create = page.getByRole('button', { name: 'Add asset', exact: true });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await page.getByLabel('Asset name').fill('Stock trailer');
+  await create.click();
+  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).not.toHaveValue('');
+  const search = page.getByRole('searchbox', { name: 'Search equipment' });
+  await search.fill('no match');
+  await page.getByRole('button', { name: /Clear search/ }).click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('region', { name: 'Asset register' })).toContainText('Stock trailer');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('In Service');
+  await page.getByRole('textbox', { name: 'Location', exact: true }).first().fill('West Barn');
+  await page.getByRole('textbox', { name: 'Assigned to', exact: true }).fill('Shop');
+  await page.getByRole('textbox', { name: 'Next service', exact: true }).fill('2027-01-12');
+  await page.getByRole('button', { name: 'Save asset changes' }).click();
+  await expect(page.locator('.command-brief__evidence-item').filter({ hasText: 'Available' }).locator('dd')).toHaveText(
+    '0',
+  );
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

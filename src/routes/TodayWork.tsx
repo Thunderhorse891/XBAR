@@ -11,6 +11,7 @@ import { useDayKey } from '@/hooks/useDayKey';
 import { track, events } from '@/lib/telemetry';
 import {
   SNOOZE_CHOICES,
+  isCalendarDay,
   addTaskDays,
   taskDeferralsKey,
   loadTaskDeferrals,
@@ -208,6 +209,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={tab === t}
                   className={`xs-fchip${tab === t ? ' xs-fchip--active' : ''}`}
                   onClick={() => setTab(t)}
                 >
@@ -239,7 +241,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                   className={`xs-task care-task-row${t.priority === 'Blocker' ? ' xs-task--blocker' : ''}`}
                 >
                   <StatusChip tone={priorityTone[t.priority]}>
-                    {t.priority === 'Blocker' ? 'Cannot sell yet' : t.priority}
+                    {t.priority === 'Blocker' ? 'Sale prep' : t.priority}
                   </StatusChip>
                   <label className="xs-fieldbtn care-task-opener">
                     <button
@@ -256,7 +258,9 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
                     </span>
                   </label>
                   <div className="xs-task__right">
-                    <span className="xs-task__due">{t.due ?? 'No date'}</span>
+                    <span className="xs-task__due">
+                      {t.due && isCalendarDay(t.due) ? formatDateLabel(t.due) : (t.due ?? 'No date')}
+                    </span>
                     <button
                       type="button"
                       className="xs-quickbtn"
