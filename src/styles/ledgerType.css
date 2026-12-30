@@ -1,3 +1,18 @@
+@font-face {
+  font-family: 'Inter XBAR';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/brand/inter/400Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter XBAR';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/brand/inter/700Bold.woff2') format('woff2');
+}
+
 /* Keep the interface readable away from a reliable barn Wi-Fi connection. */
 @font-face {
   font-family: 'Newsreader';

@@ -1,18 +1,3 @@
-@font-face {
-  font-family: 'Inter XBAR';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/brand/inter/400Regular.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Inter XBAR';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/brand/inter/700Bold.woff2') format('woff2');
-}
-
 /* The catalog includes portalled dialogs. Keep the standard utility pages
    on their existing light surfaces while the four workspace tabs switch. */
 .catalog {
