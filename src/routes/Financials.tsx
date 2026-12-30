@@ -1,10 +1,14 @@
 import { type CSSProperties, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Check, Coins, Lock, TrendingUp } from 'lucide-react';
-import { Card, PageHead, StatusChip } from '@/components/saas';
+import { ArrowUpRight, ChevronDown, Coins, Lock, TrendingUp } from 'lucide-react';
+import { RanchLedger } from '@/components/RanchLedger';
+import { ActionButton, Card, PageHead, StatusChip } from '@/components/saas';
 import { ProgressBar } from '@/components/app-ui';
 import { requestFeatureUpgrade } from '@/store/useUpgradeStore';
-import { formatCurrency, formatPercent } from '@/lib/format';
+import { useDayKey } from '@/hooks/useDayKey';
+import { recordedReceipts } from '@/lib/receiptFacts';
+import { monthKeyOf } from '@/lib/receiptMonths';
+import { formatCurrency, formatCurrencyCents, formatPercent } from '@/lib/format';
 import {
   type AnimalFinancialStatus,
   type FinancialInsightTone,
@@ -13,7 +17,8 @@ import {
 } from '@/lib/profitIntelligence';
 import { profitIntelligenceGate } from '@/lib/subscriptionGates';
 import type { ChipTone } from '@/types/saas';
-import { useXbarStore } from '@/store/useXbarStore';
+import { useUiStore } from '@/store/useUiStore';
+import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 import './moneyIntelligence.css';
 import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
@@ -48,52 +53,112 @@ const motionIndex = (index: number): CSSProperties => ({ ['--motion-index' as st
 
 export default function Financials() {
   const navigate = useNavigate();
+  const openQuickCreate = useUiStore((state) => state.openQuickCreate);
+  const canLog = useCurrentRoleCapability('manageAssets');
+  const canAddHorse = useCurrentRoleCapability('createHorse');
   const horses = useXbarStore((state) => state.horses);
   const expenseReceipts = useXbarStore((state) => state.expenseReceipts);
   const salesLeads = useXbarStore((state) => state.salesLeads);
   const subscription = useEffectiveSubscription();
 
-  const fin = useMemo(
-    () => buildRanchFinancials(horses, expenseReceipts, salesLeads),
-    [horses, expenseReceipts, salesLeads],
-  );
+  const day = useDayKey();
+  const { fin, receipts, monthSpend } = useMemo(() => {
+    const today = new Date(day + 'T12:00:00');
+    const receipts = recordedReceipts(expenseReceipts, today);
+    return {
+      fin: buildRanchFinancials(horses, expenseReceipts, salesLeads, today),
+      receipts,
+      monthSpend: receipts
+        .filter((r) => monthKeyOf(r.receiptDate) === day.slice(0, 7))
+        .reduce((sum, r) => sum + r.amount, 0),
+    };
+  }, [horses, expenseReceipts, salesLeads, day]);
   const locked = profitIntelligenceGate(subscription);
   const maxCost = fin.topCostCategories[0]?.amount ?? 0;
   // Same honesty state as the Dashboard money band, from the shared helper, so the
   // drill-down never contradicts the front door.
   const banked = buildBankedHeadline(fin);
 
-  // Only truly empty when there's nothing to account for. A workspace with logged
-  // expenses but no horses yet still has a real (negative) picture worth showing.
-  if (horses.length === 0 && expenseReceipts.length === 0) {
-    return (
-      <>
-        <PageHead
-          eyebrow="Money"
-          title="Ranch financials"
-          subtitle="See agreed sale margins and capital at stake from recorded horses, costs, and offers. Payment collection is not tracked."
-        />
-        <Card>
-          <div className="xs-empty">
-            <div className="xs-empty__title">No numbers yet</div>
-            <div className="xs-empty__sub">
-              Add a horse with a cost basis, log a few expenses, and record buyer offers. XBAR turns them into a live
-              estimated margin picture here. Payment collection is not tracked.
-            </div>
-          </div>
-        </Card>
-      </>
-    );
-  }
+  const noRecords = !horses.length && !expenseReceipts.length && !salesLeads.length;
+  const pricedSales = fin.soldCount - fin.soldMissingPriceCount;
+  const excluded = expenseReceipts.length - receipts.length;
+  const actions = (
+    <>
+      {canLog && (
+        <ActionButton variant="primary" onClick={() => navigate('/expenses?log=receipt')}>
+          Log receipt
+        </ActionButton>
+      )}
+      {noRecords && canAddHorse ? (
+        <ActionButton onClick={() => openQuickCreate({ action: 'Add Horse' })}>Add horse</ActionButton>
+      ) : (
+        <ActionButton onClick={() => navigate('/reports')}>Reports</ActionButton>
+      )}
+    </>
+  );
 
-  return (
+  const summary = (
     <>
       <PageHead
         eyebrow="Money"
         title="Ranch financials"
-        subtitle="Agreed sale values less recorded costs and overhead, plus projected herd margins. Payment collection is not tracked."
+        actions={actions}
+        subtitle="Payment collection is not tracked automatically. Enter payments manually."
       />
 
+      <section className="fin-summary" aria-label="Ranch money">
+        <h2>All-time totals</h2>
+        <RanchLedger day={day} />
+        <details>
+          <summary>
+            <span>
+              Agreed sales
+              <small>
+                {fin.soldCount ? fin.soldCount + ' sold' : 'No recorded sales'}
+                {fin.soldMissingPriceCount > 0 &&
+                  ' · ' +
+                    fin.soldMissingPriceCount +
+                    (fin.soldMissingPriceCount === 1 ? ' missing price' : ' missing prices')}
+              </small>
+            </span>
+            <strong>{pricedSales ? formatCurrencyCents(fin.realizedProceeds) : '—'}</strong>
+            <ChevronDown size={18} aria-hidden="true" />
+          </summary>
+          {fin.perAnimal
+            .filter((row) => row.status === 'sold')
+            .map((row) => (
+              <button
+                className="fin-summary__record"
+                key={row.horseId}
+                type="button"
+                onClick={() => navigate('/horses/' + row.horseId)}
+              >
+                <span>{row.horseName}</span>
+                <strong>{row.saleValueUnknown ? 'Price unknown' : formatCurrencyCents(row.value)}</strong>
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            ))}
+          <ActionButton onClick={() => navigate('/sales')}>Open sales</ActionButton>
+        </details>
+        <button type="button" onClick={() => navigate('/expenses?view=receipts')}>
+          <span>
+            Bills &amp; receipts
+            <small>
+              {receipts.length ? formatCurrencyCents(monthSpend) + ' this month' : 'No recorded expenses'}
+              {excluded > 0 && ' · ' + excluded + ' excluded'}
+            </small>
+          </span>
+          <strong>{receipts.length ? formatCurrencyCents(receipts.reduce((sum, r) => sum + r.amount, 0)) : '—'}</strong>
+          <ArrowUpRight size={18} aria-hidden="true" />
+        </button>
+      </section>
+    </>
+  );
+  if (noRecords) return summary;
+
+  return (
+    <>
+      {summary}
       {/* Estimate hero — agreed sale margin and total invested are sums of the rancher's
           own records, so they show on every plan. */}
       <div className="fin-hero motion-stagger">
@@ -129,7 +194,7 @@ export default function Financials() {
             <span className="fin-stat__value" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Lock size={22} /> Ranch Ops
             </span>
-            <span className="fin-stat__sub">Projected profit on every held and in-play horse.</span>
+            <span className="fin-stat__sub">Projected profit on unsold horses.</span>
           </div>
         ) : (
           <div className="fin-stat" style={motionIndex(1)}>
@@ -155,28 +220,8 @@ export default function Financials() {
       </div>
 
       {locked ? (
-        <Card
-          title="Unlock full financial intelligence"
-          subtitle={
-            banked.state === 'complete'
-              ? 'The estimate above uses agreed prices and recorded costs. Ranch Ops adds forward-looking analysis.'
-              : 'Add the missing sale details to complete the estimate. Payment collection remains untracked.'
-          }
-        >
+        <Card title="Ranch Ops projections" subtitle="Compare margins, offers and costs by horse.">
           <div className="fin-lock">
-            <ul className="fin-lock__list">
-              {[
-                'Profit-per-animal ranking across the whole herd — sold, in-play, and held.',
-                'Projected profit on every horse from your real asking prices and live offers.',
-                'Underwater-price alerts that name the exact price to protect your margin.',
-                'Cost-drag analysis showing which category is eating your profit.',
-              ].map((line) => (
-                <li key={line} className="fin-lock__item">
-                  <Check className="fin-lock__bullet" size={16} />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
             {canPresentPurchaseFlow() ? (
               <div>
                 <button
@@ -194,7 +239,7 @@ export default function Financials() {
       ) : (
         <>
           {fin.insights.length > 0 ? (
-            <Card title="Money moves" subtitle="Ranked by what protects or makes the most money right now.">
+            <Card title="Margin alerts">
               <div className="fin-insights motion-stagger">
                 {fin.insights.map((insight, index) => {
                   const chip = insightChip[insight.tone];
@@ -225,8 +270,8 @@ export default function Financials() {
 
           {fin.perAnimal.length > 0 ? (
             <Card
-              title="Estimated margin per animal"
-              subtitle="Closed sales use agreed prices; open horses use offers or asks. Before overhead; payment collection is not tracked."
+              title="Estimated margin per horse"
+              subtitle="Before overhead. Sold horses use agreed prices. Others use offers or asking prices."
             >
               <div className="fin-ledger">
                 <div className="fin-animal fin-animal__head">
@@ -281,7 +326,7 @@ export default function Financials() {
           ) : null}
 
           {fin.topCostCategories.length > 0 ? (
-            <Card title="Where the money goes" subtitle="Total spend by category across the herd.">
+            <Card title="Top costs by category">
               <div className="fin-costs">
                 {fin.topCostCategories.slice(0, 6).map((cost) => (
                   <div key={cost.category} className="fin-cost__row">

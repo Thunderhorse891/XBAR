@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, FileText, Lock, Palette } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowUpRight, ChevronDown, FileText, Lock } from 'lucide-react';
 import { EmptyState } from '@/components/EmptyState';
 import { useDayKey } from '@/hooks/useDayKey';
 import { MetricCard, Panel, Pill } from '@/components/app-ui';
@@ -13,7 +13,7 @@ import { buildRanchReport } from '@/lib/ranchReport';
 import { downloadRanchReportCsv, downloadRanchReportPdf } from '@/lib/ranchReportExport';
 import { profitIntelligenceGate } from '@/lib/subscriptionGates';
 import { useUiStore } from '@/store/useUiStore';
-import { useXbarStore } from '@/store/useXbarStore';
+import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
 import './operationsExperience.css';
 import './reportsExperience.css';
 import { canPresentPurchaseFlow } from '@/lib/nativePlatform';
@@ -49,6 +49,9 @@ import { useCloudStore } from '@/store/useCloudStore';
 export default function Reports() {
   const navigate = useNavigate();
   const pushToast = useUiStore((state) => state.pushToast);
+  const openQuickCreate = useUiStore((state) => state.openQuickCreate);
+  const canLog = useCurrentRoleCapability('manageAssets');
+  const canAddHorse = useCurrentRoleCapability('createHorse');
   const horses = useXbarStore((state) => state.horses);
   const documents = useXbarStore((state) => state.documents);
   const expenseReceipts = useXbarStore((state) => state.expenseReceipts);
@@ -74,19 +77,16 @@ export default function Reports() {
     setPresentationState({ scope: presentationScope, options: { ...requestedPresentation, ...patch } });
   const customAccentValid = validReportAccent(requestedPresentation.accent);
 
+  // Only truly empty when no source can contribute, including ranch-wide receipts and unlinked documents.
+  const noRecords =
+    horses.length === 0 && expenseReceipts.length === 0 && salesLeads.length === 0 && documents.length === 0;
+
   const presentationStudio = (
-    <section className="report-studio" aria-labelledby="report-studio-title">
-      <div className="report-studio__heading">
-        <div>
-          <span className="report-studio__eyebrow">Your records, beautifully prepared</span>
-          <h2 id="report-studio-title">Report presentation</h2>
-          <p>
-            Make a report that belongs to your ranch. Every version keeps the same figures, source notes and complete
-            registers.
-          </p>
-        </div>
-        <Palette size={24} aria-hidden="true" />
-      </div>
+    <details className="report-studio" open={noRecords}>
+      <summary className="report-studio__heading">
+        <h2 id="report-studio-title">Report presentation</h2>
+        <ChevronDown size={20} aria-hidden="true" />
+      </summary>
       <div className="report-studio__grid">
         <div className="report-studio__preview" style={{ borderTopColor: presentation.accent }}>
           <span className="report-studio__preview-label">Style preview · illustrative</span>
@@ -115,7 +115,7 @@ export default function Reports() {
           </div>
           {locked ? (
             <>
-              <p>Choose your report color and add a polished executive cover.</p>
+              <p>Choose a color and cover.</p>
               {canPresentPurchaseFlow() && (
                 <button
                   className="button button--ghost"
@@ -153,8 +153,7 @@ export default function Reports() {
               </label>
               {!customAccentValid && (
                 <p className="report-studio__note" role="status">
-                  Choose a darker color for readable text. The preview and PDF keep the standard accent until it passes
-                  contrast checks.
+                  Choose a darker color. The PDF and preview will use the default until then.
                 </p>
               )}
               <label className="report-studio__check">
@@ -195,11 +194,11 @@ export default function Reports() {
             </>
           )}
           <small className="report-studio__note">
-            Source attribution and verification identity always stay visible. CSV files keep the original data format.
+            Source and verification details stay visible. CSV data stays the same.
           </small>
         </div>
       </div>
-    </section>
+    </details>
   );
 
   const reportInput = useMemo(
@@ -279,43 +278,37 @@ export default function Reports() {
     }
   };
 
-  // Only truly empty when there is nothing to report on at all.
-  //
-  // Keying this on horses alone hid every logged receipt from a workspace that
-  // had recorded general ranch spend before adding its first horse — and took
-  // both exports away with it — even though the report totals receipts that are
-  // not tied to a horse and renders fine with an empty roster.
-  //
-  // Documents count for the same reason, and matter more than they look:
-  // DocumentRecord.horseId is optional, so an operation can upload documents
-  // before its first horse exists. The document count is one of the two things
-  // this screen keeps open to every tier, so hiding it here contradicted the
-  // gating decision three lines up.
-  if (horses.length === 0 && expenseReceipts.length === 0 && salesLeads.length === 0 && documents.length === 0) {
+  if (noRecords) {
     return (
       <div className="ops-experience reports-experience">
         <section className="ops-hero ops-hero--solo" aria-labelledby="reports-title">
           <div>
             <div className="ops-kicker">Ranch reporting</div>
             <h1 id="reports-title">Know what the herd is worth</h1>
-            <p>
-              Cost per horse, break-even, what is waiting on documents, and where the spend is going — in one report you
-              can hand to a banker or an accountant.
-            </p>
+            <p>Reports start with a horse or receipt.</p>
+            <div className="ops-hero__actions">
+              {canAddHorse && (
+                <button
+                  className="button button--primary"
+                  type="button"
+                  onClick={() => openQuickCreate({ action: 'Add Horse' })}
+                >
+                  Add horse
+                </button>
+              )}
+              {canLog && (
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  onClick={() => openQuickCreate({ action: 'Add Expense' })}
+                >
+                  Log receipt
+                </button>
+              )}
+            </div>
           </div>
         </section>
         {presentationStudio}
-        <Panel title="Nothing to report yet" description="Add horses and log receipts to see the numbers here.">
-          <EmptyState
-            title="No horses on record"
-            description="The report is built from your horses, receipts, documents and offers. Add a horse to get started."
-            action={
-              <button className="button button--primary" type="button" onClick={() => navigate('/horses')}>
-                Add a horse
-              </button>
-            }
-          />
-        </Panel>
       </div>
     );
   }
@@ -326,14 +319,10 @@ export default function Reports() {
         <div>
           <div className="ops-kicker">Ranch reporting</div>
           <h1 id="reports-title">Know what the herd is worth</h1>
-          <p>
-            Cost per horse, break-even, what is waiting on documents, and where the spend is going. Export it and hand
-            it to a banker, an accountant or a partner.
-          </p>
           <div className="ops-hero__actions">
             {locked ? (
               // Guideline 3.1.1 forbids the call to action, not just the
-              // charge. The locked explanation above stays; only the button
+              // charge. The locked explanation stays. Only the button
               // that invites a purchase goes.
               canPresentPurchaseFlow() ? (
                 <button
@@ -367,7 +356,8 @@ export default function Reports() {
             <strong className="report-locked__headline">
               <Lock size={22} aria-hidden="true" /> Locked
             </strong>
-            <small>Cost per horse, break-even, margin and spend trends — with PDF and spreadsheet export.</small>
+            <small>{locked}</small>
+            <small>Includes PDF and spreadsheet exports.</small>
           </div>
         ) : (
           <div className="ops-hero__ledger" aria-label="Money summary">
@@ -377,10 +367,12 @@ export default function Reports() {
                 split is shown here — otherwise the headline cannot be
                 reconciled against the receipts a rancher has on file. */}
             <small>
-              {formatCompactCurrency(report.money.acquisitionCost)} in purchases ·{' '}
-              {formatCompactCurrency(report.money.receiptSpend)} in spend ·{' '}
-              {report.money.monthlyBurn === null ? 'Unknown' : formatCurrency(report.money.monthlyBurn)}
-              /mo recorded average (history unconfirmed)
+              {formatCompactCurrency(report.money.acquisitionCost)} purchases ·{' '}
+              {formatCompactCurrency(report.money.receiptSpend)} receipts ·{' '}
+              {report.money.monthlyBurn === null
+                ? 'Monthly average unknown'
+                : formatCurrency(report.money.monthlyBurn) + '/mo average'}{' '}
+              (history unconfirmed)
             </small>
             <div className="ops-hero__mini-grid">
               <div>
@@ -400,32 +392,7 @@ export default function Reports() {
       </section>
       {presentationStudio}
 
-      {locked ? (
-        <Panel
-          className="ops-panel"
-          title="Unlock ranch reporting"
-          description="Cost per horse, break-even and margin, what is holding each sale up, and where the spend is going — with PDF and spreadsheet export."
-        >
-          <EmptyState
-            title={locked}
-            description="Ranch Ops turns the records you already keep into the numbers a banker, an accountant or a partner asks for."
-            // Same locked state as the hero button above, so it gets the same
-            // answer. Leaving this one lit while gating that one would put two
-            // different answers to one question on a single screen.
-            action={
-              canPresentPurchaseFlow() ? (
-                <button
-                  className="button button--primary"
-                  type="button"
-                  onClick={() => requestFeatureUpgrade('profitIntelligence')}
-                >
-                  See Ranch Ops
-                </button>
-              ) : null
-            }
-          />
-        </Panel>
-      ) : (
+      {locked ? null : (
         <>
           <div className="ops-metric-grid">
             <MetricCard
@@ -472,11 +439,7 @@ export default function Reports() {
           </div>
 
           {report.risk.items.length > 0 ? (
-            <Panel
-              className="ops-panel"
-              title="What is holding up a sale"
-              description="Listed dollars a buyer cannot close on today, largest first."
-            >
+            <Panel className="ops-panel" title="Sale blockers" description="Highest asking price first.">
               <div className="report-risk">
                 {report.risk.items.map((item) => (
                   <div className="report-risk__row" key={item.horseId}>
@@ -503,10 +466,10 @@ export default function Reports() {
           <Panel
             className="ops-panel"
             title="Cost and margin by horse"
-            description="Recorded costs and monthly averages, with the same recorded-cost sale floor as Sales. Missing history or costs remain unknown. Closed-sale margins use agreed prices, not cash received; payment collection is not tracked."
+            description="Missing costs or history show as unknown. Sale margins use agreed prices. Payment collection is not tracked in this report."
           >
             <div className="report-table-scroll">
-              <table className="report-table">
+              <table className="report-table" aria-label="Cost and margin by horse">
                 <thead>
                   <tr>
                     <th scope="col">Horse</th>
@@ -534,19 +497,24 @@ export default function Reports() {
                   {report.horses.map((horse) => (
                     <tr
                       key={horse.horseId}
-                      onClick={() => navigate(`/horses/${horse.horseId}`)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          navigate(`/horses/${horse.horseId}`);
-                        }
+                      onClick={(event) => {
+                        if (!(event.target as Element).closest('a')) navigate(`/horses/${horse.horseId}`);
                       }}
-                      tabIndex={0}
-                      role="link"
-                      aria-label={`${horse.horseName}, open profile`}
                     >
                       <th scope="row">
-                        <span className="report-table__name">{horse.horseName}</span>
+                        <Link
+                          className="report-table__name"
+                          to={`/horses/${horse.horseId}`}
+                          aria-label={`${horse.horseName}, open profile`}
+                          onKeyDown={(event) => {
+                            if (event.key === ' ') {
+                              event.preventDefault();
+                              event.currentTarget.click();
+                            }
+                          }}
+                        >
+                          {horse.horseName}
+                        </Link>
                         <span className="report-table__meta">{horse.status}</span>
                       </th>
                       <td className="report-table__num">{formatCurrency(horse.investedToDate)}</td>
@@ -606,7 +574,7 @@ export default function Reports() {
         {locked ? null : (
           <Panel
             className="ops-panel"
-            title="Where the spend goes"
+            title="Costs by category"
             description={`${formatCurrency(report.money.receiptSpend)} of recorded spend across ${report.categories.length} categor${report.categories.length === 1 ? 'y' : 'ies'}.`}
           >
             {report.categories.length ? (
@@ -629,11 +597,17 @@ export default function Reports() {
               <EmptyState
                 compact
                 title="No receipts logged"
-                description="Upload receipts to see where the money goes and what each horse costs."
+                description="Add a receipt to see costs by category."
                 action={
-                  <button className="button button--ghost" type="button" onClick={() => navigate('/expenses')}>
-                    Log a receipt
-                  </button>
+                  canLog && (
+                    <button
+                      className="button button--ghost"
+                      type="button"
+                      onClick={() => openQuickCreate({ action: 'Add Expense' })}
+                    >
+                      Log a receipt
+                    </button>
+                  )
                 }
               />
             )}

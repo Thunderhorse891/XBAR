@@ -11,6 +11,7 @@ import { buildCareBoardRows, buildTransferGapRows } from '@/lib/dashboardOps';
 import { buildBankedHeadline, buildRanchFinancials } from '@/lib/profitIntelligence';
 import { formatCompactCurrency } from '@/lib/format';
 import { events, track } from '@/lib/telemetry';
+import { useBriefingSave } from '@/hooks/useBriefingSave';
 import { useDayKey } from '@/hooks/useDayKey';
 import { useUiStore } from '@/store/useUiStore';
 import { useCurrentRoleCapability, useXbarStore } from '@/store/useXbarStore';
@@ -51,11 +52,35 @@ export default function Dashboard() {
   const health = useMemo(() => recordsHealth(horses, documents, dayKey), [horses, documents, dayKey]);
   const ranchName = workspaceProfile.ranchName || workspaceProfile.businessName || 'Your ranch';
   const roster = useMemo(() => horses.filter((horse) => !horse.archive), [horses]);
+  const saveState = useBriefingSave();
+  const outstanding = roster.flatMap((horse) =>
+    [...(horse.medicalTimeline ?? []), ...(horse.breedingTimeline ?? [])].flatMap((event) => {
+      const state = saveState(event);
+      if (!state || state === 'device') return [];
+      const path = event.category === 'Breeding' ? '/breeding' : '/medical';
+      return [
+        {
+          href: path + '?horse=' + encodeURIComponent(horse.id) + '&event=' + encodeURIComponent(event.id),
+          state,
+          name: horse.name,
+        },
+      ];
+    }),
+  );
   const isEmpty = !horses.length && !documents.length;
   const priorities = useMemo(
     () =>
-      buildRanchPriorities({ horses, documents, ownershipRecords, today: dayKey, salesLeads, canUpload, canReview }),
-    [horses, documents, ownershipRecords, dayKey, salesLeads, canUpload, canReview],
+      buildRanchPriorities({
+        horses,
+        documents,
+        ownershipRecords,
+        today: dayKey,
+        salesLeads,
+        canUpload,
+        canReview,
+        canSell,
+      }),
+    [horses, documents, ownershipRecords, dayKey, salesLeads, canUpload, canReview, canSell],
   );
   const { queue, gaps, care, reviewCount, transfers, nextUploads } = useMemo(() => {
     const current = documentsForReview(documents, horses);
@@ -88,8 +113,8 @@ export default function Dashboard() {
   // the Dashboard and /financials never disagree. These are all ungated figures
   // (the rancher's own records); the deep breakdown lives on the Money page.
   const financials = useMemo(
-    () => buildRanchFinancials(horses, expenseReceipts, salesLeads),
-    [horses, expenseReceipts, salesLeads],
+    () => buildRanchFinancials(horses, expenseReceipts, salesLeads, new Date(dayKey + 'T12:00:00')),
+    [horses, expenseReceipts, salesLeads, dayKey],
   );
 
   // Money band — the front-door P&L headline, reused in both the getting-started
@@ -126,7 +151,7 @@ export default function Dashboard() {
             {formatCompactCurrency(Math.abs(financials.netProfit))}
           </span>
         )}
-        <span className="xs-money__meta">{bankedMeta}. Payment collection is not tracked.</span>
+        <span className="xs-money__meta">{bankedMeta}. Payment collection is not tracked in this estimate.</span>
       </button>
       <button type="button" className="xs-money__card" onClick={() => navigate('/financials')}>
         <span className="xs-money__label">Agreed sales</span>
@@ -205,6 +230,9 @@ export default function Dashboard() {
               ranchName
             )}
           </h1>
+          <Link className="ranch-money-link" to="/financials">
+            Ranch money <ChevronRight aria-hidden size={17} />
+          </Link>
         </div>
         <Link
           className="xb-score"
@@ -265,12 +293,26 @@ export default function Dashboard() {
         </>
       ) : (
         <div className="ranch-desk">
+          {actions}
+          {outstanding.length > 0 && (
+            <section className="ranch-focus" aria-label="Pending saves">
+              {outstanding.map((item) => (
+                <Link key={item.href} className="ranch-priority" to={item.href}>
+                  <span>
+                    <strong>{item.state === 'pending' ? 'Saving on this device…' : 'Device save not confirmed'}</strong>
+                    <small>{item.name} · Keep XBAR open</small>
+                  </span>
+                  <b>Check record</b>
+                </Link>
+              ))}
+            </section>
+          )}
           {priorities.length > 0 && (
             <section className="ranch-focus" aria-label="Ranch priorities">
               <PriorityLink item={priorities[0]} />
               {priorities.length > 1 && (
                 <details>
-                  <summary>Other priorities ({priorities.length - 1})</summary>
+                  <summary>See all {priorities.length} priorities</summary>
                   {priorities.slice(1).map((item) => (
                     <PriorityLink key={item.id} item={item} />
                   ))}
@@ -320,6 +362,30 @@ export default function Dashboard() {
               })}
             </section>
           )}
+          <section className="ranch-register" aria-labelledby="register-title">
+            <div className="ranch-heading">
+              <h2 id="register-title">Horses</h2>
+              <Link to="/horses">View roster</Link>
+            </div>
+            {first ? (
+              <div className="ranch-plates">
+                {roster.slice(0, 3).map((horse) => (
+                  <Link key={horse.id} to={'/horses/' + encodeURIComponent(horse.id)} aria-label={'Open ' + horse.name}>
+                    <HorseMediaPreview
+                      {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
+                      name={horse.name}
+                      imageClassName="ranch-photo"
+                      fallbackClassName="ranch-photo"
+                      emptyLabel=""
+                    />
+                    <strong>{horse.name}</strong>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="xb-note">{horses.length ? 'All horses are archived.' : 'No horses on the roster.'}</p>
+            )}
+          </section>
           {canSell && first && <PacketActivity roster={roster} />}
           {first && (
             <Link
@@ -349,31 +415,6 @@ export default function Dashboard() {
               </span>
             </Link>
           )}
-          <section className="ranch-register" aria-labelledby="register-title">
-            <div className="ranch-heading">
-              <h2 id="register-title">Horses</h2>
-              <Link to="/horses">View roster</Link>
-            </div>
-            {first ? (
-              <div className="ranch-plates">
-                {roster.slice(0, 3).map((horse) => (
-                  <Link key={horse.id} to={'/horses/' + encodeURIComponent(horse.id)} aria-label={'Open ' + horse.name}>
-                    <HorseMediaPreview
-                      {...primaryHorseMedia(horse, (gallery) => gallery.find(isHorsePhotoAsset))}
-                      name={horse.name}
-                      imageClassName="ranch-photo"
-                      fallbackClassName="ranch-photo"
-                      emptyLabel=""
-                    />
-                    <strong>{horse.name}</strong>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="xb-note">{horses.length ? 'All horses are archived.' : 'No horses on the roster.'}</p>
-            )}
-          </section>
-          {actions}
           {(gaps > 0 || care > 0 || reviewCount > 0 || transfers > 0) && (
             <section className="ranch-tasks" aria-labelledby="task-title">
               <div className="ranch-heading">

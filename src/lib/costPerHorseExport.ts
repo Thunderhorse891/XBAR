@@ -18,9 +18,10 @@ import { csvRow } from './csv.js';
  * so a hardening change cannot leave one exporter vulnerable.
  */
 
-/** Money to two decimals: a raw float like 10.0000000001 breaks sums and trust alike. */
+// Match the UI's Intl half-cent rounding even for amounts such as 2.01 / 2.
+const decimal = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 2 });
 function money(value: number): number {
-  return Math.round(value * 100) / 100;
+  return Number(decimal.format(value));
 }
 
 /**
@@ -36,7 +37,16 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
   lines.push('');
 
   lines.push(csvRow(['Summary']));
+  lines.push(
+    csvRow([
+      'Allocation',
+      summary.includeArchived ? 'All unsold horses including archives' : 'Active unsold horses only',
+    ]),
+  );
+  lines.push(csvRow(['Shared costs', 'Split equally across the selected horses using today’s roster']));
+  lines.push(csvRow(['Rounding', 'Shares are rounded separately and may not sum exactly to the ranch total']));
   lines.push(csvRow(['Horses in care', summary.horsesInCare]));
+  lines.push(csvRow(['Receipts counted', summary.windowCount]));
   lines.push(csvRow(['Days of receipts', summary.trackedDays]));
   // The per-horse daily figures use a different denominator (perHorseDays)
   // when older receipts belong to sold horses — print it beside them, the
@@ -48,9 +58,15 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
   // category rows intentionally exclude. Print the total beside it, the way
   // the Costs screen does, or an accountant cannot reproduce the burn
   // figure from anything else in the file.
-  lines.push(csvRow(['Receipts in window (total)', money(summary.windowTotal)]));
-  lines.push(csvRow(['Monthly burn', money(summary.monthlyBurn)]));
+  lines.push(csvRow(['Receipts in window (total)', summary.windowCount ? money(summary.windowTotal) : '—']));
+  lines.push(csvRow(['Tagged outside this group ($)', summary.windowCount ? money(summary.excludedTaggedTotal) : '—']));
+  lines.push(csvRow(['Monthly burn', summary.windowCount ? money(summary.monthlyBurn) : '—']));
+  lines.push(
+    csvRow(['Monthly estimate', 'All receipts in window divided by days of receipts, then multiplied by 365.25 / 12']),
+  );
   lines.push('');
+
+  if (!summary.windowCount) return lines.join('\n');
 
   lines.push(csvRow(['Cost per horse per day']));
   lines.push(csvRow(['Horse', 'Tagged to horse ($)', 'Ranch-wide share ($)', 'Per day ($)']));
@@ -76,7 +92,7 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
     lines.push('');
     lines.push(csvRow(['Supplier price rises']));
     lines.push(
-      csvRow(['Supplier', 'Product', 'Rise (%)', 'Was ($/unit)', 'Now ($/unit)', 'Extra cost since rise ($)']),
+      csvRow(['Supplier', 'Product', 'Rise (%)', 'Was ($/unit)', 'Now ($/unit)', 'Extra cost since rise ($)', 'Unit']),
     );
     for (const rise of summary.priceRises) {
       lines.push(
@@ -87,6 +103,7 @@ export function costPerHorseToCsv(summary: CostPerHorseSummary): string {
           money(rise.baselineUnitPrice),
           money(rise.latestUnitPrice),
           money(rise.extraCost),
+          rise.unit,
         ]),
       );
     }

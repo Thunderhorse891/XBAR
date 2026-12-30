@@ -562,7 +562,7 @@ export function TaskItem({
       onClick={interactive ? onActivate : undefined}
       onKeyDown={interactive ? (event) => activateOnKey(event, onActivate) : undefined}
     >
-      <span className="xbar-task__priority" aria-label={`${priority} priority`} />
+      <span className="xbar-task__priority" role="img" aria-label={`${priority} priority`} />
       <span className="xbar-task__copy">
         <strong>{title}</strong>
         {detail ? <small>{detail}</small> : null}

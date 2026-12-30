@@ -48,6 +48,8 @@ import '@/styles/midnightWorkspace.css';
 import '@/styles/midnightHorses.css';
 import '@/styles/midnightRecords.css';
 import '@/styles/midnightOperations.css';
+import '@/styles/workspaceSystem.css';
+import '@/styles/workspaceMoney.css';
 import { useEffectiveSubscription } from '@/hooks/useOwnerPreview';
 
 type NavItem = {

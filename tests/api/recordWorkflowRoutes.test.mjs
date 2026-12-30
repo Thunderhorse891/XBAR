@@ -188,3 +188,25 @@ test('breeding empty or removed selection never silently saves another horse', a
   f.render();
   assert.equal(nodes(f.tree, (n) => n.props.children === 'Save revenue model').length, 0);
 });
+
+test('switching mares keeps notes and reminder drafts separate until the operator returns', async () => {
+  const f = await renderRoute('Breeding');
+  f.state.horses = ['one', 'two'].map((id) => ({ ...f.horse, id, sex: 'Mare' }));
+  f.render();
+  const pick = (value) => {
+    nodes(f.tree, (n) => n.type === 'select')[0].props.onChange({ target: { value } });
+    f.render();
+  };
+  const note = () => nodes(f.tree, (n) => n.type === 'textarea')[0].props;
+  const reminder = () => nodes(f.tree, (n) => n.type === 'input' && n.props.type === 'date').at(-1).props;
+  pick('one');
+  note().onChange({ target: { value: 'Visit for mare one' } });
+  reminder().onChange({ target: { value: '2026-12-30' } });
+  f.render();
+  pick('two');
+  assert.equal(note().value, '');
+  assert.equal(reminder().value, '');
+  pick('one');
+  assert.equal(note().value, 'Visit for mare one');
+  assert.equal(reminder().value, '2026-12-30');
+});

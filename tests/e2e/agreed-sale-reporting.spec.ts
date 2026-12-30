@@ -98,7 +98,8 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: info.outputPath(`ranch-agreed-money-${width}.png`), fullPage: true });
 
     await page.goto('/app/reports');
-    const sold = page.getByRole('link', { name: /Agreed Sale Horse, open profile/i });
+    const profile = page.getByRole('link', { name: /Agreed Sale Horse, open profile/i });
+    const sold = page.getByRole('row').filter({ has: profile });
     await expect(sold).toContainText('$25,000');
     await expect(sold).toContainText('$15,000');
     await expect(sold).toContainText('not cash received');
@@ -114,6 +115,11 @@ for (const width of [390, 1440]) {
     expect(csv).toContain('"Deposits held","0"');
     expect(csv).not.toMatch(/Profit banked|Collected from sales|25000 collected/i);
     await page.screenshot({ path: info.outputPath(`ranch-agreed-report-${width}.png`), fullPage: true });
+    await profile.press(width === 390 ? 'Space' : 'Enter');
+    await expect(page).toHaveURL(/\/horses\/agreed-horse$/);
+    await page.goBack();
+    await sold.getByRole('cell').first().click();
+    await expect(page).toHaveURL(/\/horses\/agreed-horse$/);
 
     await page.goto('/app');
     await page.reload();

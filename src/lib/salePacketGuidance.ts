@@ -103,12 +103,32 @@ export function packetHoldAction(reason: string, horse: HorseRecord, documents: 
   return packetRequirementAction('record', horse, documents);
 }
 
-export type PacketFailureGuidance = { message: string; help: string; action?: PacketRepairAction };
+export class PacketSourceError extends Error {}
+
+export type PacketFailureGuidance = { message: string; help: string; action?: PacketRepairAction; stopRetry?: boolean };
 
 export function packetFailureGuidance(
   failure: { message: string; status?: number; code?: string; tierBlock?: { requiredPlan: string } },
   canPresentPurchaseFlow: () => boolean,
 ): PacketFailureGuidance {
+  if (failure.code === 'packet_save_unconfirmed' || failure.code === 'packet_link_unavailable') {
+    return {
+      message: failure.message,
+      help: 'This packet may already count toward your allowance. Contact support before generating another.',
+      stopRetry: true,
+    };
+  }
+  if (
+    failure instanceof PacketSourceError ||
+    ['invalid_document_selection', 'packet_sources_unavailable', 'packet_attachment_unreadable'].includes(
+      failure.code ?? '',
+    )
+  ) {
+    return {
+      message: failure.message,
+      help: 'No packet was saved. Go back to Select records to check the originals or change your selection.',
+    };
+  }
   const canPurchase = canPresentPurchaseFlow();
   if (
     failure.tierBlock ||

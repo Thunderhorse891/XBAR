@@ -152,7 +152,7 @@ function TaskBoard({ storageKey }: { storageKey: string }) {
       <PageHead
         eyebrow="Daily work"
         title="Care Tasks"
-        subtitle="Check care records, dated reminders, unfinished documents and buyer follow-ups. Deferrals are saved on this browser only."
+        subtitle="Deferrals stay on this browser."
         actions={
           <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
             Add Horse

@@ -1,4 +1,4 @@
-import type { MedicalEventType } from '@/types/xbar';
+import type { MedicalEventType } from '../../types/xbar.js';
 
 export const medicalEventTypes: MedicalEventType[] = [
   'Vet visit',
@@ -6,6 +6,7 @@ export const medicalEventTypes: MedicalEventType[] = [
   'Coggins',
   'Injury',
   'Dental',
+  'Farrier',
   'Deworming',
   'Treatment',
   'Historical note',

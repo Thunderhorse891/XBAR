@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FileText, Plus, ChevronRight, ArrowRight } from 'lucide-react';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
@@ -9,10 +9,15 @@ import '@/styles/catalogPacket.css';
 import '@/styles/emblemPacket.css';
 import { PacketSelection, PacketHorseDetails } from '@/components/PacketSelection';
 import { useCloudStore } from '@/store/useCloudStore';
+import { readRecordsOwner } from '@/lib/recordsOwner';
 import { vaultOwnerId } from '@/lib/vaultOwner';
 import { SalePacketWizard } from '@/components/SalePacketWizard';
 import { useXbarStore } from '@/store/useXbarStore';
 import { useUiStore } from '@/store/useUiStore';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { PacketPreview } from '@/components/PacketPreview';
+import { readStoredFile } from '@/lib/downloadStoredFile';
+import { PACKET_STYLESHEET } from '@/lib/localSalePacketGenerator';
 import { openStoredFileInTab } from '@/lib/openStoredFile';
 import type { SalePacketBuild } from '@/types/xbar';
 import { isNavigableFileUrl } from '@/lib/navigableFileUrl';
@@ -25,6 +30,101 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// A local build saves XBAR's HTML original, while the generated PDF lives only
+// for that wizard session. Read the saved copy, never rebuild from today's data.
+function staticPacket(html: string) {
+  // This template is inert. No scripts, links or network access are needed
+  // to read the saved copy. Only the original can run its verifier.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const packet = template.content.querySelector('.packet');
+  if (!packet?.querySelector('#xbar-credential-payload')) throw Error('Unsupported packet');
+  packet
+    .querySelectorAll('script, style, .verify, iframe, object, embed, link, meta, base, form')
+    .forEach((item) => item.remove());
+  packet.querySelectorAll('[href]').forEach((item) => item.removeAttribute('href'));
+  packet.querySelectorAll('img').forEach((image) => {
+    if (!/^data:image\/(png|jpeg|webp);base64,/i.test(image.getAttribute('src') ?? '')) image.remove();
+  });
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <style>${PACKET_STYLESHEET}
+    body{overflow-wrap:anywhere;font-family:system-ui,sans-serif}img{max-width:100%;height:auto}
+    .packet{padding:clamp(16px,4vw,34px)}.watermark{font-size:clamp(26px,8vw,60px)}
+    th,td,.meta,.footer,.disclosure-note,.seal__note,.seal__facts,.seal__meta{font-size:14px}
+    </style>${packet.outerHTML}`;
+}
+
+function SavedPacketContents({ packet, isCurrent }: { packet: SalePacketBuild; isCurrent: () => boolean }) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((value) => value + 1);
+  const [preview, setPreview] = useState<{ html: string } | { pdf: Blob } | { error: string }>();
+  useEffect(() => {
+    let live = true;
+    const current = () => live && isCurrent();
+    setPreview(undefined);
+    void (async () => {
+      const remote = isNavigableFileUrl(packet.downloadUrl);
+      const result = await readStoredFile(
+        remote ? { fileUrl: packet.downloadUrl } : { localFileKey: packet.localFileKey },
+        current,
+      );
+      if (!current()) return;
+      if (!result.ok) {
+        setPreview({
+          error: remote
+            ? 'Could not open the saved PDF. Check your connection or whether the link has expired.'
+            : result.message,
+        });
+      } else if (!remote && result.generated && result.blob.type === 'text/html') {
+        const html = await result.blob.text();
+        if (current()) setPreview({ html: staticPacket(html) });
+      } else if (remote || result.blob.type === 'application/pdf') {
+        setPreview({ pdf: result.blob });
+      } else {
+        setPreview({ error: 'This file cannot be previewed here. Try opening the original.' });
+      }
+    })().catch(() => {
+      if (current()) setPreview({ error: 'Could not read this saved packet. Try opening the original.' });
+    });
+    return () => {
+      live = false;
+    };
+  }, [attempt, packet, isCurrent]);
+  if (!preview)
+    return (
+      <p className="packet-warning" role="status">
+        Opening saved packet…
+      </p>
+    );
+  if ('error' in preview)
+    return (
+      <div className="packet-warning" role="alert">
+        <p>{preview.error}</p>
+        <button className="cat-btn" type="button" onClick={retry}>
+          Retry preview
+        </button>
+      </div>
+    );
+  if ('html' in preview)
+    return <iframe title="Saved packet document" sandbox="" referrerPolicy="no-referrer" srcDoc={preview.html} />;
+  return (
+    <PacketPreview onRetry={retry} source={{ blob: preview.pdf, name: packet.fileName ?? 'packet.pdf', notices: [] }} />
+  );
+}
+
+function packetScope() {
+  const cloud = useCloudStore.getState();
+  return JSON.stringify([
+    cloud.session?.user.id,
+    vaultOwnerId(),
+    cloud.workspaceRole,
+    cloud.autosaveReady,
+    cloud.autosaveUnlocked,
+    readRecordsOwner(),
+    useXbarStore.getState().currentRole,
+  ]);
 }
 
 export default function SalePacketStudio() {
@@ -52,12 +152,24 @@ export default function SalePacketStudio() {
     );
   }, [requestedHorseId, draftScope, canBuild]);
   const [query, setQuery] = useState('');
+  const history = useRef<HTMLElement>(null);
+  const scope = useCloudStore(packetScope);
+  const [viewing, setViewing] = useState<{ packet: SalePacketBuild; scope: string; trigger: HTMLButtonElement }>();
+  const isCurrent = useCallback(
+    () =>
+      !!viewing && viewing.scope === packetScope() && useXbarStore.getState().salePacketBuilds.includes(viewing.packet),
+    [viewing],
+  );
+  const packet = viewing && viewing.scope === scope && !requestedHorseId && isCurrent() ? viewing.packet : null;
+  useEffect(() => {
+    if (!packet) setViewing(undefined);
+  }, [packet]);
   const [openingPacketId, setOpeningPacketId] = useState('');
   const pushToast = useUiStore((state) => state.pushToast);
 
   const openPacket = async (packet: SalePacketBuild) => {
     setOpeningPacketId(packet.id);
-    const result = await openStoredFileInTab(packet);
+    const result = await openStoredFileInTab(packet, isCurrent);
     setOpeningPacketId('');
 
     if (!result.ok) {
@@ -129,6 +241,19 @@ export default function SalePacketStudio() {
           <h1 className="cat-title">Buyer Packet</h1>
           <p>Choose the records a buyer can see.</p>
         </div>
+        {salePacketBuilds.length > 0 && (
+          <button
+            type="button"
+            className="cat-btn"
+            onClick={() => {
+              history.current?.focus({ preventScroll: true });
+              history.current?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            <FileText size={17} aria-hidden />
+            Saved packets ({salePacketBuilds.length})
+          </button>
+        )}
       </header>
       {!horses.length ? (
         <section className="cat-panel packet-empty">
@@ -176,7 +301,9 @@ export default function SalePacketStudio() {
                     <span>
                       <strong>{item.horse.name}</strong>
                       <small>
-                        {item.readyDocs.length} {item.readyDocs.length === 1 ? 'record' : 'records'} ready to share
+                        {item.readyDocs.length
+                          ? `${item.readyDocs.length} ${item.readyDocs.length === 1 ? 'record' : 'records'} available`
+                          : 'No shareable records'}
                       </small>
                     </span>
                     <ChevronRight size={17} />
@@ -230,8 +357,8 @@ export default function SalePacketStudio() {
                 ) : (
                   <>
                     <div className="packet-label">
-                      <h3>Ready to share</h3>
-                      <span>{active.readyDocs.length}</span>
+                      <h3>{active.readyDocs.length ? 'Available records' : 'No shareable records'}</h3>
+                      {active.readyDocs.length > 0 && <span>{active.readyDocs.length}</span>}
                     </div>
                     {active.readyDocs.map((doc) => (
                       <div key={doc.id} className="packet-doc">
@@ -290,18 +417,60 @@ export default function SalePacketStudio() {
         </div>
       )}
       {salePacketBuilds.length > 0 && (
-        <section className="packet-history">
+        <section className="packet-history" ref={history} tabIndex={-1} aria-label="Saved packets">
           <h2>Saved packets</h2>
-          {salePacketBuilds.map((packet) => (
+          {salePacketBuilds.map((packet, index) => (
             <div key={packet.id} className="packet-saved">
-              <span>
+              <span id={`packet-row-${index}`}>
                 <strong>{horses.find((h) => h.id === packet.horseId)?.name ?? 'Horse removed'}</strong>
                 <small>
-                  {formatDate(packet.createdAt)} · {packet.documentIds.length}{' '}
-                  {packet.documentIds.length === 1 ? 'record' : 'records'}
+                  {formatDate(packet.createdAt)}
+                  {packet.documentIds.length > 0 &&
+                    ` · ${packet.documentIds.length} ${packet.documentIds.length === 1 ? 'record' : 'records'}`}
                   {packet.buyerName ? ' · ' + packet.buyerName : ''}
                 </small>
               </span>
+              {isNavigableFileUrl(packet.downloadUrl) || packet.localFileKey ? (
+                <button
+                  className="cat-btn"
+                  type="button"
+                  aria-describedby={`packet-row-${index}`}
+                  onClick={(event) => setViewing({ packet, scope, trigger: event.currentTarget })}
+                >
+                  View packet
+                </button>
+              ) : (
+                <small>No saved file. Check the device where you created this packet.</small>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+      {packet && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setViewing(undefined);
+          }}
+        >
+          <DialogContent
+            className="catalog packet-modal packet-preview-mode packet-saved-view"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              viewing?.trigger.focus();
+            }}
+          >
+            <div className="packet-top">
+              <DialogTitle>Saved packet</DialogTitle>
+              <DialogDescription>
+                {horses.find((horse) => horse.id === packet.horseId)?.name ?? 'Horse removed'} ·{' '}
+                {formatDate(packet.createdAt)}
+              </DialogDescription>
+            </div>
+            <div className="packet-body">
+              <SavedPacketContents packet={packet} isCurrent={isCurrent} />
+            </div>
+            <div className="packet-footer">
               {isNavigableFileUrl(packet.downloadUrl) ? (
                 <a
                   className="cat-btn"
@@ -313,20 +482,26 @@ export default function SalePacketStudio() {
                   Open PDF
                 </a>
               ) : packet.localFileKey ? (
-                <button
-                  className="cat-btn"
-                  type="button"
-                  onClick={() => void openPacket(packet)}
-                  disabled={openingPacketId === packet.id}
-                >
-                  {openingPacketId === packet.id ? 'Opening…' : 'Open original'}
+                <>
+                  <p>Open the original for verification, linked photos and attachments.</p>
+                  <button
+                    className="cat-btn"
+                    type="button"
+                    onClick={() => void openPacket(packet)}
+                    disabled={openingPacketId === packet.id}
+                  >
+                    {openingPacketId === packet.id ? 'Opening…' : 'Open original'}
+                  </button>
+                </>
+              ) : null}
+              <DialogClose asChild>
+                <button type="button" className="cat-btn cat-primary">
+                  Done
                 </button>
-              ) : (
-                <small>File unavailable. Build a new packet.</small>
-              )}
+              </DialogClose>
             </div>
-          ))}
-        </section>
+          </DialogContent>
+        </Dialog>
       )}
       {requestedHorseId && canBuild && (
         <SalePacketWizard

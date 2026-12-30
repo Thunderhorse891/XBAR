@@ -248,7 +248,7 @@ test('the packet no longer claims that reading the seal proves anything', async 
 
 import { buildLocalSalePacket } from '../src/lib/localSalePacketGenerator.js';
 import { PACKET_VERIFIER_SCRIPT } from '../src/lib/packetVerifierScript.js';
-import type { HorseRecord, OwnershipRecord, WorkspaceProfile } from '../src/types/xbar.js';
+import type { DocumentRecord, HorseRecord, OwnershipRecord, WorkspaceProfile } from '../src/types/xbar.js';
 
 /* Minimal horse: the seal-code swap must hold on any rendered packet. */
 function sealTestHorse(): HorseRecord {
@@ -271,6 +271,64 @@ function sealTestHorse(): HorseRecord {
     alerts: [],
   } as unknown as HorseRecord;
 }
+
+test('only selected and readable originals appear in a device packet and its seal', () => {
+  const horse = sealTestHorse();
+  const record = {
+    id: 'original',
+    horseId: horse.id,
+    title: 'Approved original',
+    type: 'Registration',
+    state: 'Ready',
+    uploadedAt: '2026-01-01',
+    duplicateRisk: 'Low',
+    confidence: 1,
+    localFileKey: 'test-original',
+    entities: { horseName: horse.name },
+    summary: 'Seller-only annotations',
+  } as DocumentRecord;
+  const file = {
+    id: record.id,
+    label: record.title,
+    fileName: 'original.txt',
+    sizeBytes: 3,
+    dataUrl: 'data:text/plain;base64,YWJj',
+  };
+  const params = {
+    horse,
+    workspaceProfile: {} as WorkspaceProfile,
+    documents: [record, { ...record, id: 'missing', title: 'Unavailable', summary: 'Private note' }],
+    selectedDocumentIds: ['original', 'missing'],
+    generatedBy: 'Admin' as const,
+    attachments: [file],
+  };
+  const packet = buildLocalSalePacket(params);
+  assert.deepEqual(
+    packet.includedDocuments.map((document) => document.id),
+    ['original'],
+  );
+  assert.deepEqual(
+    JSON.parse(packet.credential.payload).documents.map((document: { id: string }) => document.id),
+    ['original'],
+  );
+  assert.doesNotMatch(packet.html, /Private note|Seller-only annotations/);
+  for (const change of [
+    { identityReviewRequired: true },
+    { processingNote: 'Review incomplete' },
+    { duplicateRisk: 'Possible Duplicate' },
+    { type: 'Breeding Contract' },
+    { state: 'Needs Review' },
+    { horseId: 'another-horse' },
+  ]) {
+    assert.throws(
+      () => buildLocalSalePacket({ ...params, documents: [{ ...record, ...change } as DocumentRecord] }),
+      /selection/,
+    );
+  }
+  assert.throws(() => buildLocalSalePacket({ ...params, selectedDocumentIds: ['missing'] }), /selection/);
+  assert.throws(() => buildLocalSalePacket({ ...params, attachments: [] }), /original/);
+  assert.throws(() => buildLocalSalePacket({ ...params, attachments: undefined }), /original/);
+});
 
 function sealTestOwnership(): OwnershipRecord {
   return {
@@ -650,6 +708,12 @@ test('packet failures retain precise messages and offer safe billing, sign-in, o
   assert.equal(packetFailureGuidance({ message: 'Expired session', status: 401 }, () => true).action?.to, '/login');
   assert.equal(packetFailureGuidance({ message: 'Permission denied', status: 403 }, () => true).action, undefined);
   assert.equal(packetFailureGuidance({ message: 'Horse removed', status: 404 }, () => true).action?.to, '/horses');
+  for (const code of ['packet_save_unconfirmed', 'packet_link_unavailable']) {
+    const failure = packetFailureGuidance({ message: 'The link was not issued.', status: 502, code }, () => true);
+    assert.equal(failure.stopRetry, true);
+    assert.match(failure.help, /contact support/i);
+    assert.doesNotMatch(failure.help, /saved packets/i);
+  }
   for (const status of [429, 502, 503]) {
     const failure = packetFailureGuidance({ message: 'Specific service failure', status }, () => true);
     assert.equal(failure.message, 'Specific service failure');
@@ -737,4 +801,47 @@ test('same-route packet repair resynchronizes the document upload horse from its
     route,
     /useEffect\(\(\) => \{\s*setHorseId\(requestedHorse\?\.id \?\? ''\);\s*\}, \[requestedHorseId, requestedHorse\?\.id\]\)/,
   );
+});
+
+test('a lost or mismatched packet receipt never prompts a duplicate or exposes another selection', async (t) => {
+  const { createSalePacketRemote } = await import('../src/lib/backendApi.js');
+  const { packetFailureGuidance } = await import('../src/lib/salePacketGuidance.js');
+  const saved = {
+    ok: true,
+    packetId: 'packet-1',
+    horseId: 'horse-1',
+    includedDocumentIds: ['doc-1'],
+    unavailableDocuments: [],
+    expiresInSeconds: 3600,
+    downloadUrl: 'https://example.test/packet',
+  };
+  let reply: () => Response;
+  t.mock.method(globalThis, 'fetch', async () => reply());
+  const send = () =>
+    createSalePacketRemote(
+      { workspaceId: 'workspace-1', accessToken: 'synthetic' },
+      { horseId: 'horse-1', documentIds: ['doc-1'] },
+    );
+  for (const response of [
+    () => {
+      throw new TypeError('Connection lost');
+    },
+    () => new Response('incomplete'),
+    () => new Response('gateway timeout', { status: 504 }),
+    () => Response.json({ ...saved, horseId: 'horse-2' }),
+    () => Response.json({ ...saved, includedDocumentIds: ['doc-1', 'doc-2'] }),
+    () => Response.json({ ...saved, includedDocumentIds: [] }),
+  ]) {
+    reply = response;
+    const result = await send();
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'packet_save_unconfirmed');
+    assert.equal(packetFailureGuidance(result, () => true).stopRetry, true);
+  }
+  reply = () => Response.json({ ok: false, code: 'usage_unavailable', message: 'Please retry.' }, { status: 503 });
+  const gate = await send();
+  assert.equal(gate.ok, false);
+  assert.equal(gate.code, 'usage_unavailable');
+  reply = () => Response.json(saved);
+  assert.deepEqual(await send(), saved);
 });

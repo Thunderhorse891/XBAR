@@ -14,7 +14,7 @@ export async function readStoredFile(
   dependencies = { getDocumentAccessUrl, fetch: globalThis.fetch },
   timeoutMs = 30_000,
   maxBytes = MAX_DOWNLOAD_BYTES,
-): Promise<{ ok: true; name: string; blob: Blob } | { ok: false; message: string }> {
+): Promise<{ ok: true; name: string; blob: Blob; generated?: boolean } | { ok: false; message: string }> {
   const deadline = Date.now() + timeoutMs;
   let release: (() => void) | undefined;
   const check = () => {
@@ -27,6 +27,18 @@ export async function readStoredFile(
     release = access.release;
     check();
     if (!isNavigableFileUrl(access.url)) throw new Error('The original has an unsupported file address.');
+    const name = (access.fileName || record.fileName || record.title || 'document')
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .slice(0, 180);
+    // Production connect-src blocks fetch(blob:). Use only the vault's
+    // owner-checked bytes, retaining its inert type for untrusted uploads.
+    if (access.localBlob) {
+      const blob = access.localBlob;
+      if (!blob.size) throw new Error('The original file was empty. Nothing was saved.');
+      if (blob.size > maxBytes)
+        throw new Error('This original exceeds the available download size budget. Use Open file to access it.');
+      return { ok: true, name, blob, generated: access.generated === true };
+    }
     const response = await dependencies.fetch.call(globalThis, access.url, {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
@@ -61,9 +73,6 @@ export async function readStoredFile(
     }
     if (!size) throw new Error('The original file was empty. Nothing was saved.');
     check();
-    const name = (access.fileName || record.fileName || record.title || 'document')
-      .replace(/[\\/:*?"<>|]/g, '-')
-      .slice(0, 180);
     return {
       ok: true,
       name,

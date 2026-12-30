@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { registerOfflineRuntime, resetOfflineRuntime, urlCarriesAuthCallback } from '../src/lib/offlineRuntime.js';
 
 /*
@@ -265,4 +267,176 @@ test('a URL still carrying the callback is exempt however long it has been', asy
   } finally {
     uninstallBrowser();
   }
+});
+
+// Execute the shipped worker, including its fetch listener. The synthetic origin
+// and in-memory Cache API keep both the network and customer storage out of scope.
+const workerSource = readFileSync('public/xbar-service-worker.js', 'utf8');
+const chunkUrl = 'https://xbar.test/assets/Reports-Dy9_r3Aj.js';
+const script = () =>
+  new Response('export default 42', { headers: { 'content-type': 'text/javascript; charset=UTF-8' } });
+const offline = new TypeError('No connection');
+
+function installWorker(cacheUnavailable = false) {
+  type WorkerEvent = {
+    request: Request;
+    respondWith: (response: Promise<Response>) => void;
+    waitUntil: (pending: Promise<unknown>) => void;
+  };
+  const handlers = new Map<string, (event: WorkerEvent) => void>();
+  const entries = new Map<string, Response>();
+  const match = async (request: Request) => entries.get(request.url)?.clone();
+  const cache = {
+    match,
+    put: async (request: Request, response: Response) => entries.set(request.url, response),
+  };
+  let forced = false;
+  let claimed = false;
+  const calls: string[] = [];
+  const responses: (Response | Error)[] = [];
+  runInNewContext(workerSource, {
+    URL,
+    Response,
+    self: {
+      location: new URL('https://xbar.test/'),
+      addEventListener: handlers.set.bind(handlers),
+      skipWaiting: async () => (forced = true),
+      clients: { claim: async () => (claimed = true) },
+    },
+    caches: {
+      match,
+      open: () => {
+        if (cacheUnavailable) throw new Error('Cache storage disabled');
+        return Promise.resolve(cache);
+      },
+      keys: async () => [],
+    },
+    fetch: async (request: Request) => {
+      calls.push(request.url);
+      const response = responses.shift();
+      if (response instanceof Error) throw response;
+      return response ?? new Response('unexpected request', { status: 418 });
+    },
+  });
+  async function dispatch(type: string, request = new Request(chunkUrl)) {
+    const writes: Promise<unknown>[] = [];
+    let result: Promise<Response> | undefined;
+    handlers.get(type)?.({
+      request,
+      respondWith: (promise) => (result = promise),
+      waitUntil: (promise) => writes.push(promise),
+    });
+    const response = await result;
+    await Promise.all(writes);
+    return response;
+  }
+  return { calls, entries, responses, dispatch, forced: () => forced, claimed: () => claimed };
+}
+
+test('first activation claims the page but an update waits for existing clients to close', async () => {
+  const worker = installWorker();
+  await worker.dispatch('install');
+  assert.equal(worker.forced(), false);
+  await worker.dispatch('activate');
+  assert.equal(worker.claimed(), true);
+});
+
+test('cold fingerprinted modules and styles retry a transient failure once and cache the valid response', async () => {
+  for (const [url, mime] of [
+    [chunkUrl, 'application/javascript'],
+    [chunkUrl.replace('.js', '.css'), 'text/css'],
+  ]) {
+    for (const failure of [offline, new Response(null, { status: 503 })]) {
+      const worker = installWorker();
+      worker.responses.push(failure, new Response('valid', { headers: { 'content-type': mime } }));
+      const result = await worker.dispatch('fetch', new Request(url));
+      assert.equal(await result?.text(), 'valid');
+      assert.deepEqual(worker.calls, [url, url]);
+      assert.equal(await worker.entries.get(url)?.text(), 'valid');
+    }
+  }
+});
+
+test('an exact cached chunk survives a stale deployment, HTML fallback and transient outages', async () => {
+  const worker = installWorker();
+  worker.responses.push(script());
+  await worker.dispatch('fetch');
+  for (const outage of [
+    [new Response(null, { status: 404 })],
+    [new Response('<html>', { headers: { 'content-type': 'text/html' } })],
+    [offline, offline],
+    [new Response(null, { status: 502 }), new Response(null, { status: 503 })],
+  ]) {
+    worker.responses.push(...outage);
+    const response = await worker.dispatch('fetch');
+    assert.equal(await response?.text(), 'export default 42');
+    assert.equal(await worker.entries.get(chunkUrl)?.clone().text(), 'export default 42');
+  }
+  assert.equal(worker.calls.length, 7);
+});
+
+test('an HTML fallback cannot become a module, even if the previous worker cached it', async () => {
+  const worker = installWorker();
+  const html = new Response('<html>not a script</html>', { headers: { 'content-type': 'text/html' } });
+  worker.responses.push(html.clone());
+  assert.equal((await worker.dispatch('fetch'))?.ok, false);
+  assert.equal(worker.entries.has(chunkUrl), false);
+  worker.entries.set(chunkUrl, html);
+  worker.entries.set(chunkUrl.replace('Dy9_r3Aj', 'UT8Kf3A4'), script());
+  worker.responses.push(offline, offline);
+  assert.equal((await worker.dispatch('fetch'))?.ok, false);
+  assert.equal(worker.calls.length, 3);
+});
+
+test('a cached module cannot conceal access denials or substitute for a different fingerprint', async () => {
+  const worker = installWorker();
+  worker.entries.set(chunkUrl, script());
+  for (const status of [401, 403, 429]) {
+    worker.responses.push(new Response(null, { status }));
+    assert.equal((await worker.dispatch('fetch'))?.status, status);
+  }
+  assert.equal(worker.calls.length, 3);
+  worker.responses.push(offline, offline);
+  assert.equal((await worker.dispatch('fetch', new Request(chunkUrl.replace('Dy9_r3Aj', 'UT8Kf3A4'))))?.ok, false);
+});
+
+test('a failing Cache API cannot block a valid import or manufacture a successful fallback', async () => {
+  const worker = installWorker(true);
+  worker.responses.push(script(), offline, offline);
+  assert.equal(await (await worker.dispatch('fetch'))?.text(), 'export default 42');
+  assert.equal((await worker.dispatch('fetch'))?.ok, false);
+  assert.deepEqual(worker.calls, [chunkUrl, chunkUrl, chunkUrl]);
+});
+
+test('a failed retry that reaches a login or denial is never concealed by the cache', async () => {
+  const worker = installWorker();
+  const good = script();
+  worker.entries.set(chunkUrl, good);
+  const login = new Response('<html>sign in</html>', { headers: { 'content-type': 'text/html' } });
+  Object.defineProperty(login, 'redirected', { value: true });
+  const denied = new Response(null, { status: 403 });
+  worker.responses.push(offline, denied, offline, login);
+  assert.equal(await worker.dispatch('fetch'), denied);
+  assert.equal(await worker.dispatch('fetch'), login);
+  assert.equal(worker.entries.get(chunkUrl), good);
+});
+
+test('the asset recovery path ignores external resources, mutations, records and auth callbacks', async () => {
+  const worker = installWorker();
+  for (const request of [
+    new Request(chunkUrl.replace('xbar.test', 'other.test')),
+    new Request(chunkUrl, { method: 'POST' }),
+    new Request(chunkUrl, { headers: { Authorization: 'Bearer test' } }),
+    new Request(chunkUrl, { headers: { Range: 'bytes=0-99' } }),
+    new Request('https://xbar.test/api/records'),
+    new Request('https://xbar.test/app/login?code=test'),
+  ]) {
+    assert.equal(await worker.dispatch('fetch', request), undefined);
+  }
+  const nav = new Request('https://xbar.test/app/reset-password?code=test');
+  Object.defineProperty(nav, 'mode', { value: 'navigate' });
+  worker.responses.push(new Response(null, { status: 503 }));
+  assert.equal((await worker.dispatch('fetch', nav))?.status, 503);
+  assert.deepEqual(worker.calls, [nav.url]);
+  assert.equal(worker.entries.size, 0);
 });

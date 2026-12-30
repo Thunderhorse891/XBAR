@@ -50,7 +50,6 @@ export default function Equipment() {
       <PageHead
         eyebrow="Records"
         title="Equipment & Maintenance"
-        subtitle="Trucks, trailers, tractors, gates, troughs, and tools — status, service, and open work orders."
         actions={
           <>
             <ActionButton variant="primary" icon={<Plus size={15} />} onClick={addEquipment} disabled={!canManage}>

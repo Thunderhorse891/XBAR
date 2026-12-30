@@ -1105,6 +1105,9 @@ function hookPageUnload() {
 
 export interface LocalFileHandle {
   url: string;
+  /** The same authorized, inline-safe or retyped inert bytes behind the URL. */
+  blob: Blob;
+  generated: boolean;
   name: string;
   type: string;
   size: number;
@@ -1208,6 +1211,8 @@ export async function openLocalFile(key: string, workspaceId: string): Promise<L
 
   return {
     url,
+    blob,
+    generated: entry.generated === true,
     name: entry.name,
     type: entry.type,
     size: entry.size,

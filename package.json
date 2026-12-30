@@ -116,7 +116,7 @@
   },
   "overrides": {
     "@capacitor/cli@8.5.1": {
-      "tar": "8.0.5"
+      "tar": "8.2.3"
     },
     "xcode@3.0.1": {
       "uuid": "11.1.1"

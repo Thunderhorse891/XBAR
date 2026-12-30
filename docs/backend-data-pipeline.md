@@ -201,16 +201,23 @@ Template/tier matrix (5 per tier, higher tiers include lower):
   "buyerName": "John Smith", // optional
   "buyerEmail": "john@example.com", // optional: emails the signed link
   "watermarkText": "", // default: "Copy for <buyer> - <date>"
-  "documentIds": [], // optional subset; default: all stored docs
+  "documentIds": ["doc-123"], // explicitly selected, distinct approved records
 }
 ```
 
-Assembles: generated cover sheet (horse summary, registration #, latest
-Coggins date, document index) + every attached PDF (merged page-by-page) +
-JPEG/PNG scans (one page each); non-embeddable files are listed on an
-appendix page. A diagonal watermark is stamped on every page. The packet is
-stored in the private `sale-packets` bucket, recorded in `sale_packets`, and
-returned as `{ packetId, downloadUrl (1h), includedDocumentIds, emailed }`.
+Include the selected record IDs. Empty or invalid lists fail before any
+file download. Only a horse with no documents supports an omitted list
+for a legacy cover-only request.
+
+The PDF contains a horse summary, registration number, the latest Coggins
+date from the attached documents, an index and watermarked originals.
+The service lists omitted records separately. A direct email request stops
+if any selected record is unavailable. If no selected file is
+available or a downloaded PDF, JPEG or PNG cannot be embedded, generation
+stops before a packet is saved. A successful packet is stored in the
+private `sale-packets` bucket and recorded in `sale_packets`. The response
+includes `packetId`, a 72-hour `downloadUrl`, `includedDocumentIds`,
+`unavailableDocuments` and `emailed`.
 
 `GET /api/sale-packets?workspaceId=…[&horseId=…]` lists packets with fresh
 signed URLs.
@@ -262,7 +269,7 @@ consumes `workspace_subscription_profiles`:
    the daily cron emails it when it comes within 7 days.
 4. All three documents are attached to Spirit (`documents.horse_id`).
 5. Owner generates a Bill of Sale via `generate-from-template` (Starter plan
-   includes it), then POSTs `/api/sale-packets` with the buyer's name →
+   includes it), then POSTs `/api/sale-packets` with the buyer's name and selected record IDs →
    watermarked PDF bundle, signed download link, optional buyer email.
 
 Covered by `tests/api/documentPipeline.test.mjs` (extraction, merging,

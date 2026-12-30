@@ -107,3 +107,25 @@ test.describe('screen recovery without cached assets', () => {
     });
   }
 });
+
+test.describe('installed screen failure', () => {
+  test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+
+  test('an offline phone can wait and return home without reopening the broken route', async ({ page, context }) => {
+    await completeLocalOnboarding(page);
+    await page.route('**/assets/Subscriptions-*.js', (route) => route.abort('failed'));
+    await goToRoute(page, '/app/billing');
+    await expect(page.getByRole('heading', { name: 'This screen could not load' })).toBeVisible();
+    await context.setOffline(true);
+    const reload = page.getByRole('button', { name: 'Reload app' });
+    await expect(reload).toBeDisabled();
+    await expect(page.getByText('Reconnect to the internet to reload.')).toBeVisible();
+    await context.setOffline(false);
+    await expect(reload).toBeEnabled();
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.getByRole('link', { name: 'Open Home' }).click();
+    await expect(page).toHaveURL(/\/app\/?$/);
+    await expect(page.getByRole('heading', { name: /Primary Ranch/i }).first()).toBeVisible();
+  });
+});

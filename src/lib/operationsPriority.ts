@@ -90,7 +90,7 @@ export function buildOperationsPriorities(input: PriorityInput, now = new Date()
           horseName: gap.horseName,
           dueDate: gap.dueDate,
           detail: gap.reasons.slice(0, 3).join(', '),
-          route: '/ownership',
+          route: '/ownership?horse=' + encodeURIComponent(gap.horseId),
         },
         now,
         14,
@@ -107,11 +107,11 @@ export function buildOperationsPriorities(input: PriorityInput, now = new Date()
             title: document.title,
             horseId: document.horseId,
             horseName: document.entities.horseName,
-            dueDate: document.uploadedAt,
+            // Receipt time is evidence of intake, not a review deadline.
             detail: document.horseId
               ? 'Approve or archive this matched file.'
               : 'Assign this file to a horse before it becomes trusted record proof.',
-            route: '/documents',
+            route: '/documents?stage=Review&document=' + encodeURIComponent(document.id),
           },
           now,
           document.state === 'Needs Review' ? 6 : 0,
@@ -138,7 +138,7 @@ export function buildOperationsPriorities(input: PriorityInput, now = new Date()
             title: `${lead.name} follow-up`,
             horseId: lead.horseId,
             horseName,
-            dueDate: lead.nextFollowUp ?? lead.lastTouch,
+            dueDate: lead.nextFollowUp,
             detail: `${horseName ?? 'Horse pending'} | ${lead.channel} | ${lead.stage}`,
             route: buyerFollowUpPath(lead.id),
           },

@@ -1,3 +1,5 @@
+import { documentShareStatus } from '../features/documents/review.js';
+import { PacketSourceError } from './salePacketGuidance.js';
 import { assessOwnershipDocument, isOwnershipProofReviewed } from './ownershipDocumentReview.js';
 import { buildBuyerPacketReleaseGate } from './buyerPacketReleaseGate.js';
 import { toPublicPassport } from './buyerSafePassport.js';
@@ -123,16 +125,39 @@ export function getBuyerSafePacketDocuments(documents: DocumentRecord[], horseId
       .filter(
         (record) => record.horseId === horseId && record.state === 'Ready' && isBuyerSafeDocumentType(record.type),
       )
+      .filter((record) => documentShareStatus(record) === 'Ready to Share')
       .map((record) => ({
         id: record.id,
         title: record.title,
         type: record.type,
         uploadedAt: record.uploadedAt,
-        summary: record.summary,
+        // Selecting an original does not approve the workspace's free-text notes.
+        summary: '',
         confidence: record.confidence,
         buyerSafe: isBuyerSafeDocumentType(record.type),
       }))
   );
+}
+
+// The saved original and its seal must describe the same set of files as
+// the PDF. A selected but unreadable source belongs in omissions only.
+function includedPacketDocuments(
+  params: Pick<PacketCredentialParams, 'horse' | 'documents' | 'selectedDocumentIds' | 'attachments'>,
+) {
+  const selected = new Set(params.selectedDocumentIds);
+  const eligible = getBuyerSafePacketDocuments(params.documents, params.horse.id).filter((doc) => selected.has(doc.id));
+  if (!params.attachments) return eligible; // Metadata-only credential for a recorded build.
+  const attached = new Set(params.attachments.map((file) => file.id));
+  if (selected.size && !attached.size)
+    throw new PacketSourceError('None of the selected originals could be read on this device.');
+  const included = eligible.filter((doc) => attached.has(doc.id));
+  if (
+    attached.size !== params.attachments.length ||
+    included.length !== attached.size ||
+    new Set(included.map((doc) => doc.id)).size !== attached.size
+  )
+    throw new PacketSourceError('The attached files no longer match the approved selection.');
+  return included;
 }
 
 /**
@@ -249,8 +274,7 @@ export function buildPacketCredential(
   seller = resolveSealedSeller(params.workspaceProfile, params.horse),
 ): SaleCredential {
   const now = params.now ?? new Date();
-  const buyerSafeDocs = getBuyerSafePacketDocuments(params.documents, params.horse.id);
-  const selectedDocs = buyerSafeDocs.filter((record) => params.selectedDocumentIds.includes(record.id));
+  const selectedDocs = includedPacketDocuments(params);
   const passport = toPublicPassport(params.horse);
   const verifiedProofs = (params.ownershipRecord?.proofRequirements ?? [])
     .filter(
@@ -352,8 +376,7 @@ export function buildLocalSalePacket(params: {
     documents: params.documents,
     ownershipRecord: params.ownershipRecord,
   });
-  const buyerSafeDocs = getBuyerSafePacketDocuments(params.documents, params.horse.id);
-  const selectedDocs = buyerSafeDocs.filter((record) => params.selectedDocumentIds.includes(record.id));
+  const selectedDocs = includedPacketDocuments({ ...params, attachments: params.attachments ?? [] });
 
   // Verifiable Sale Credential — sealed from the same inputs this packet renders.
   // Built once, then rendered from AND sealed from. Not two derivations that

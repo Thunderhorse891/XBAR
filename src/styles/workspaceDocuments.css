@@ -236,3 +236,55 @@
   outline-offset: -2px;
   background: var(--xb-frost);
 }
+
+/* Keep the source value and the consequence of applying it visually distinct. */
+.xb-documents .cd-detail .cd-facts > p {
+  margin: 6px 0 14px;
+  line-height: 1.45;
+  color: var(--xb-muted);
+}
+.xb-documents .cd-detail .cd-facts dd {
+  font-size: 1rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.xb-documents .cd-detail .cd-facts dd small {
+  display: block;
+  margin-top: 3px;
+  font: 500 0.875rem/1.35 var(--cat-sans);
+  color: var(--xb-muted);
+  letter-spacing: normal;
+}
+.xb-documents .cd-detail .cd-facts dd small[data-fill] {
+  color: var(--xb-brand);
+  font-weight: 650;
+}
+.xb-documents .cd-assignment .cd-portrait {
+  border-radius: 10px;
+  height: 56px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.catalog .cd-camera,
+.catalog .cd-detail .cd-full {
+  min-height: 48px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font: 700 1rem/1.35 var(--cat-sans);
+}
+.catalog .cd-camera {
+  background: var(--xb-soft);
+  color: var(--xb-brand);
+  border: 1px solid var(--xb-line);
+  border-radius: var(--cat-radius);
+}
+.xb-documents .cd-detail .cd-actions {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.xb-documents .cd-detail .cd-actions .cat-btn {
+  min-height: 44px;
+  flex: auto;
+}

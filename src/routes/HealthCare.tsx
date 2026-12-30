@@ -116,7 +116,7 @@ export default function HealthCare() {
         <PageHead
           eyebrow="Care"
           title="Health & Care"
-          subtitle="Check Coggins, wormer and dental records. Review means a date is missing or unconfirmed."
+          subtitle="Review means a missing or unconfirmed date."
           actions={
             <ActionButton variant="primary" icon={<Plus size={15} />} onClick={() => navigate('/horses?new=1')}>
               Add Horse
@@ -146,7 +146,7 @@ export default function HealthCare() {
       <PageHead
         eyebrow="Care"
         title="Health & Care"
-        subtitle="Check Coggins, wormer and dental records. Review means a date is missing or unconfirmed."
+        subtitle="Review means a missing or unconfirmed date."
         actions={
           <>
             <ActionButton onClick={() => navigate('/medical')}>Open health records</ActionButton>

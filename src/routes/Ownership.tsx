@@ -38,6 +38,7 @@ import {
 } from '@/features/ownership/selectors';
 import type { OwnerRegistryRow, RelationshipRow } from '@/features/ownership/types';
 import './ownershipExperience.css';
+import '@/styles/settingsActions.css';
 
 type MenuState =
   | { type: 'record'; recordId: string; x: number; y: number }
@@ -141,6 +142,7 @@ export default function Ownership() {
 
   const [searchParams] = useSearchParams();
   const requestedHorseId = searchParams.get('horse') ?? '';
+  const fromReminders = searchParams.get('from') === 'reminders';
   const requestedHorse = horses.find((horse) => horse.id === requestedHorseId);
   const [selectedRecordId, setSelectedRecordId] = useState(initialOwnershipRecordId(records, requestedHorseId));
   const [reviewTarget, setReviewTarget] = useState<{
@@ -179,7 +181,8 @@ export default function Ownership() {
     : 0;
   const remainingShare = Math.max(0, 100 - selectedHorseTotalShare);
 
-  const requestedRecordId = records.find((record) => record.horseId === requestedHorseId)?.id;
+  const requestedRecord = records.find((record) => record.horseId === requestedHorseId);
+  const requestedRecordId = requestedRecord?.id;
   useEffect(() => {
     if (requestedHorseId) setSelectedRecordId(requestedRecordId ?? '');
   }, [requestedHorseId, requestedRecordId]);
@@ -250,8 +253,9 @@ export default function Ownership() {
         );
       })[0]
     : undefined;
-  const worstHorse = horses.find((horse) => horse.id === worstRecord?.horseId);
-  const worstName = worstHorse?.name ?? worstRecord?.legalOwner ?? '';
+  const reviewRecord = requestedHorseId ? requestedRecord : worstRecord;
+  const reviewHorse = horses.find((horse) => horse.id === reviewRecord?.horseId);
+  const reviewName = reviewHorse?.name ?? reviewRecord?.legalOwner ?? '';
 
   const heroRisks = useMemo(() => {
     const risks: { label: string; severity: 'amber' | 'rose' }[] = [];
@@ -574,7 +578,11 @@ export default function Ownership() {
 
   return (
     <div className="ownership-ops">
-      {requestedHorseId && horses.some((horse) => horse.id === requestedHorseId) ? (
+      {fromReminders ? (
+        <button className="button button--ghost" type="button" onClick={() => navigate('/reminders')}>
+          Back to reminders
+        </button>
+      ) : requestedHorse ? (
         <button
           className="button button--ghost"
           onClick={() => navigate(`/sale-packets?horse=${encodeURIComponent(requestedHorseId)}&resume=1`)}
@@ -587,7 +595,7 @@ export default function Ownership() {
         entity="Ownership & Transfers"
         variant="split"
         status={heroStatus}
-        summary="Track the source documents and human review for each transfer. Clear status requires completed records."
+        summary="Review all required records before marking a transfer Clear."
         evidence={[
           { label: 'Records', value: `${records.length}` },
           { label: 'Sources reviewed', value: `${proofTotals.verified} / ${proofTotals.total}` },
@@ -596,19 +604,28 @@ export default function Ownership() {
         ]}
         risks={heroRisks}
         nextAction={
-          worstRecord
+          reviewRecord
             ? {
-                label: `Open transfer workspace for ${worstName}`,
-                onClick: () => selectRecordAndScroll(worstRecord.id),
+                label: `Review transfer for ${reviewName}`,
+                onClick: () => selectRecordAndScroll(reviewRecord.id),
               }
-            : { label: 'Open transfer workspace', disabledReason: 'No ownership records yet — add a horse first.' }
+            : {
+                label: 'Review transfer',
+                disabledReason: requestedHorse ? 'No transfer record for this horse.' : 'Add a horse first.',
+              }
         }
-        secondaryActions={[
-          ...(worstRecord && heroRisks.length
-            ? [{ label: `Review ${worstName}`, onClick: () => selectRecordAndScroll(worstRecord.id) }]
-            : []),
-          ...(canUploadDocuments ? [{ label: 'Go to document intake', to: '/documents?upload=1' }] : []),
-        ]}
+        secondaryActions={
+          canUploadDocuments
+            ? [
+                {
+                  label: 'Upload documents',
+                  to: requestedHorse
+                    ? `/documents?upload=1&horse=${encodeURIComponent(requestedHorse.id)}`
+                    : '/documents?upload=1',
+                },
+              ]
+            : []
+        }
       />
 
       <div className="ownership-workspace ownership-workspace--main">
@@ -619,8 +636,7 @@ export default function Ownership() {
         >
           <div className="ownership-section-heading">
             <div>
-              <span className="section-eyebrow">Registry</span>
-              <h2>Horse to owner relationships</h2>
+              <h2>Horses and owners</h2>
             </div>
             <Pill tone={filteredRows.length ? 'blue' : 'slate'}>{filteredRows.length} shown</Pill>
           </div>
@@ -628,11 +644,7 @@ export default function Ownership() {
           <div className="ownership-toolbar">
             <label className="ownership-search">
               <span className="sr-only">Search ownership records</span>
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search horse, owner, contact, document gap..."
-              />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Horse or owner" />
             </label>
             <select
               value={statusFilter}
@@ -659,8 +671,8 @@ export default function Ownership() {
           </div>
 
           {filteredRows.length ? (
-            <div className="ownership-table" role="table" aria-label="Horse ownership relationships">
-              <div className="ownership-table__head" role="row">
+            <div className="ownership-table" role="list" aria-label="Horse ownership relationships">
+              <div className="ownership-table__head" aria-hidden="true">
                 <span>Horse</span>
                 <span>Current owner</span>
                 <span>Share</span>
@@ -672,7 +684,7 @@ export default function Ownership() {
                 const requirements = rowRecord?.proofRequirements ?? [];
                 const verifiedCount = requirements.filter((requirement) => requirement.status === 'verified').length;
                 return (
-                  <div key={row.horse.id} className="ownership-row-shell" role="row">
+                  <div key={row.horse.id} className="ownership-row-shell" role="listitem">
                     <button
                       type="button"
                       className={`ownership-row${row.record?.id === selectedRecord?.id ? ' ownership-row--selected' : ''}`}

@@ -1,3 +1,4 @@
+import { ledgerDay, validSettlementHistory } from '../lib/ranchLedger.js';
 import {
   expenseReceiptsSeed,
   ownershipSeed,
@@ -379,6 +380,7 @@ export function createExpenseReceiptRecord(
     vendor: input.vendor.trim(),
     amount: Number(input.amount),
     receiptDate: input.receiptDate,
+    ...(input.billDueOn ? { billDueOn: input.billDueOn } : {}),
     // Validation refuses half a pair, so both are present or neither is.
     ...(input.quantity !== undefined && input.unit?.trim()
       ? { quantity: Number(input.quantity), unit: input.unit.trim() }
@@ -1691,6 +1693,14 @@ export function canRestorePersistedState(raw: unknown): boolean {
 
     for (const entry of entries as unknown[]) {
       const record = entry as Record<string, unknown>;
+      if (collection === 'expenseReceipts' && record.billDueOn !== undefined && !ledgerDay(record.billDueOn))
+        return false;
+      if (
+        (collection === 'expenseReceipts' || collection === 'salesLeads') &&
+        record.paymentHistory !== undefined &&
+        !validSettlementHistory(record.paymentHistory)
+      )
+        return false;
       for (const nested of shape.objects ?? []) {
         const value = valueAtPath(record, nested);
         if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

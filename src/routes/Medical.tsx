@@ -1,5 +1,7 @@
+import { useTimelineWrite } from '@/features/health/useTimelineWrite';
 import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { BriefingRecord } from '@/components/BriefingRecord';
 import { CommandBrief } from '@/components/CommandBrief';
 import { ConfirmActionDialog } from '@/components/ConfirmActionDialog';
 import { ContextMenu } from '@/components/ContextMenu';
@@ -15,9 +17,13 @@ import type { MedicalEventType } from '@/types/xbar';
 import { medicalEventTypes } from '@/features/health/constants';
 
 export default function Medical() {
+  const [params] = useSearchParams();
+  return params.has('event') ? <BriefingRecord section="medical" /> : <MedicalWorkspace />;
+}
+function MedicalWorkspace() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const horses = useXbarStore((state) => state.horses);
+  const horses = useXbarStore((state) => state.horses).filter((horse) => !horse.archive);
   const documents = useXbarStore((state) => state.documents);
   const ranchAssets = useXbarStore((state) => state.ranchAssets);
   const addMedicalEvent = useXbarStore((state) => state.addMedicalEvent);
@@ -72,6 +78,31 @@ export default function Medical() {
   );
   const [completionState, setCompletionState] = useState<'completed' | 'planned'>('completed');
   const [eventError, setEventError] = useState('');
+  const { saving, write } = useTimelineWrite('medicalTimeline');
+  const drafts = useRef(
+    new Map<
+      string,
+      {
+        eventTitle: string;
+        eventBody: string;
+        eventDate: string;
+        eventType: MedicalEventType;
+        completionState: 'completed' | 'planned';
+      }
+    >(),
+  );
+  function selectHorse(horseId: string) {
+    if (saving || horseId === selectedHorseId) return;
+    drafts.current.set(selectedHorseId, { eventTitle, eventBody, eventDate, eventType, completionState });
+    const draft = drafts.current.get(horseId);
+    setEventBody(draft?.eventBody ?? '');
+    setEventDate(draft?.eventDate ?? localIsoDate());
+    setEventError('');
+    setEventTitle(draft?.eventTitle ?? 'Vet follow-up');
+    setCompletionState(draft?.completionState ?? 'completed');
+    setEventType(draft?.eventType ?? 'Vet visit');
+    setSelectedHorseId(horseId);
+  }
   const [timelineQuery, setTimelineQuery] = useState('');
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ title: '', body: '', date: '' });
@@ -168,7 +199,7 @@ export default function Medical() {
           {
             id: 'prepare-event',
             label: 'Add care event',
-            onSelect: () => setSelectedHorseId(menuHorse.id),
+            onSelect: () => selectHorse(menuHorse.id),
           },
         ]
       : [];
@@ -321,8 +352,8 @@ export default function Medical() {
               <select
                 className="field-input"
                 value={selectedHorseId}
-                onChange={(event) => setSelectedHorseId(event.target.value)}
-                disabled={!canManageMedical}
+                onChange={(event) => selectHorse(event.target.value)}
+                disabled={!canManageMedical || saving}
               >
                 {horses.map((horse) => (
                   <option key={horse.id} value={horse.id}>
@@ -338,7 +369,7 @@ export default function Medical() {
                 type="date"
                 value={eventDate}
                 onChange={(event) => setEventDate(event.target.value)}
-                disabled={!canManageMedical}
+                disabled={!canManageMedical || saving}
               />
             </label>
             <label className="field-stack">
@@ -350,7 +381,7 @@ export default function Medical() {
                   setEventType(event.target.value as MedicalEventType);
                   setEventError('');
                 }}
-                disabled={!canManageMedical}
+                disabled={!canManageMedical || saving}
               >
                 {medicalEventTypes.map((type) => (
                   <option key={type} value={type}>
@@ -365,7 +396,7 @@ export default function Medical() {
                 className="field-select"
                 value={completionState}
                 onChange={(event) => setCompletionState(event.target.value as 'planned' | 'completed')}
-                disabled={!canManageMedical}
+                disabled={!canManageMedical || saving}
               >
                 <option value="completed">Completed</option>
                 <option value="planned">Planned</option>
@@ -380,7 +411,7 @@ export default function Medical() {
                   setEventTitle(event.target.value);
                   setEventError('');
                 }}
-                disabled={!canManageMedical}
+                disabled={!canManageMedical || saving}
               />
             </label>
             <label className="field-stack field-stack--wide">
@@ -393,42 +424,38 @@ export default function Medical() {
                   setEventBody(event.target.value);
                   setEventError('');
                 }}
-                disabled={!canManageMedical}
+                disabled={!canManageMedical || saving}
               />
             </label>
           </div>
+          {saving && <div role="status">Saving on this device…</div>}{' '}
           {eventError ? <div className="field-error">{eventError}</div> : null}
           <div className="inline-actions">
             <button
               className="button button--primary button--compact"
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!selectedHorseId || !eventTitle.trim() || !eventBody.trim() || !eventDate.trim() || !eventType) {
                   setEventError('Horse, date, event type, title, and care note are required.');
                   return;
                 }
 
-                const result = addMedicalEvent(selectedHorseId, {
-                  title: eventTitle,
-                  body: eventBody,
-                  author: currentUserName,
-                  date: eventDate,
-                  type: eventType,
-                  completionState,
-                });
-
-                pushToast({
-                  title: result.ok ? 'Medical event added' : 'Medical event blocked',
-                  message: result.message,
-                  tone: result.ok ? 'success' : 'error',
-                });
-
-                if (result.ok) {
+                const added = await write(selectedHorseId, 'Medical event added', () =>
+                  addMedicalEvent(selectedHorseId, {
+                    title: eventTitle,
+                    body: eventBody,
+                    author: currentUserName,
+                    date: eventDate,
+                    type: eventType,
+                    completionState,
+                  }),
+                );
+                if (added) {
                   setEventBody('');
                   setEventError('');
                 }
               }}
-              disabled={!canManageMedical}
+              disabled={!canManageMedical || saving}
             >
               Save care event
             </button>
@@ -465,13 +492,15 @@ export default function Medical() {
                           className="button button--primary button--compact"
                           type="button"
                           onClick={() => {
-                            const result = updateMedicalEvent(event.horseId, event.id, {
-                              title: editForm.title,
-                              summary: editForm.body,
-                              date: editForm.date,
+                            void write(event.horseId, 'Care event updated', () =>
+                              updateMedicalEvent(event.horseId, event.id, {
+                                title: editForm.title,
+                                summary: editForm.body,
+                                date: editForm.date,
+                              }),
+                            ).then((ok) => {
+                              if (ok) setEditingEventId(null);
                             });
-                            if (result.ok) setEditingEventId(null);
-                            else pushToast({ title: 'Update blocked', message: result.message, tone: 'error' });
                           }}
                         >
                           Save
@@ -599,16 +628,12 @@ export default function Medical() {
                             <button
                               className="button button--ghost button--compact"
                               type="button"
+                              disabled={saving}
                               onClick={(click) => {
                                 click.stopPropagation();
-                                const result = updateMedicalEvent(event.horseId, event.id, {
-                                  completionState: 'completed',
-                                });
-                                pushToast({
-                                  title: result.ok ? 'Care confirmed completed' : 'Completion blocked',
-                                  message: result.message,
-                                  tone: result.ok ? 'success' : 'error',
-                                });
+                                void write(event.horseId, 'Care confirmed completed', () =>
+                                  updateMedicalEvent(event.horseId, event.id, { completionState: 'completed' }),
+                                );
                               }}
                               onKeyDown={(key) => key.stopPropagation()}
                             >

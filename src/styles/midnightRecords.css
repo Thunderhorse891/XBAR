@@ -176,3 +176,50 @@
     text-wrap: balance;
   }
 }
+
+@media screen {
+  .catalog .packet-studio .packet-history {
+    scroll-margin-block-start: 6rem;
+  }
+  .catalog .packet-studio .packet-saved > span {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    flex: 1 1 9rem;
+  }
+  .catalog .packet-studio .packet-saved small {
+    color: var(--cat-muted);
+    font-size: 0.875rem;
+  }
+  .catalog.packet-saved-view .packet-body > iframe {
+    display: block;
+    border: 0;
+    width: 100%;
+    height: 100%;
+    background: white;
+  }
+  .catalog.packet-saved-view .packet-body > .packet-warning {
+    margin: 16px;
+    display: grid;
+    justify-items: start;
+    gap: 14px;
+  }
+  .catalog.packet-saved-view .packet-footer p {
+    flex: 1 1 16rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media screen and (min-width: 620px) and (max-height: 500px) {
+  .catalog.packet-saved-view .packet-top {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    padding-block: 14px;
+  }
+  .catalog.packet-saved-view[role='dialog'] > button.absolute {
+    top: 8px;
+  }
+}

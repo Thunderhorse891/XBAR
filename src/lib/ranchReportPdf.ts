@@ -499,7 +499,7 @@ export async function renderReportPdf(
   if (closed.length) {
     newPage('Closed-sale results', 'Recorded deal values and costs / payment collection is separate');
     const disclaimerHeight = paragraph(
-      'These are agreed sale amounts less recorded costs, before overhead. Payment collection is not tracked. They do not establish cash received or settled profit. Unknown costs or sale prices remain unknown.',
+      'These are agreed sale amounts less recorded costs, before overhead. Payment collection is not tracked in this report. They do not establish cash received or settled profit. Unknown costs or sale prices remain unknown.',
       36,
       130,
       540,

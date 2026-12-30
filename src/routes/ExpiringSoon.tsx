@@ -54,7 +54,6 @@ export default function ExpiringSoon() {
     <PageHead
       eyebrow="Records"
       title="Expiring soon"
-      subtitle="Coggins, health certificates, insurance and contracts from your documents, sorted by what runs out first. This page only reads your documents — it never changes one."
       actions={
         <ActionButton variant="primary" icon={<Upload size={15} />} onClick={upload}>
           Upload renewal

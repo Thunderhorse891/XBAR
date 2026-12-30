@@ -68,7 +68,7 @@ export const revenuePlanMatrix: Record<SubscriptionTier, RevenuePlanProfile> = {
       {
         label: 'Financial intelligence',
         detail:
-          'Estimated margin per animal and agreed closed-sale values, with projected herd margins, underwater-price alerts, and cost analysis from recorded costs and offers. Payment collection is not tracked.',
+          'Estimated margin per animal and agreed closed-sale values, with projected herd margins, underwater-price alerts, and cost analysis from recorded costs and offers. Payment collection is not tracked in this estimate.',
       },
       {
         label: 'Inventory and supply control',

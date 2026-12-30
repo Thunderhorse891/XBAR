@@ -115,7 +115,7 @@
   width: 3px;
   height: 17px;
   border-radius: 5px;
-  background: linear-gradient(var(--xb-sky), var(--xb-blue));
+  background: var(--xb-blue);
 }
 .ranch-heading a,
 .ranch-heading button,
@@ -160,7 +160,16 @@
   bottom: 18%;
   width: 3px;
   border-radius: 6px;
-  background: linear-gradient(var(--xb-sky), var(--xb-blue));
+  background: var(--xb-blue);
+}
+.ranch-priority span,
+.ranch-heading h2,
+.ranch-tasks button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ranch-priority[data-urgency='urgent']::before {
+  background: var(--xb-brand);
 }
 .ranch-priority + .ranch-priority {
   margin-top: 8px;
@@ -190,7 +199,7 @@
 .ranch-priority small {
   display: block;
   margin: 3px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
   letter-spacing: -0.012em;
   color: var(--xb-muted);
@@ -446,7 +455,7 @@
   }
   .ranch-home .xb-packet {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 3;
     min-height: 138px;
   }
   .ranch-register {
@@ -455,7 +464,7 @@
   }
   .ranch-home .ranch-desk .ranch-actions {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 1;
   }
   .ranch-uploads {
     grid-column: 2;
@@ -472,9 +481,6 @@
   }
   .ranch-focus:has(details) > .ranch-priority {
     padding-block: 11px;
-  }
-  .ranch-register + .ranch-actions {
-    margin-top: 18px;
   }
   .ranch-focus summary {
     font-size: 13px;
@@ -509,4 +515,12 @@
   .ranch-priority {
     padding: 13px;
   }
+}
+.ranch-home .ranch-money-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 3px;
+  color: var(--xb-brand);
+  font: 700 0.9375rem/1.3 var(--cat-sans);
 }

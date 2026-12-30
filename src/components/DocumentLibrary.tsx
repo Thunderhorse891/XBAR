@@ -12,6 +12,7 @@ export function DocumentLibrary({
   onOpen,
   onDownload,
   onReview,
+  onDetails,
 }: {
   documents: DocumentRecord[];
   horses: HorseRecord[];
@@ -20,6 +21,7 @@ export function DocumentLibrary({
   onOpen: (document: DocumentRecord) => void;
   onDownload?: (document: DocumentRecord) => void;
   onReview: (document: DocumentRecord) => void;
+  onDetails?: (document: DocumentRecord) => void;
 }) {
   const [archived, setArchived] = useState(false);
   const activeCount = documents.filter((document) => document.state !== 'Archived').length;
@@ -87,6 +89,11 @@ export function DocumentLibrary({
                           Download original
                         </button>
                       ) : null}
+                      {document.state === 'Ready' && document.horseId && onDetails && (
+                        <button type="button" className="cat-btn" onClick={() => onDetails(document)}>
+                          Review horse details
+                        </button>
+                      )}
                       {!archived ? (
                         <button className="cat-btn" onClick={() => onReview(document)}>
                           {document.state === 'Ready'

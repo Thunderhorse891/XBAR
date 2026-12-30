@@ -86,7 +86,8 @@
     }
   }
 
-  .catalog.xb-night [data-workspace-view='/costs'] {
+  .catalog.xb-night [data-workspace-view='/costs'],
+  .catalog [data-workspace-view='/financials'] {
     --workspace-progress: var(--xb-sky);
     & .fin-hero {
       gap: 0;
@@ -140,7 +141,7 @@
       background: var(--xb-frost);
     }
     @media (max-width: 900px) {
-      & .xs-topbar__right {
+      &[data-workspace-view='/costs'] .xs-topbar__right {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         width: 100%;
@@ -226,17 +227,7 @@
     display: none;
   }
 
-  /* Preserve the light form and report bodies. Use the same introduction
-     across finance, account settings and the operations briefs. */
-  .catalog.xb-night
-    .xs-main
-    > .xs-page:is(
-      [data-workspace-view='/financials'],
-      [data-workspace-view='/settings'],
-      [data-workspace-view='/expenses'],
-      [data-workspace-view='/reports'],
-      [data-workspace-view='/breeding']
-    ) {
+  .catalog.xb-night .xs-main > .xs-page:not(.cat-work) {
     background: var(--xb-paper);
     --shadow-soft: none;
     & :is(.page-header, .command-brief, .ops-hero, .xs-page__head) {
@@ -281,16 +272,6 @@
       color: var(--xb-ink);
       background: var(--xb-soft);
       border-color: var(--xb-line);
-    }
-    & .ops-section-heading .section-eyebrow {
-      color: var(--xb-navy);
-    }
-    & .fin-stat--hero {
-      background: var(--xb-soft);
-    }
-    & .fin-stat__label,
-    & .fin-stat__sub {
-      opacity: 1;
     }
   }
 }
