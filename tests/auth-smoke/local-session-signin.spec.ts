@@ -22,7 +22,8 @@ for (const entry of ['settings', 'account menu']) {
     });
 
     await page.goto('/app/settings?section=cloud');
-    await expect(page.getByText("You are viewing this browser's saved workspace.", { exact: false })).toBeVisible();
+    await expect(page.getByText('These records are on this device.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in to your account', exact: true })).toBeVisible();
     if (entry === 'account menu') {
       await page.getByRole('button', { name: /^Account menu(?: · .+)?$/ }).click();
       await page.getByRole('menuitem', { name: 'Sign in', exact: true }).click();
