@@ -38,6 +38,26 @@ test('nowStamp is within a minute of now and sorts lexicographically', () => {
   assert.ok(earlier < stamp, 'lexicographic order must match chronological order (offerUpdatedAt sorts this way)');
 });
 
+test('calendar deadlines keep their printed day across time zones while actual instants stay local', () => {
+  const original = process.env.TZ;
+  try {
+    for (const zone of ['America/Chicago', 'America/Los_Angeles', 'UTC', 'Pacific/Kiritimati']) {
+      process.env.TZ = zone;
+      assert.equal(formatDateLabel('2027-01-12'), 'Jan 12, 2027', zone);
+      assert.equal(formatDateLabel('2026-03-08'), 'Mar 8, 2026', zone);
+      assert.equal(formatDateLabel('2026-11-01'), 'Nov 1, 2026', zone);
+      assert.equal(formatDateLabel('2028-02-29'), 'Feb 29, 2028', zone);
+      assert.equal(formatDateLabel('2027-02-29'), 'Not scheduled', zone);
+      const instant = '2027-01-12T00:15:00.000Z';
+      const local = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      assert.equal(formatDateLabel(instant), local.format(new Date(instant)), zone);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
 test('nowStamp round-trips through the display formatters as viewer-local time', () => {
   const stamp = nowStamp();
   assert.notEqual(formatDateTimeLabel(stamp), 'Not available');

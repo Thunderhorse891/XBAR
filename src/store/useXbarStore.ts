@@ -3113,7 +3113,8 @@ export const useXbarStore = create<XbarStore>()(
         set((state) => ({ auditEvents: [event, ...state.auditEvents].slice(0, 500) }));
       },
       linkOwnershipProof: (recordId, requirementId, documentId) => {
-        const deniedMessage = requireRoleCapability(get().currentRole, 'manageOwnership');
+        const deniedMessage =
+          requireRoleCapability(get().currentRole, 'manageOwnership') ?? workspaceEditContextError('manageOwnership');
         if (deniedMessage) return { ok: false, message: deniedMessage };
 
         const record = get().ownershipRecords.find((item) => item.id === recordId);
@@ -3762,6 +3763,10 @@ export const useXbarStore = create<XbarStore>()(
         return { ok: true, message: `${stake.name} removed from the ownership split.` };
       },
       ensureOwnershipRecord: (horseId) => {
+        const deniedMessage =
+          requireRoleCapability(get().currentRole, 'manageOwnership') ?? workspaceEditContextError('manageOwnership');
+        if (deniedMessage) return { ok: false, message: deniedMessage };
+
         const existing = get().ownershipRecords.find((r) => r.horseId === horseId);
         if (existing) {
           return { ok: true, message: 'Ownership record already exists.', recordId: existing.id };

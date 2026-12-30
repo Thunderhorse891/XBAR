@@ -1430,9 +1430,7 @@ test('a record that installs but crashes the route it lands on is refused', asyn
     'location.pasture',
     'location.stall',
     'sale.listingState',
-    // Printed into buyer-facing HTML — publicBuyerPacket.ts `row('Packet
-    // status', …)` and documentTemplateLibrary.ts `fieldRow` — through
-    // String(), so an object reaches the buyer as "[object Object]".
+    // The private breeding view compares this saved status to 'Ready'.
     'readiness.packetStatus',
   ]) {
     assert.match(shapeTable, new RegExp(`'${nested.replace('.', '\\.')}'`), `${nested} is read without a type check`);
@@ -1500,13 +1498,12 @@ test('a record that installs but crashes the route it lands on is refused', asyn
       /\{horse\.aqhaNumber \|\| horse\.registrationNumber \|\| 'Pending'\}/,
       'a bare React child, not a template string',
     );
-    // The profile's `{animal.readiness?.packetStatus ?? 'Review'}` row was
-    // replaced by the computed sale readiness card, so the reads that keep
-    // `readiness.packetStatus` required are the buyer-packet renders.
+    // Internal workflows still rely on the saved status even though the
+    // legacy buyer profile never prints it.
     assert.match(
-      await readFile('src/lib/publicBuyerPacket.ts', 'utf8'),
-      /row\('Packet status', params\.horse\.readiness\.packetStatus\)/,
-      'printed into the buyer packet through String()',
+      await readFile('src/routes/Breeding.tsx', 'utf8'),
+      /horse\.readiness\.packetStatus !== 'Ready'/,
+      'the private breeding view checks the recorded status',
     );
   }
 

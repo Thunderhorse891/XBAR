@@ -687,11 +687,12 @@ export default function Ownership() {
                   <div key={row.horse.id} className="ownership-row-shell" role="listitem">
                     <button
                       type="button"
+                      disabled={!row.record && !canManageOwnership}
                       className={`ownership-row${row.record?.id === selectedRecord?.id ? ' ownership-row--selected' : ''}`}
                       onClick={() => {
                         if (row.record) {
                           setSelectedRecordId(row.record.id);
-                        } else {
+                        } else if (canManageOwnership) {
                           const result = ensureOwnershipRecord(row.horse.id);
                           if (result.ok && result.recordId) {
                             setSelectedRecordId(result.recordId);
@@ -739,7 +740,7 @@ export default function Ownership() {
                         ) : (
                           <>
                             <strong>No record</strong>
-                            <small>Select to create one</small>
+                            <small>{canManageOwnership ? 'Select to create one' : 'Ask an admin to create one'}</small>
                           </>
                         )}
                       </span>
