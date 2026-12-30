@@ -10,7 +10,8 @@ import {
   computeStageCounts,
   stageFromParam,
 } from '../src/features/documents/pipeline.js';
-import type { DocumentRecord, IntakeBatch, OwnershipRecord } from '../src/types/xbar.js';
+import { buildDocumentTrustProfile } from '../src/lib/xbarPhaseTwo.js';
+import type { DocumentRecord, HorseRecord, IntakeBatch, OwnershipRecord } from '../src/types/xbar.js';
 
 const NOW = Date.parse('2026-07-01T12:00:00Z');
 
@@ -103,6 +104,35 @@ test('stage buckets partition documents by workflow state', () => {
     buckets.unmatchedDocuments.map((d) => d.id),
     ['doc-queued', 'doc-review', 'doc-ready-unattached', 'doc-dup'],
   );
+});
+
+test('stage readiness agrees with full trust profiles without ranking every horse per document', () => {
+  const horse = { id: 'h1', name: 'Copper Canyon', barnName: 'Copper', registrationNumber: '1234567' } as HorseRecord;
+  const ready = makeDocument({ id: 'ready', horseId: horse.id, state: 'Ready', entities: { horseName: horse.name } });
+  const documents = [
+    ready,
+    { ...ready, id: 'low', confidence: 0.3 },
+    { ...ready, id: 'duplicate', duplicateRisk: 'Possible Duplicate' as const },
+    { ...ready, id: 'held', state: 'Needs Review' as const },
+    { ...ready, id: 'archived', state: 'Archived' as const },
+  ];
+  const profiles = documents.map((doc) => buildDocumentTrustProfile(doc, [horse]));
+  assert.equal(profiles[0].candidateMatches[0]?.horseId, horse.id);
+  assert.deepEqual(
+    profiles.map((profile) => profile.readyForProfile),
+    [true, false, false, false, false],
+  );
+  // A deterministic work bound independent of wall time or CI machine speed.
+  let rosterReads = 0;
+  const observed = new Proxy(horse, {
+    get(target, key) {
+      rosterReads++;
+      return Reflect.get(target, key);
+    },
+  });
+  const buckets = computeStageBuckets(documents, [observed], [], NOW);
+  assert.deepEqual(buckets.buyerSafeDocuments, [ready]);
+  assert.equal(rosterReads, 0);
 });
 
 test('stale review counts only review-queue documents past the threshold', () => {

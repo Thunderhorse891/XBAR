@@ -125,9 +125,16 @@ test('Manual revenue updates replace totals, and paying one bill keeps one expen
   await expect(revenue).toContainText('$2,200.50');
   await expect(money.getByRole('button', { name: /Bills & receipts/ })).toContainText('$149.22');
   await revenue.click();
-  await money.locator('.fin-history:visible summary').click();
-  await expect(money.locator('.fin-history:visible')).toContainText('$1,500.25');
+  // WebKit retains layout boxes inside collapsed details. Check both histories
+  // by the records they belong to, independent of the other disclosure's state.
+  const saleHistory = money.locator('.fin-entry').filter({ hasText: 'AGREED' }).locator('.fin-history');
+  await saleHistory.getByText('Payment history', { exact: true }).click();
+  await expect(saleHistory.getByText(/\$1,500\.25/)).toBeVisible();
+  await expect(saleHistory.getByText(/\$2,200\.50/)).toBeVisible();
   await bills.click();
+  const billHistory = money.locator('.fin-entry').filter({ hasText: 'New hay' }).locator('.fin-history');
+  await billHistory.getByText('Payment history', { exact: true }).click();
+  await expect(billHistory.getByText(/\$109\.22/)).toBeVisible();
   await money.getByRole('button', { name: 'Reopen bill' }).click();
   await money.getByRole('button', { name: 'Confirm reopening' }).click();
   await expect(bills).toContainText('$109.22');

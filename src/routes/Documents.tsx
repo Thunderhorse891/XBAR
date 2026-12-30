@@ -24,6 +24,7 @@ import { documentDuplicateNeedsReview } from '@/lib/documentDuplicates';
 import { ContextMenu } from '@/components/ContextMenu';
 import { billingPath, billingPathForTier } from '@/lib/billingRoutes';
 import { openStoredFileInTab } from '@/lib/openStoredFile';
+import { localFilesMayBeTemporary } from '@/lib/localFileVault';
 import { hasStoredFile, storedFileLabel } from '@/lib/storedFiles';
 import { formatDateTimeLabel } from '@/lib/format';
 import { downloadLegalHtml, legalDocuments, openPrintableLegalDocument } from '@/lib/legalDocuments';
@@ -98,6 +99,7 @@ export default function Documents() {
   const pushToast = useUiStore((state) => state.pushToast);
   const canUploadDocuments = useCurrentRoleCapability('uploadDocuments');
   const canReviewDocuments = useCurrentRoleCapability('reviewDocuments');
+  const canManageOwnership = useCurrentRoleCapability('manageOwnership');
   // Applying OCR facts writes to the horse record (updateHorse → editHorse),
   // so the action needs edit rights, not just document review rights.
   const canEditHorses = useCurrentRoleCapability('editHorse');
@@ -234,6 +236,7 @@ export default function Documents() {
     next.delete('upload');
     next.delete('details');
     next.delete('document');
+    if (next.get('from') === 'search') next.delete('from');
     next.set('stage', stage);
     setSearchParams(next, { replace: true, preventScrollReset: true });
   };
@@ -775,19 +778,8 @@ export default function Documents() {
     });
   };
 
-  const handleLinkProof = (document: DocumentRecord) => {
-    if (!document.horseId) {
-      return;
-    }
-    let recordId = ownershipRecords.find((record) => record.horseId === document.horseId)?.id;
-    if (!recordId) {
-      const ensured = ensureOwnershipRecord(document.horseId);
-      if (!ensured.ok || !ensured.recordId) {
-        pushToast({ title: 'Ownership record blocked', message: ensured.message, tone: 'error' });
-        return;
-      }
-      recordId = ensured.recordId;
-    }
+  // Linking must never create a replacement if the displayed record disappeared.
+  const handleLinkProof = (recordId: string, document: DocumentRecord) => {
     const requirementId = proofSelections[document.id];
     if (!requirementId) {
       pushToast({
@@ -811,15 +803,22 @@ export default function Documents() {
   // Packet generation is the guided premium workflow (release gate, margin,
   // buyer capture, and buyer-folder logging) — see SalePacketWizard.
 
-  const shareGroups = horses
-    .map((horse) => ({
-      horse,
-      documents: readyDocuments.filter(
-        (document) => document.horseId === horse.id && documentShareStatus(document) === 'Ready to Share',
-      ),
-    }))
-    .filter((group) => group.documents.length > 0);
-  const unassignedReadyDocuments = readyDocuments.filter((document) => !document.horseId);
+  const shareGroups = useMemo(() => {
+    if (activeStage !== 'Share') return [];
+    const byHorse = new Map<string, DocumentRecord[]>();
+    for (const document of readyDocuments) {
+      if (!document.horseId || documentShareStatus(document) !== 'Ready to Share') continue;
+      const group = byHorse.get(document.horseId);
+      if (group) group.push(document);
+      else byHorse.set(document.horseId, [document]);
+    }
+    return horses.flatMap((horse) => {
+      const linked = byHorse.get(horse.id);
+      return linked ? [{ horse, documents: linked }] : [];
+    });
+  }, [activeStage, horses, readyDocuments]);
+  const unassignedReadyDocuments =
+    activeStage === 'Share' ? readyDocuments.filter((document) => !document.horseId) : [];
   const stages = PIPELINE_STAGES.map((stage) => ({
     ...stage,
     label: stage.id === 'Processing' ? 'Reading' : stage.label,
@@ -1312,12 +1311,18 @@ export default function Documents() {
               </span>
             ))}
             <span>{intakeOutcome.message}</span>
+            {localFilesMayBeTemporary() && receiptDocuments.some((record) => record.localFileKey) ? (
+              <span>Keep your original. This browser may clear local files when you close it.</span>
+            ) : null}
             {!intakeOutcome.ok ? <span>Your file selection is still here. Check it before retrying.</span> : null}
           </div>
         ) : null}
         {activeStage === 'Library' ? (
           <DocumentLibrary
-            currentId={selectedId}
+            currentId={searchParams.get('from') === 'search' ? (searchParams.get('document') ?? '') : selectedId}
+            onShowLibrary={
+              searchParams.get('from') === 'search' ? () => navigate('/documents?stage=Library') : undefined
+            }
             documents={scopedDocuments}
             horses={horses}
             openingDocumentId={openingDocumentId}
@@ -1710,8 +1715,11 @@ export default function Documents() {
         {activeStage === 'Proof' ? (
           <DocumentSection
             title="Ownership"
-            description="Attach approved documents to the horse ownership record."
-
+            description={
+              canManageOwnership
+                ? 'Attach approved documents to the horse ownership record.'
+                : 'Only an admin can create ownership records or link documents.'
+            }
             onContextMenu={(event) => openSurfaceMenu('proof', event)}
           >
             {proofDocuments.length ? (
@@ -1740,7 +1748,7 @@ export default function Documents() {
                           )}
                         </div>
                       </div>
-                      {record && normalized ? (
+                      {canManageOwnership && record && normalized ? (
                         <div className="inline-actions">
                           <label className="field-stack">
                             <span className="field-label">Use for ownership record</span>
@@ -1762,26 +1770,28 @@ export default function Documents() {
                           <button
                             className="cat-btn"
                             type="button"
-                            onClick={() => handleLinkProof(document)}
+                            onClick={() => handleLinkProof(record.id, document)}
                             disabled={!proofSelections[document.id]}
                           >
                             Link document
                           </button>
                         </div>
-                      ) : (
+                      ) : !record ? (
                         <div className="inline-actions">
                           <span className="stack-item__copy">
                             No ownership record exists for {horse?.name ?? 'this horse'} yet.
                           </span>
-                          <button
-                            className="cat-btn"
-                            type="button"
-                            onClick={() => document.horseId && handleCreateOwnershipRecord(document.horseId)}
-                          >
-                            Create ownership record
-                          </button>
+                          {canManageOwnership && (
+                            <button
+                              className="cat-btn"
+                              type="button"
+                              onClick={() => document.horseId && handleCreateOwnershipRecord(document.horseId)}
+                            >
+                              Create ownership record
+                            </button>
+                          )}
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   );
                 })}

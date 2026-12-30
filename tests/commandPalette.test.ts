@@ -81,6 +81,28 @@ test('people are derived and de-duplicated across horses and ownership records',
   assert.equal(dale?.path, '/ownership');
 });
 
+test('document results preserve the exact ID and never put titles in navigation URLs', () => {
+  const documents = ['Ready', 'Archived', 'Queued', 'Needs Review', 'Matched'].map((state, i) => ({
+    id: `doc/${i}?&horse=other+#`,
+    title: 'Same private certificate',
+    type: 'Registration',
+    state,
+  }));
+  const hits = searchCommandEntries(
+    buildCommandEntries(makeSources({ documents })),
+    'Same private certificate',
+  ).flatMap((group) => group.items);
+  assert.equal(hits.length, documents.length);
+  for (const document of documents) {
+    const hit = hits.find((item) => item.id === 'document-' + document.id);
+    assert.ok(hit);
+    const url = new URL(hit.path, 'https://example.test');
+    assert.equal(url.pathname, '/documents');
+    assert.deepEqual(Object.fromEntries(url.searchParams), { stage: 'Library', from: 'search', document: document.id });
+    assert.equal(url.hash, '');
+  }
+});
+
 test('an empty query opens to the navigation group only', () => {
   const groups = searchCommandEntries(buildCommandEntries(makeSources()), '   ');
   assert.equal(groups.length, 1);
