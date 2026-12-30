@@ -1,7 +1,7 @@
 import { isHorsePhotoAsset } from './animalPassport.js';
 import { getSupabaseClient } from '@/lib/supabaseClient';
 import { isSupabaseConfigured } from '@/lib/platformConfig';
-import type { DocumentRecord, HorseRecord, OwnershipRecord, SharedListingRecord } from '@/types/xbar';
+import type { HorseRecord, OwnershipRecord, SharedListingRecord } from '@/types/xbar';
 
 // insuredValue, summary, segment, status, ownership, medicalNotes, and full alerts are
 // intentionally omitted — they are internal fields that must not reach the public buyer view.
@@ -24,26 +24,6 @@ export type PublicHorseDTO = Pick<
   | 'bloodline'
   | 'gallery'
   | 'sale'
-  | 'readiness'
->;
-
-export type PublicDocumentDTO = Pick<
-  DocumentRecord,
-  | 'id'
-  | 'title'
-  | 'type'
-  | 'horseId'
-  | 'uploadedAt'
-  | 'source'
-  | 'state'
-  | 'confidence'
-  | 'duplicateRisk'
-  | 'extractedTextPreview'
-  | 'summary'
-  | 'entities'
-  | 'fileName'
-  | 'mimeType'
-  | 'fileSizeBytes'
 >;
 
 export type PublicOwnershipDTO = Pick<OwnershipRecord, 'id' | 'horseId' | 'transferStatus' | 'confidence'>;
@@ -57,7 +37,7 @@ export type PublicSharedListingDTO = Pick<
 
 export type PublicBuyerProfilePayload = {
   horse: PublicHorseDTO;
-  documents: PublicDocumentDTO[];
+  documents: readonly [];
   ownershipRecord?: PublicOwnershipDTO;
   sharedListing?: PublicSharedListingDTO;
 };
@@ -66,13 +46,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePayload | null {
+export function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePayload | null {
   if (!isRecord(value)) {
     return null;
   }
 
   const horse = value.horse;
-  if (!isRecord(horse)) {
+  if (!isRecord(horse) || typeof horse.id !== 'string' || !isRecord(horse.sale) || !isRecord(horse.bloodline)) {
     return null;
   }
 
@@ -80,18 +60,26 @@ function parsePublicBuyerProfilePayload(value: unknown): PublicBuyerProfilePaylo
   // and strip any sensitive fields before use.
   return {
     horse: sanitizePublicHorse(horse as unknown as HorseRecord),
-    documents: Array.isArray(value.documents)
-      ? value.documents
-          .map(sanitizePublicDocument)
-          .filter((document): document is PublicDocumentDTO => Boolean(document))
-      : [],
+    // A legacy listing authorizes the horse profile only. Ready documents,
+    // including any returned by older servers, have no per-link approval.
+    documents: [],
     ownershipRecord: sanitizePublicOwnership(value.ownershipRecord),
     sharedListing: sanitizePublicSharedListing(value.sharedListing),
   };
 }
 
 function sanitizePublicHorse(horse: HorseRecord): PublicHorseDTO {
-  const gallery = horse.gallery.filter((asset) => asset.status === 'Approved' && isHorsePhotoAsset(asset));
+  const gallery = (Array.isArray(horse.gallery) ? horse.gallery : [])
+    .filter((asset) => asset?.status === 'Approved' && isHorsePhotoAsset(asset))
+    .map(({ id, label, kind, url, storagePath, status, isPrimary }) => ({
+      id,
+      label,
+      kind,
+      url,
+      storagePath,
+      status,
+      isPrimary,
+    }));
   const primary =
     gallery.find((asset) => asset.isPrimary === true) ??
     gallery.find((asset) => asset.url === horse.profileImage) ??
@@ -111,7 +99,7 @@ function sanitizePublicHorse(horse: HorseRecord): PublicHorseDTO {
     color: horse.color,
     markings: horse.markings,
     profileImage: primary?.url ?? '',
-    bloodline: horse.bloodline,
+    bloodline: { sire: horse.bloodline.sire, dam: horse.bloodline.dam, family: horse.bloodline.family },
     gallery,
     // Only expose the listing state and asking price — not internal confidence or inquiry counts.
     sale: {
@@ -122,35 +110,6 @@ function sanitizePublicHorse(horse: HorseRecord): PublicHorseDTO {
       watchlistCount: 0,
       socialReady: horse.sale.socialReady,
     },
-    readiness: {
-      ...horse.readiness,
-      blockers: [],
-    },
-  };
-}
-
-function sanitizePublicDocument(value: unknown): PublicDocumentDTO | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const document = value as unknown as DocumentRecord;
-  return {
-    id: document.id,
-    title: document.title,
-    type: document.type,
-    horseId: document.horseId,
-    uploadedAt: document.uploadedAt,
-    source: document.source,
-    state: document.state,
-    confidence: document.confidence,
-    duplicateRisk: document.duplicateRisk,
-    extractedTextPreview: '',
-    summary: document.summary,
-    entities: document.entities ?? {},
-    fileName: document.fileName,
-    mimeType: document.mimeType,
-    fileSizeBytes: document.fileSizeBytes,
   };
 }
 
@@ -184,46 +143,6 @@ function sanitizePublicSharedListing(value: unknown): PublicSharedListingDTO | u
     updatedAt: listing.updatedAt,
     shareToken: listing.accessMode === 'Private Token' ? listing.shareToken : undefined,
   };
-}
-
-export function sanitizeHorseForBuyerView(horse: HorseRecord): PublicHorseDTO {
-  return sanitizePublicHorse(horse);
-}
-
-export function sanitizeDocumentForBuyerView(doc: DocumentRecord): PublicDocumentDTO {
-  return (
-    sanitizePublicDocument(doc) ?? {
-      id: doc.id,
-      title: doc.title,
-      type: doc.type,
-      horseId: doc.horseId,
-      uploadedAt: doc.uploadedAt,
-      source: doc.source,
-      state: doc.state,
-      confidence: doc.confidence,
-      duplicateRisk: doc.duplicateRisk,
-      extractedTextPreview: '',
-      summary: doc.summary,
-      entities: doc.entities ?? {},
-      fileName: doc.fileName,
-      mimeType: doc.mimeType,
-      fileSizeBytes: doc.fileSizeBytes,
-    }
-  );
-}
-
-export function sanitizeSharedListingForBuyerView(listing: SharedListingRecord): PublicSharedListingDTO {
-  return (
-    sanitizePublicSharedListing(listing) ?? {
-      id: listing.id,
-      horseId: listing.horseId,
-      sharePath: listing.sharePath,
-      accessMode: listing.accessMode,
-      state: listing.state,
-      channels: listing.channels,
-      updatedAt: listing.updatedAt,
-    }
-  );
 }
 
 type PublicBuyerProfileResult =
@@ -269,7 +188,18 @@ export async function loadPublicBuyerProfile(params: {
   }
 
   const payload = parsePublicBuyerProfilePayload(data);
-  if (!payload) {
+  const listing = payload?.sharedListing;
+  if (
+    !payload ||
+    !listing ||
+    listing.state !== 'Live' ||
+    listing.sharePath !== params.sharePath ||
+    listing.horseId !== payload.horse.id ||
+    (listing.accessMode !== 'Public Link' &&
+      (listing.accessMode !== 'Private Token' ||
+        !listing.shareToken ||
+        listing.shareToken !== params.shareToken?.trim()))
+  ) {
     return {
       ok: false,
       message: 'Sale listing data is unavailable for this link.',

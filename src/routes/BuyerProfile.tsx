@@ -1,28 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/components/EmptyState';
 import { HorseMediaPreview } from '@/components/HorseMediaPreview';
-import { SalePacketSlots } from '@/components/SalePacketSlots';
 import { KeyValue, MetricCard, Panel, Pill } from '@/components/app-ui';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { buildPublicShareUrl, openFacebookShareDialog } from '@/lib/facebookSharing';
-import { formatCompactCurrency, formatPercent } from '@/lib/format';
+import { formatCompactCurrency } from '@/lib/format';
 import { SUPPORT_CONTACT } from '@/lib/legalDocuments';
 import { fetchBuyerHorseMediaUrl, primaryHorseMedia } from '@/lib/horseMedia';
 import { apiConfig, isPublicShareLocalPreviewEnabled } from '@/lib/platformConfig';
 import { buildPublicBuyerPacketArtifact, downloadPublicBuyerPacketArtifact } from '@/lib/publicBuyerPacket';
 import {
   loadPublicBuyerProfile,
-  sanitizeDocumentForBuyerView,
-  sanitizeHorseForBuyerView,
-  sanitizeSharedListingForBuyerView,
+  parsePublicBuyerProfilePayload,
   trackPublicBuyerProfileView,
   type PublicBuyerProfilePayload,
 } from '@/lib/publicShare';
 import { hasBuyerShareAccess } from '@/lib/workspaceAccess';
-import { buildDocumentTrustProfile, buildHorsePacketCompleteness } from '@/lib/xbarPhaseTwo';
 import { useUiStore } from '@/store/useUiStore';
 import { useHorseRecord, useXbarStore } from '@/store/useXbarStore';
 import { publicSiteHref } from '@/lib/nativePlatform';
@@ -67,8 +63,16 @@ function BuyerActionPanel({
   const [statusText, setStatusText] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
   const submit = async () => {
-    if (!mode) return;
+    if (!mode || submitting) return;
     if (!buyerName.trim()) {
       setStatusText('Your name is required so the seller can respond.');
       return;
@@ -101,6 +105,7 @@ function BuyerActionPanel({
      */
     if (mode === 'packet-downloaded') {
       const saved = await onDownloadPacket();
+      if (!active.current) return;
       if (!saved.ok) {
         setSubmitting(false);
         setStatusText(saved.reason ?? 'The packet could not be saved, so the seller was not notified.');
@@ -320,12 +325,29 @@ function BuyerMediaTile({
   );
 }
 
+// Never publish credentials from signed or query-bearing image URLs in social cards.
+function socialPhoto(src: string | null | undefined) {
+  if (!src) return '';
+  try {
+    const url = new URL(src, document.baseURI);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 export default function BuyerProfile() {
+  // Remount before rendering a different link, including a token-only change.
+  // This discards the old profile, draft inquiry and download callback together.
+  const { pathname, search } = useLocation();
+  return <BuyerProfileForLink key={pathname + search} />;
+}
+
+function BuyerProfileForLink() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const localHorse = useHorseRecord(id);
   const pushToast = useUiStore((state) => state.pushToast);
-  const documentsInWorkspace = useXbarStore((state) => state.documents);
   const localSharedListing = useXbarStore((state) =>
     state.sharedListings.find((listing) => listing.horseId === id && listing.state !== 'Archived'),
   );
@@ -333,92 +355,48 @@ export default function BuyerProfile() {
   const shareToken = searchParams.get('t')?.trim() ?? '';
   const localPreviewAllowed = isPublicShareLocalPreviewEnabled() && searchParams.get('preview') === 'local';
   const localAccessAllowed = hasBuyerShareAccess(localSharedListing, shareToken);
-  const localDocuments = useMemo(
-    () => documentsInWorkspace.filter((document) => document.horseId === id),
-    [documentsInWorkspace, id],
-  );
-
-  // Sanitized local preview payload — only buyer-ready fields, never raw internal records.
   const localPayload = useMemo(
     () =>
       localPreviewAllowed && localHorse && localAccessAllowed
-        ? {
-            horse: sanitizeHorseForBuyerView(localHorse),
-            documents: localDocuments.map(sanitizeDocumentForBuyerView),
-            sharedListing: localSharedListing ? sanitizeSharedListingForBuyerView(localSharedListing) : undefined,
-          }
-        : undefined,
-    [localAccessAllowed, localDocuments, localHorse, localPreviewAllowed, localSharedListing],
+        ? parsePublicBuyerProfilePayload({ horse: localHorse, sharedListing: localSharedListing })
+        : null,
+    [localAccessAllowed, localHorse, localPreviewAllowed, localSharedListing],
   );
 
-  const [remoteState, setRemoteState] = useState<{
-    status: 'idle' | 'loading' | 'loaded' | 'error';
-    payload?: PublicBuyerProfilePayload;
-    message?: string;
-    source?: 'rpc' | 'local';
-  }>(() => ({
-    status: localPayload ? 'loaded' : 'loading',
-    payload: localPayload,
-    source: localPayload ? 'local' : undefined,
-  }));
-  const sharePath = useMemo(() => (id ? `/profiles/${id}` : ''), [id]);
+  const [remoteState, setRemoteState] = useState<
+    { status: 'loading' } | { status: 'loaded'; payload: PublicBuyerProfilePayload } | { status: 'error' }
+  >({ status: 'loading' });
+  const sharePath = id ? `/profiles/${id}` : '';
 
   useEffect(() => {
-    if (!id) {
-      return;
-    }
-
+    if (!sharePath) return;
     let disposed = false;
-    setRemoteState((current) => ({
-      ...current,
-      status: 'loading',
-      message: undefined,
-    }));
-
-    void loadPublicBuyerProfile({
-      sharePath,
-      shareToken,
-    }).then((result) => {
-      if (disposed) {
-        return;
-      }
-
-      if (result.ok) {
-        setRemoteState({
-          status: 'loaded',
-          payload: result.payload,
-          source: 'rpc',
-        });
-        void trackPublicBuyerProfileView({ sharePath, shareToken });
-        return;
-      }
-
-      // Fall back to local preview only when the user is an internal workspace member
-      // viewing their own horse (localPayload is always sanitized).
-      if (localPayload) {
-        setRemoteState({
-          status: 'loaded',
-          payload: localPayload,
-          source: 'local',
-          message: result.message,
-        });
-        return;
-      }
-
-      setRemoteState({
-        status: 'error',
-        message: result.message,
-      });
-    });
-
+    void loadPublicBuyerProfile({ sharePath, shareToken }).then(
+      (result) => {
+        if (disposed) return;
+        if (result.ok) {
+          setRemoteState({ status: 'loaded', payload: result.payload });
+          void trackPublicBuyerProfileView({ sharePath, shareToken });
+        } else {
+          setRemoteState({ status: 'error' });
+        }
+      },
+      () => {
+        if (!disposed) setRemoteState({ status: 'error' });
+      },
+    );
     return () => {
       disposed = true;
     };
-  }, [id, localPayload, sharePath, shareToken]);
+  }, [sharePath, shareToken]);
 
-  const resolvedPayload = remoteState.payload ?? localPayload;
-
+  // Do not retain a local snapshot after access is withdrawn.
+  const resolvedPayload = remoteState.status === 'loaded' ? remoteState.payload : localPayload;
+  const source = remoteState.status === 'loaded' ? 'rpc' : 'local';
   const horse = resolvedPayload?.horse;
+  const sharedListing = resolvedPayload?.sharedListing;
+  const publicListing =
+    source === 'rpc' && sharedListing?.state === 'Live' && sharedListing.accessMode === 'Public Link';
 
   const primaryMedia = useMemo(() => (horse ? primaryHorseMedia(horse) : null), [horse]);
 
@@ -429,35 +407,34 @@ export default function BuyerProfile() {
     (storagePath: string) => fetchBuyerHorseMediaUrl({ sharePath, shareToken, storagePath }),
     [sharePath, shareToken],
   );
-  const mediaResolver = remoteState.source === 'rpc' ? buyerMediaResolver : undefined;
+  const mediaResolver = source === 'rpc' ? buyerMediaResolver : undefined;
 
   // Inject OG meta tags so social previews and link unfurls show horse info.
   useEffect(() => {
-    if (!horse) return;
+    if (!horse || !publicListing) return;
     const title = `${horse.name} — XBAR Horse Profile`;
     const description = [horse.breed, horse.sex, horse.age > 0 ? `${horse.age} yrs` : null, horse.color]
       .filter(Boolean)
       .join(' · ');
-    const image = primaryMedia?.src || '';
+    const image = socialPhoto(primaryMedia?.src);
 
-    const setMeta = (property: string, content: string) => {
-      let el = document.querySelector<HTMLMetaElement>(`meta[property="${property}"]`);
-      if (!el) {
-        el = document.createElement('meta');
-        el.setAttribute('property', property);
-        document.head.appendChild(el);
+    const previousTitle = document.title;
+    const restore: Array<() => void> = [];
+    const setMeta = (key: string, content: string, attribute: 'property' | 'name' = 'property') => {
+      const existing = document.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
+      const previous = existing?.content ?? '';
+      const tag = existing ?? document.createElement('meta');
+      if (!existing) {
+        tag.setAttribute(attribute, key);
+        document.head.appendChild(tag);
       }
-      el.setAttribute('content', content);
+      tag.content = content;
+      restore.push(() => {
+        if (existing) existing.content = previous;
+        else tag.remove();
+      });
     };
-    const setNameMeta = (name: string, content: string) => {
-      let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
-      if (!el) {
-        el = document.createElement('meta');
-        el.setAttribute('name', name);
-        document.head.appendChild(el);
-      }
-      el.setAttribute('content', content);
-    };
+    const setNameMeta = (key: string, content: string) => setMeta(key, content, 'name');
 
     document.title = title;
     setMeta('og:title', title);
@@ -471,25 +448,24 @@ export default function BuyerProfile() {
     if (image) setNameMeta('twitter:image', image);
 
     return () => {
-      document.title = 'XBAR';
+      document.title = previousTitle;
+      restore.forEach((reset) => reset());
     };
-  }, [horse, primaryMedia?.src]);
-  const documents = resolvedPayload?.documents ?? [];
-  const sharedListing = resolvedPayload?.sharedListing;
+  }, [horse, primaryMedia?.src, publicListing]);
 
   if (!horse) {
     const title =
       remoteState.status === 'loading'
-        ? 'Loading sale packet'
+        ? 'Loading sale profile'
         : localPreviewAllowed && localHorse && localSharedListing
           ? 'Share link locked'
           : 'Sale profile unavailable';
     const description =
       remoteState.status === 'loading'
-        ? 'Loading listing and packet data.'
+        ? 'Checking this link.'
         : localPreviewAllowed && localHorse && localSharedListing && !localAccessAllowed
-          ? 'This sale packet requires a valid access link from the ranch.'
-          : (remoteState.message ?? 'Record not found in this workspace.');
+          ? 'Ask the seller for a valid link.'
+          : 'Check the link or request a new one from the seller.';
 
     return (
       <main className="buyer-shell">
@@ -506,26 +482,7 @@ export default function BuyerProfile() {
     );
   }
 
-  // Build packet completeness from the sanitized horse shape.
-  // Cast to satisfy the helper signature — only uses the fields present in PublicHorseDTO.
-  // Inject empty alerts — PublicHorseDTO omits them intentionally; the packet
-  // scorer needs the field but buyers must never see internal alert data.
-  const packet = buildHorsePacketCompleteness(
-    { ...horse, alerts: [] } as unknown as Parameters<typeof buildHorsePacketCompleteness>[0],
-    documents as Parameters<typeof buildHorsePacketCompleteness>[1],
-    undefined,
-  );
-  const publicShareToken = sharedListing?.accessMode === 'Private Token' ? sharedListing.shareToken : undefined;
-  const publicShareUrl = buildPublicShareUrl(packet.sharePath, publicShareToken);
-  const visibleDocuments = documents
-    .map((document) => ({
-      document,
-      trust: buildDocumentTrustProfile(
-        document as Parameters<typeof buildDocumentTrustProfile>[0],
-        horse ? [horse as Parameters<typeof buildDocumentTrustProfile>[1][0]] : [],
-      ),
-    }))
-    .filter(({ trust }) => trust.readyForProfile);
+  const publicPath = publicListing ? `/profiles/${encodeURIComponent(horse.id)}` : null;
   const salePhotoAssets = horse.gallery
     .filter(
       (asset) =>
@@ -547,7 +504,6 @@ export default function BuyerProfile() {
     downloadPublicBuyerPacketArtifact(
       buildPublicBuyerPacketArtifact({
         horse,
-        documents: visibleDocuments.map(({ document }) => document),
         sharedListing,
       }),
     );
@@ -577,36 +533,37 @@ export default function BuyerProfile() {
             <div className="eyebrow">Sale profile</div>
             <h1 className="page-title">{horse.name}</h1>
             <div className="status-inline">
-              <Pill tone={packet.tone}>{formatPercent(packet.score)} record coverage</Pill>
               <Pill tone="blue">{horse.sale.listingState}</Pill>
               <Pill tone={sharedListing?.accessMode === 'Public Link' ? 'emerald' : 'slate'}>
                 {sharedListing?.accessMode ?? 'Private Token'}
               </Pill>
             </div>
-            <div className="inline-actions">
-              <a
-                className="button button--ghost button--compact"
-                href={publicShareUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open public view
-              </a>
-              <button
-                className="button button--primary button--compact"
-                type="button"
-                onClick={() => {
-                  const result = openFacebookShareDialog(packet.sharePath, publicShareToken);
-                  pushToast({
-                    title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
-                    message: result.message,
-                    tone: result.ok ? 'success' : 'error',
-                  });
-                }}
-              >
-                Post to Facebook
-              </button>
-            </div>
+            {publicPath && (
+              <div className="inline-actions">
+                <a
+                  className="button button--ghost button--compact"
+                  href={buildPublicShareUrl(publicPath)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open public view
+                </a>
+                <button
+                  className="button button--primary button--compact"
+                  type="button"
+                  onClick={() => {
+                    const result = openFacebookShareDialog(publicPath);
+                    pushToast({
+                      title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
+                      message: result.message,
+                      tone: result.ok ? 'success' : 'error',
+                    });
+                  }}
+                >
+                  Post to Facebook
+                </button>
+              </div>
+            )}
 
             {/* Seller contact: the public listing payload carries no seller
                 contact fields (the share RPC and its sanitizer expose only
@@ -617,18 +574,6 @@ export default function BuyerProfile() {
 
         <div className="metric-grid">
           <MetricCard
-            label="Record coverage"
-            value={formatPercent(packet.score)}
-            detail={packet.trustSummary}
-            tone={packet.tone}
-          />
-          <MetricCard
-            label="Verified documents"
-            value={`${visibleDocuments.length}`}
-            detail="Ready for buyer view"
-            tone="emerald"
-          />
-          <MetricCard
             label="Asking price"
             value={horse.sale.askPrice ? formatCompactCurrency(horse.sale.askPrice) : 'Contact seller'}
             detail="Contact seller for payment terms"
@@ -636,10 +581,12 @@ export default function BuyerProfile() {
           />
         </div>
 
+        <p>This profile does not include documents. Request them from the seller.</p>
         <BuyerActionPanel
+          key={source}
           sharePath={sharePath}
           shareToken={shareToken}
-          source={remoteState.source ?? 'rpc'}
+          source={source}
           onDownloadPacket={downloadBuyerPacket}
           onLocalLog={(input) => {
             if (id) {
@@ -660,10 +607,6 @@ export default function BuyerProfile() {
         />
 
         <div className="detail-grid">
-          <Panel eyebrow="Sale packet" title="Coverage">
-            <SalePacketSlots slots={packet.saleSlots} />
-          </Panel>
-
           <Panel eyebrow="Horse profile" title="Profile">
             <div className="key-grid key-grid--wide">
               {horse.registry || horse.registrationNumber ? (
@@ -681,34 +624,6 @@ export default function BuyerProfile() {
               {horse.bloodline.family ? <KeyValue label="Family" value={horse.bloodline.family} /> : null}
             </div>
           </Panel>
-        </div>
-
-        <div className="detail-grid">
-          <Panel eyebrow="Verified support" title="Approved docs">
-            <div className="stack-list">
-              {visibleDocuments.length ? (
-                visibleDocuments.map(({ document, trust }) => (
-                  <div key={document.id} className="stack-item">
-                    <div className="stack-item__top">
-                      <div>
-                        <div className="stack-item__title">{document.title}</div>
-                        <div className="stack-item__copy">{document.type}</div>
-                      </div>
-                      <Pill tone={trust.tone}>{formatPercent(trust.trustScore)} complete</Pill>
-                    </div>
-                    <div className="stack-item__copy">{document.summary}</div>
-                  </div>
-                ))
-              ) : (
-                <EmptyState
-                  compact
-                  title="No approved docs"
-                  description="No linked files clear the buyer-ready threshold yet."
-                />
-              )}
-            </div>
-          </Panel>
-
           <Panel eyebrow="Sale photos" title="Photo set">
             {salePhotoAssets.length ? (
               <div className="media-strip">
@@ -717,11 +632,7 @@ export default function BuyerProfile() {
                 ))}
               </div>
             ) : (
-              <EmptyState
-                compact
-                title="No sale photos"
-                description="Add approved hero and conformation photos before sharing."
-              />
+              <EmptyState compact title="No sale photos" description="Ask the seller for photos." />
             )}
           </Panel>
         </div>
