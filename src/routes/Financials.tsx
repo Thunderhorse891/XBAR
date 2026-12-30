@@ -107,7 +107,10 @@ export default function Financials() {
       />
 
       <section className="fin-summary" aria-label="Ranch money">
-        <h2>All-time totals</h2>
+        <div className="fin-summary__heading">
+          <h2>All-time totals</h2>
+          {canLog && <ActionButton onClick={() => navigate('/expenses?log=bill')}>Add bill</ActionButton>}
+        </div>
         <RanchLedger day={day} />
         <details>
           <summary>

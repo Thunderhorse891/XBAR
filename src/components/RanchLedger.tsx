@@ -217,7 +217,6 @@ export function RanchLedger({ day }: { day: string }) {
           </strong>
           <ChevronDown size={18} aria-hidden="true" />
         </summary>
-        {canPay && <ActionButton onClick={() => navigate('/expenses?log=bill')}>Add bill</ActionButton>}
         {bills.map(({ source, status }) => (
           <div className="fin-entry" key={source.id}>
             <div>

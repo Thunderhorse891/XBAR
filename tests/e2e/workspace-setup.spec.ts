@@ -1642,11 +1642,13 @@ test('setup marks, reminder priorities and ownership actions have accessible rol
 
 test('an unconfirmed file cannot stay ready in the library', async ({ page }) => {
   const { actions } = await openSourceForReview(page);
-  await page.evaluate(async () => {
+  const previous = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore: store } = await import(/* @vite-ignore */ modulePath);
     store.persist.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
+    return store.getState().documents[0];
   });
+  expect(previous.state).toBe('Matched');
   await actions.getByRole('button', { name: 'Approve file', exact: true }).click();
   await expect(page.getByText('Device save not confirmed', { exact: true }).first()).toBeVisible();
   await expect(actions.getByRole('button', { name: 'Approve file', exact: true })).toBeDisabled();
@@ -1654,7 +1656,7 @@ test('an unconfirmed file cannot stay ready in the library', async ({ page }) =>
   const state = await page.evaluate(async () => {
     const modulePath = '/src/store/useXbarStore.ts';
     const { useXbarStore: store } = await import(/* @vite-ignore */ modulePath);
-    return store.getState().documents[0].state;
+    return store.getState().documents[0];
   });
-  expect(state).toBe('Needs Review');
+  expect(state).toEqual(previous);
 });

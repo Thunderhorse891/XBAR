@@ -89,6 +89,7 @@ test('Money separates agreements from cash and opens the receipts behind recorde
 
 test('Manual revenue updates replace totals, and paying one bill keeps one expense after reload', async ({ page }) => {
   const money = page.getByRole('region', { name: 'Ranch money' });
+  await expect(money.getByRole('button', { name: 'Add bill' })).toBeVisible();
   const revenue = money.locator('summary').filter({ hasText: 'Revenue received' });
   await expect(revenue).toContainText('No payments recorded');
   await revenue.click();

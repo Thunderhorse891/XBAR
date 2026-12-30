@@ -25,6 +25,13 @@
       display: grid;
       gap: 0;
     }
+    & .fin-summary__heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     & .fin-summary h2 {
       font-size: 1rem;
       font-weight: 650;
