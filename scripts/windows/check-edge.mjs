@@ -33,31 +33,23 @@ try {
   await session.send('PWA.install', { manifestId, installUrlOrBundleUrl: appUrl });
   try {
     await session.send('PWA.getOsAppState', { manifestId });
-    // Installing can open its own window. Match the launched target instead of
-    // assuming that the first page event belongs to PWA.launch.
+    // Edge may return a tab target, while Playwright exposes page targets.
+    // Close the installer and require exactly one new standalone app window.
+    const keeper = await context.newPage();
+    for (const page of context.pages()) {
+      if (page !== keeper && !page.isClosed()) await page.close();
+    }
+    assert.deepEqual(context.pages(), [keeper]);
     const launch = await session.send('PWA.launch', { manifestId });
-    const observed = new Map();
-    await expect
-      .poll(
-        async () => {
-          for (const candidate of context.pages()) {
-            if (candidate.isClosed() || observed.has(candidate)) continue;
-            const windowSession = await context.newCDPSession(candidate);
-            try {
-              const { targetInfo } = await windowSession.send('Target.getTargetInfo');
-              observed.set(candidate, targetInfo.targetId);
-              console.log('Edge window', targetInfo.type, targetInfo.targetId, new URL(candidate.url()).origin);
-            } finally {
-              await windowSession.detach();
-            }
-          }
-          return [...observed.values()];
-        },
-        { timeout: 30000 },
-      )
-      .toContain(launch.targetId);
-    const windowPage = context.pages().find((page) => observed.get(page) === launch.targetId);
-    assert.ok(windowPage && !windowPage.isClosed(), 'The PWA launch window closed unexpectedly.');
+    assert.ok(launch.targetId);
+    const newWindows = () => context.pages().filter((page) => page !== keeper && !page.isClosed());
+    await expect.poll(() => newWindows().length, { timeout: 30000 }).toBe(1);
+    const [windowPage] = newWindows();
+    await windowPage.waitForURL((url) => url.origin === origin);
+    const launchedTarget = await session.send('Target.getTargetInfo', { targetId: launch.targetId });
+    console.log('Edge PWA launch target type', launchedTarget.targetInfo.type);
+    assert.ok(['tab', 'page'].includes(launchedTarget.targetInfo.type));
+    assert.equal(new URL(launchedTarget.targetInfo.url).origin, origin);
     await windowPage.getByLabel('Email or User ID').waitFor({ state: 'visible' });
     await windowPage.getByLabel('Password', { exact: true }).waitFor({ state: 'visible' });
     await windowPage.getByRole('button', { name: 'Sign In', exact: true }).waitFor({ state: 'visible' });
