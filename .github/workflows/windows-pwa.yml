@@ -5,15 +5,48 @@ on:
   push:
     branches:
       - 'codex/**'
+      - main
     paths:
       - '.github/workflows/windows-pwa.yml'
       - 'scripts/windows/**'
+      - 'public/site.webmanifest'
 
 permissions:
   contents: read
 
 jobs:
+  manifest:
+    name: Check the public Windows app manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: On main, wait for the production manifest to match this release
+        shell: bash
+        run: |
+          set -eu
+          url='https://xbar-horse-management-app.vercel.app/site.webmanifest'
+          for attempt in {1..20}; do
+            if curl --silent --show-error --fail --max-time 8 "$url" -o "$RUNNER_TEMP/live.webmanifest" &&
+              jq -e '.short_name == "XBAR" and .start_url == "/app" and .display == "standalone"' "$RUNNER_TEMP/live.webmanifest" > /dev/null; then
+              if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+                echo 'Pre-merge check against the currently deployed public app.'
+                exit 0
+              fi
+              if diff -q <(jq -S . public/site.webmanifest) <(jq -S . "$RUNNER_TEMP/live.webmanifest"); then
+                echo 'Production manifest matches the release.'
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo 'Could not verify the live manifest for this run.'
+          exit 1
+
   package:
+    needs: manifest
     name: Validate unsigned Windows QA bundle
     runs-on: windows-2025
     timeout-minutes: 8
@@ -34,6 +67,7 @@ jobs:
           retention-days: 7
 
   edge:
+    needs: manifest
     name: Install and launch the public PWA in Edge
     runs-on: windows-2025
     timeout-minutes: 10

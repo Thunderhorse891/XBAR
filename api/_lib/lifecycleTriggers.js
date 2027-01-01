@@ -30,7 +30,8 @@ import {
   lifecycleEventKey,
 } from './lifecycleEmails.js';
 import { sendEmail as realSendEmail } from './email.js';
-import { readTrialFromPayload } from './trial-status.js';
+import { getTrialState, readTrialFromPayload } from './trial-status.js';
+import { isEntitledBillingState } from './subscription-status.js';
 import { invoiceSubscriptionId } from './stripe-objects.js';
 
 const EVENT_TYPE_PREFIX = 'xbar.lifecycle.';
@@ -187,7 +188,9 @@ function isRecord(value) {
 
 export function selectTrialReminders({ rows, nowIso }) {
   const selected = [];
+  const nowMs = Date.parse(nowIso);
   for (const row of rows || []) {
+    if (isEntitledBillingState(row?.billing_state)) continue;
     const payload = row?.payload;
     // A trial OBJECT is governed by the strict trial contract — the same one
     // entitlement evaluation uses (plan, both timestamps, window length) — but
@@ -200,13 +203,15 @@ export function selectTrialReminders({ rows, nowIso }) {
     const MODERN_TRIAL_KEYS = ['startedAt', 'endsAt', 'plan'];
     const trialSlot = isRecord(payload) ? payload.trial : undefined;
     const isModernTrial = isRecord(trialSlot) && MODERN_TRIAL_KEYS.some((key) => trialSlot[key] !== undefined);
-    if (isModernTrial && !readTrialFromPayload(payload)) continue;
+    const trial = isModernTrial ? readTrialFromPayload(payload) : null;
+    if (isModernTrial && !trial) continue;
     const trialEndDate = resolveTrialEndDate(payload);
     if (!trialEndDate) continue;
-    // A workspace that is paying is never a trial workspace; never email it.
-    if (row?.billing_state === 'Active') continue;
     const kind = trialReminderKind({ trialEndDate, nowIso });
     if (!kind) continue;
+    // The calendar window can open before a trial's exact end time. Wait
+    // for the entitlement to lapse before claiming the one expiry notice.
+    if (trial && getTrialState(trial, nowMs) !== (kind === 'expired' ? 'expired' : 'active')) continue;
     const dedupeKey = kind === 'ending-soon' ? trialEndDate : `${trialEndDate}:expired`;
     selected.push({
       workspaceId: row.workspace_id,

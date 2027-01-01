@@ -1,3 +1,4 @@
+import { publicClientBase } from '../../api/_lib/public-origin.js';
 import type { SubscriptionTier } from '../types/xbar.js';
 
 const env = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {}) as Record<
@@ -45,7 +46,7 @@ export const authConfig = {
 
 export const facebookConfig = {
   appId: readEnv(env.VITE_FACEBOOK_APP_ID),
-  publicAppUrl: readEnv(env.VITE_PUBLIC_APP_URL),
+  publicAppUrl: publicClientBase(env.VITE_PUBLIC_APP_URL),
 };
 
 // Operator comp: emails (env VITE_XBAR_COMP_EMAILS, comma/space separated) that

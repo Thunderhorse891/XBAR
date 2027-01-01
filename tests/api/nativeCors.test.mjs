@@ -259,3 +259,13 @@ test('welcome uses the verified confirmation time even when the first confirmati
     if (!eligible) assert.deepEqual(res.body, { ok: true, sent: false, skipped: true });
   }
 });
+
+test('an old XBAR domain setting cannot authorize a parked site', () => {
+  withOrigins({ PUBLIC_APP_URL: 'https://xbar.app', VITE_PUBLIC_APP_URL: 'https://www.xbar.app/app' }, () => {
+    for (const origin of ['https://xbar.app', 'https://www.xbar.app']) {
+      const res = response();
+      applyCors({ method: 'OPTIONS', headers: { origin } }, res);
+      assert.equal(res.headers['access-control-allow-origin'], undefined);
+    }
+  });
+});

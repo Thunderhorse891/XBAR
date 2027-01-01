@@ -854,3 +854,24 @@ test('checkout price diagnostics are fixed reason codes and never raw Stripe dat
     console.warn = originalWarn;
   }
 });
+
+test('a stale checkout setting cannot return a customer to the parked domain', async () => {
+  const previous = process.env.PUBLIC_APP_URL;
+  process.env.PUBLIC_APP_URL = 'https://xbar.app';
+  try {
+    stripeScenario.reset();
+    supabaseFor();
+    const response = await invoke(fullHandler, {
+      body: { tier: 'Professional', workspaceId: 'ws_1', returnUrl: 'https://xbar.app/app/billing' },
+    });
+    assert.equal(response.statusCode, 200);
+    const session = stripeScenario.createdSessions[0];
+    for (const dest of [session.success_url, session.cancel_url]) {
+      assert.equal(new URL(dest).origin, FALLBACK_ORIGIN);
+      assert.equal(new URL(dest).pathname, '/app/billing');
+    }
+  } finally {
+    if (previous === undefined) delete process.env.PUBLIC_APP_URL;
+    else process.env.PUBLIC_APP_URL = previous;
+  }
+});

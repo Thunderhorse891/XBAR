@@ -298,6 +298,11 @@ test('dunning email with a portal URL links the portal, without one links Billin
   assert.ok(!hostsOf(withoutPortal.html).some((h) => h === 'billing.stripe.com'));
   assert.match(withoutPortal.text, /Billing page in XBAR/);
   assert.match(withoutPortal.html, /\/billing/);
+  for (const body of [withoutPortal.text, withoutPortal.html]) {
+    assert.doesNotMatch(body, /update your payment method there/i);
+    assert.match(body, /contact support/i);
+    assert.ok(body.includes(SUPPORT_EMAIL));
+  }
 });
 
 test('user-controlled names are HTML-escaped in email bodies', () => {
@@ -532,6 +537,35 @@ test('selectTrialReminders picks windows and skips paid workspaces', () => {
   assert.ok(!byId['no-trial'], 'no trial state');
   assert.equal(byId['from-start'].kind, 'ending-soon', '2026-09-24 + 14d = 2026-10-08, three days out on 2026-10-05');
   assert.equal(byId['from-start'].trialEndDate, '2026-10-08');
+});
+
+test('trial notices respect the exact start and expiry, including the 13:00 UTC run on the last day', () => {
+  const trial = {
+    startedAt: '2026-12-18T23:00:00.000Z',
+    endsAt: '2027-01-01T23:00:00.000Z',
+    plan: 'Professional',
+  };
+  const rows = [{ workspace_id: 'ws', billing_state: 'Inactive', payload: { trial } }];
+  const select = (nowIso) => selectTrialReminders({ rows, nowIso });
+  assert.equal(select('2026-12-31T13:00:00Z')[0].kind, 'ending-soon');
+  assert.deepEqual(select('2027-01-01T13:00:00Z'), []);
+  assert.deepEqual(select('2027-01-01T22:59:59.999Z'), []);
+  const atExpiry = select(trial.endsAt);
+  assert.equal(atExpiry[0].kind, 'expired');
+  assert.equal(select('2027-01-02T13:00:00Z')[0].key, atExpiry[0].key);
+  const future = { ...trial, startedAt: '2026-12-31T23:00:00Z' };
+  const futureRows = [{ ...rows[0], payload: { trial: future } }];
+  assert.deepEqual(selectTrialReminders({ rows: futureRows, nowIso: '2026-12-31T13:00:00Z' }), []);
+});
+
+test('manual billing suppresses both trial messages for modern and legacy records', () => {
+  const trial = { startedAt: '2026-12-18T23:00:00Z', endsAt: '2027-01-01T23:00:00Z', plan: 'Professional' };
+  const rows = [
+    { workspace_id: 'manual', billing_state: 'Manual Billing', payload: { trial } },
+    { workspace_id: 'legacy', billing_state: 'Manual Billing', payload: { trial_end: '2027-01-01' } },
+  ];
+  assert.deepEqual(selectTrialReminders({ rows, nowIso: '2026-12-31T13:00:00Z' }), []);
+  assert.deepEqual(selectTrialReminders({ rows, nowIso: '2027-01-02T13:00:00Z' }), []);
 });
 
 test('selectTrialReminders ignores malformed trial records the entitlement contract rejects', () => {
@@ -932,7 +966,10 @@ test('production letters default to the public app and never an ephemeral deploy
     delete process.env.VITE_PUBLIC_APP_URL;
     for (const configured of ['', 'https://xbar.app/', 'https://www.xbar.app', 'https://name:password@other.example']) {
       process.env.PUBLIC_APP_URL = configured;
-      assert.ok(hrefsOf(buildWelcomeEmail().html).includes('https://xbar-horse-management-app.vercel.app/app'));
+      assert.deepEqual(
+        hrefsOf(buildWelcomeEmail().html).filter((href) => !href.startsWith('mailto:')),
+        ['https://xbar-horse-management-app.vercel.app/app'],
+      );
     }
   } finally {
     process.env = saved;

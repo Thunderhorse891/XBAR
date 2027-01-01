@@ -47,7 +47,14 @@ for (const width of [1440, 390]) {
       const popupPromise = page.waitForEvent('popup');
       await link.click();
       const popup = await popupPromise;
-      await expect(popup.locator('main .callout')).toContainText('Operational baseline only.');
+      await expect(popup).toHaveURL(new URL(path, page.url()).href);
+      await expect(popup.locator('main h1')).toContainText(name);
+      await expect(popup.locator('main .callout')).toContainText(
+        path === '/privacy' ? 'Learn what XBAR collects' : 'These terms cover your XBAR account',
+      );
+      await expect(popup.locator('main')).toContainText('Xbarje@gmail.com');
+      await expect(popup.locator('main')).not.toContainText('Operational baseline only.');
+      await expect(popup.locator('main')).not.toContainText('[COMPANY ADDRESS]');
       await popup.close();
       await expect(page.getByLabel('Email or User ID')).toHaveValue('prospective@xbar.test');
       await expect(page).toHaveURL(/\/app\/login\?mode=signup$/);

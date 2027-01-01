@@ -2,7 +2,7 @@
 // their temporary hostname. Never send someone to the parked custom domain.
 export const productionOrigin = 'https://xbar-horse-management-app.vercel.app';
 
-function webOrigin(value) {
+export function webOrigin(value) {
   if (!value?.trim()) return '';
   try {
     const url = new URL(value);
@@ -13,6 +13,14 @@ function webOrigin(value) {
     // Invalid optional overrides cannot produce a working customer link.
   }
   return '';
+}
+
+// Valid custom share destinations may include an /app base or a hash router.
+// Keep that routing information while preventing a parked override on native
+// devices (where falling back to the current origin would mean localhost).
+export function publicClientBase(value) {
+  if (!value?.trim()) return '';
+  return webOrigin(value) ? value.trim() : productionOrigin;
 }
 
 export function customerOrigin(env = process.env) {

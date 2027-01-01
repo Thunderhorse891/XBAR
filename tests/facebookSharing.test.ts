@@ -51,6 +51,18 @@ test('the Facebook share window is opened with a readable result', async () => {
 // router is a hash router, but its copied links open the public web router.
 // Testing only the node fallback used to pin the broken hash-only behavior.
 const shareRoutingCases = [
+  ...['https://xbar.app/', 'https://www.xbar.app/app/', 'https://XBAR.app./'].map((legacy) => ({
+    name: 'parked destination ' + legacy,
+    env: { VITE_PUBLIC_APP_URL: legacy },
+    origin: 'https://xbar-horse-management-app.vercel.app',
+    expected: 'https://xbar-horse-management-app.vercel.app/app/profiles/horse-wiggy',
+  })),
+  {
+    name: 'native with a parked public destination',
+    env: { VITE_NATIVE_APP: 'true', VITE_ROUTER_MODE: 'hash', VITE_PUBLIC_APP_URL: 'https://www.xbar.app/app' },
+    origin: 'capacitor://localhost',
+    expected: 'https://xbar-horse-management-app.vercel.app/app/profiles/horse-wiggy',
+  },
   {
     name: 'default production web',
     env: { BASE_URL: '/' },

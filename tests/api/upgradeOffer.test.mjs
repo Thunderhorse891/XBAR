@@ -766,3 +766,12 @@ test('checkout helper independently refuses paid flow when release gate is absen
   );
   assert.equal(s.calls.length, 0);
 });
+
+test('upgrades fail closed on a parked return address before creating a session', async () => {
+  const s = scenario();
+  s.env.PUBLIC_APP_URL = 'https://www.xbar.app';
+  const { attemptId } = await s.discountAttempt();
+  const result = await s.request({ attemptId, action: 'checkout', expectedDiscountPercent: 10 });
+  assert.equal(result.body.code, 'billing_unavailable');
+  assert.equal(s.created('checkout').length, 0);
+});

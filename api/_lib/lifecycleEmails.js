@@ -262,7 +262,7 @@ export function buildPaymentFailedEmail({ ranchName = '', planName = '', billing
   const portal = String(billingPortalUrl || '').trim();
   const updateLine = portal
     ? 'Use the button below to open the secure billing portal and update your payment method.'
-    : `Open the Billing page in XBAR (${billingUrl()}) and update your payment method there.`;
+    : `Review the Billing page in XBAR (${billingUrl()}). If you can't update your payment method, contact support at ${SUPPORT_EMAIL}.`;
   const what = [ranchName, planName].filter(Boolean).join(' — ');
   const planLine = what ? ` for <strong style="color:#f5f2ec;">${escapeHtml(what)}</strong>` : '';
   const body = paragraphs([
@@ -276,9 +276,7 @@ export function buildPaymentFailedEmail({ ranchName = '', planName = '', billing
     text:
       `Heads up: the latest payment${what ? ` for ${what}` : ''} didn't go through.\n\n` +
       `Your records are unaffected. Paid features may be limited until the payment goes through.\n\n` +
-      (portal
-        ? `Update your payment method in the secure billing portal: ${portal}\n\n`
-        : `Open the Billing page in XBAR (${billingUrl()}) and update your payment method there.\n\n`) +
+      (portal ? `Update your payment method in the secure billing portal: ${portal}\n\n` : `${updateLine}\n\n`) +
       `If the card on file changed or expired, updating it now is the fastest way to keep billing from interrupting anything.\n\n` +
       `Questions? Write to ${SUPPORT_EMAIL}.`,
     html: emailShell({
