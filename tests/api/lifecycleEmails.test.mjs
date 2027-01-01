@@ -212,6 +212,51 @@ test('welcome email works without personalization', () => {
   assert.match(email.text, new RegExp(SUPPORT_EMAIL.replace('.', '\\.')));
 });
 
+test('welcome email does not confirm a workspace or trial based on a signup alone', () => {
+  const email = buildWelcomeEmail();
+  for (const body of [email.subject, email.text, email.html]) {
+    assert.doesNotMatch(body, /workspace is (?:ready|set up)|trial is running|attaches it to the right horse/i);
+  }
+  for (const body of [email.text, email.html]) {
+    assert.match(body, /eligible workspaces/i);
+    assert.match(body, /review the details/i);
+  }
+});
+
+test('lifecycle links go directly to the workspace and Billing on the configured host', () => {
+  const original = process.env.PUBLIC_APP_URL;
+  const client = process.env.VITE_PUBLIC_APP_URL;
+  try {
+    process.env.VITE_PUBLIC_APP_URL = 'https://client.example.test/';
+    for (const configured of ['https://server.example.test/', 'https://server.example.test/app/', ' ']) {
+      process.env.PUBLIC_APP_URL = configured;
+      const origin = configured.trim() ? 'https://server.example.test' : 'https://client.example.test';
+      const workspace = origin + '/app';
+      const welcome = buildWelcomeEmail();
+      assert.ok(hrefsOf(welcome.html).includes(workspace));
+      assert.ok(welcome.text.includes(workspace));
+      for (const email of [buildTrialEndingEmail(), buildTrialExpiredEmail(), buildPaymentFailedEmail()]) {
+        const billing = workspace + '/billing';
+        assert.ok(hrefsOf(email.html).includes(billing));
+        assert.ok(email.text.includes(billing));
+      }
+    }
+  } finally {
+    if (original === undefined) delete process.env.PUBLIC_APP_URL;
+    else process.env.PUBLIC_APP_URL = original;
+    if (client === undefined) delete process.env.VITE_PUBLIC_APP_URL;
+    else process.env.VITE_PUBLIC_APP_URL = client;
+  }
+});
+
+test('payment notices do not guarantee an automatic retry or uninterrupted plan access', () => {
+  const email = buildPaymentFailedEmail();
+  for (const body of [email.text, email.html]) {
+    assert.doesNotMatch(body, /Stripe will retry|workspace keeps working/i);
+    assert.match(body, /paid features may be limited/i);
+  }
+});
+
 test('trial-ending email names the end date and what happens at expiry', () => {
   const email = buildTrialEndingEmail({ ranchName: 'Still Haven', trialEndDate: '2026-10-08', daysLeft: 3 });
   assert.match(email.subject, /October 8, 2026/);
@@ -253,6 +298,11 @@ test('dunning email with a portal URL links the portal, without one links Billin
   assert.ok(!hostsOf(withoutPortal.html).some((h) => h === 'billing.stripe.com'));
   assert.match(withoutPortal.text, /Billing page in XBAR/);
   assert.match(withoutPortal.html, /\/billing/);
+  for (const body of [withoutPortal.text, withoutPortal.html]) {
+    assert.doesNotMatch(body, /update your payment method there/i);
+    assert.match(body, /contact support/i);
+    assert.ok(body.includes(SUPPORT_EMAIL));
+  }
 });
 
 test('user-controlled names are HTML-escaped in email bodies', () => {
@@ -487,6 +537,35 @@ test('selectTrialReminders picks windows and skips paid workspaces', () => {
   assert.ok(!byId['no-trial'], 'no trial state');
   assert.equal(byId['from-start'].kind, 'ending-soon', '2026-09-24 + 14d = 2026-10-08, three days out on 2026-10-05');
   assert.equal(byId['from-start'].trialEndDate, '2026-10-08');
+});
+
+test('trial notices respect the exact start and expiry, including the 13:00 UTC run on the last day', () => {
+  const trial = {
+    startedAt: '2026-12-18T23:00:00.000Z',
+    endsAt: '2027-01-01T23:00:00.000Z',
+    plan: 'Professional',
+  };
+  const rows = [{ workspace_id: 'ws', billing_state: 'Inactive', payload: { trial } }];
+  const select = (nowIso) => selectTrialReminders({ rows, nowIso });
+  assert.equal(select('2026-12-31T13:00:00Z')[0].kind, 'ending-soon');
+  assert.deepEqual(select('2027-01-01T13:00:00Z'), []);
+  assert.deepEqual(select('2027-01-01T22:59:59.999Z'), []);
+  const atExpiry = select(trial.endsAt);
+  assert.equal(atExpiry[0].kind, 'expired');
+  assert.equal(select('2027-01-02T13:00:00Z')[0].key, atExpiry[0].key);
+  const future = { ...trial, startedAt: '2026-12-31T23:00:00Z' };
+  const futureRows = [{ ...rows[0], payload: { trial: future } }];
+  assert.deepEqual(selectTrialReminders({ rows: futureRows, nowIso: '2026-12-31T13:00:00Z' }), []);
+});
+
+test('manual billing suppresses both trial messages for modern and legacy records', () => {
+  const trial = { startedAt: '2026-12-18T23:00:00Z', endsAt: '2027-01-01T23:00:00Z', plan: 'Professional' };
+  const rows = [
+    { workspace_id: 'manual', billing_state: 'Manual Billing', payload: { trial } },
+    { workspace_id: 'legacy', billing_state: 'Manual Billing', payload: { trial_end: '2027-01-01' } },
+  ];
+  assert.deepEqual(selectTrialReminders({ rows, nowIso: '2026-12-31T13:00:00Z' }), []);
+  assert.deepEqual(selectTrialReminders({ rows, nowIso: '2027-01-02T13:00:00Z' }), []);
 });
 
 test('selectTrialReminders ignores malformed trial records the entitlement contract rejects', () => {
@@ -877,4 +956,22 @@ test('failed conflict reads never release an existing claim', async () => {
   await sendWelcomeForUser({ supabase, user, sendEmailFn: async () => ({ ok: false }) });
   await assert.rejects(sendWelcomeForUser({ supabase, user, sendEmailFn: okSender }), /verify/);
   assert.equal(supabase.claims.size, 1);
+});
+
+test('production letters default to the public app and never an ephemeral deployment or parked host', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.VERCEL_ENV = 'production';
+    process.env.VERCEL_URL = 'temporary-deployment.example.test';
+    delete process.env.VITE_PUBLIC_APP_URL;
+    for (const configured of ['', 'https://xbar.app/', 'https://www.xbar.app', 'https://name:password@other.example']) {
+      process.env.PUBLIC_APP_URL = configured;
+      assert.deepEqual(
+        hrefsOf(buildWelcomeEmail().html).filter((href) => !href.startsWith('mailto:')),
+        ['https://xbar-horse-management-app.vercel.app/app'],
+      );
+    }
+  } finally {
+    process.env = saved;
+  }
 });

@@ -1,3 +1,4 @@
+import { webOrigin } from './public-origin.js';
 import { verifyCheckoutPrice } from './checkout-price.js';
 import {
   collectStripePages,
@@ -314,7 +315,7 @@ export async function prepareUpgradeQuote({
 
 function returnUrl(env) {
   try {
-    const url = new URL(env.PUBLIC_APP_URL || env.VITE_PUBLIC_APP_URL || '');
+    const url = new URL(webOrigin(env.PUBLIC_APP_URL || env.VITE_PUBLIC_APP_URL));
     if (url.protocol !== 'https:') throw new Error('HTTPS required');
     return new URL('/app/billing', url.origin).toString();
   } catch {

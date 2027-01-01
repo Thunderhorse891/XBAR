@@ -18,7 +18,7 @@ export type LegalDocument = {
   /**
    * Internal founder guidance about a document's readiness (for example,
    * "have counsel review before launch"). Never printed in customer-facing
-   * output; legalDocumentToHtml deliberately omits it.
+   * output. Both the public page and printable copy omit it.
    */
   notice: string;
   sections: LegalDocumentSection[];
@@ -52,7 +52,7 @@ export const legalDocuments: LegalDocument[] = [
     title: 'XBAR LLC Terms of Service and SaaS Agreement',
     shortTitle: 'Terms of Service',
     purpose:
-      'Customer-facing agreement for account access, subscriptions, data ownership, disclaimers, and liability limits.',
+      'These terms cover your XBAR account, subscriptions, ownership of your records, buyer packets and limits on liability.',
     lastUpdated: legalLastUpdated,
     suggestedFileName: 'xbar-llc-terms-of-service-saas-agreement.html',
     notice: 'Operational baseline only. Have counsel review before relying on this as the final customer agreement.',
@@ -147,16 +147,18 @@ export const legalDocuments: LegalDocument[] = [
     title: 'XBAR LLC Privacy Policy',
     shortTitle: 'Privacy Policy',
     purpose:
-      'Privacy notice covering account data, ranch records, documents, buyer links, payments, storage, retention, and third-party processors.',
-    lastUpdated: legalLastUpdated,
+      'Learn what XBAR collects, who can see your records and how to manage shared links, device permissions and account data.',
+    lastUpdated: 'January 1, 2027',
     suggestedFileName: 'xbar-llc-privacy-policy.html',
     notice: 'Operational baseline only. Confirm final privacy obligations with counsel before public launch.',
     sections: [
       {
         title: 'Information collected',
         body: [
-          'XBAR may collect account information, user names, emails, workspace details, ranch profile data, horse records, ownership data, medical and care records, document files, media, receipts, expense records, buyer lead data, shared packet settings, device and usage information, and support communications.',
-          'Payment card details are handled by payment processors such as Stripe. XBAR does not store full payment card numbers in the application database. Card details are processed by our payment processor (Stripe).',
+          'XBAR LLC collects the name, email address and sign-in details you provide for your account, along with your ranch profile, workspace invitations, roles and support messages. If you use a sign-in provider such as Google, XBAR receives account information from that provider to sign you in.',
+          'Records you enter or upload may include names and contact details of owners, buyers and staff, horse registration and care records, ownership documents, signatures, photos and videos. XBAR can read text from documents and photos to suggest record details for your review.',
+          'When you record a sale, bill, payment or expense, XBAR uses the amounts, dates, receipts and other details you enter to prepare ranch records and reports. Keep unrelated personal financial and medical information out of uploads.',
+          'For paid subscriptions, XBAR uses plan details, billing identifiers and payment status to manage access. Payment processors such as Stripe handle card details. XBAR does not store full payment card numbers in the application database.',
         ],
       },
       {
@@ -167,21 +169,51 @@ export const legalDocuments: LegalDocument[] = [
         ],
       },
       {
+        title: 'Who can see your records',
+        body: [
+          'Workspace roles determine which records members can access. In Settings, authorized users can review roles, choose access when inviting someone and revoke pending invitations.',
+          'When you share a listing or buyer packet, recipients may see horse details, sale information, photos and any documents included in the packet. Review the content first, including names, signatures and contact details visible in images. Share information about other people only with their permission.',
+          'Anyone with a public listing link can view it. A private link includes an access token and can also be forwarded. In Sale listings, choose Require token to restrict a public link. For a private listing, choose Rotate token from its menu to replace the current token. Changing access cannot recall copies already downloaded, emailed or saved elsewhere.',
+          'If you use a social sharing option, the social network receives the link to prepare your post. Keep private links out of public posts.',
+        ],
+      },
+      {
+        title: 'When you view a listing or contact a seller',
+        body: [
+          'XBAR may count visits to a listing. When you send a question, request a call or records, make an offer or use the packet download form, the seller’s workspace receives your name, any contact details, message or offer you provide, and the action you took. The seller can use this information to follow up.',
+        ],
+      },
+      {
+        title: 'Camera, files and location',
+        body: [
+          'When you take a photo or select a file, XBAR uses it for the record or document you are working on. You can select an existing file instead of using the camera and manage camera access in your browser or device settings.',
+          'Weather sends your place search and forecast coordinates to Open-Meteo. If you choose Use my location and grant location permission, the forecast request includes your device coordinates. You can search by town instead and turn off location permission in your browser or device settings.',
+        ],
+      },
+      {
         title: 'Third-party providers',
         body: [
-          'XBAR may use service providers for hosting, authentication, database storage, object storage, payments, email, analytics, error monitoring, weather data, and document processing.',
+          'XBAR uses Vercel to host the website and Supabase for sign-in, cloud records and file storage. Providers may process the information needed to deliver email, handle payments, process documents, monitor errors or measure usage. Hosting providers may receive technical details such as IP address and browser type when you connect.',
+        ],
+      },
+      {
+        title: 'Storage on your device and in the cloud',
+        body: [
+          'XBAR uses browser storage on your device for preferences, sessions, records and files. In a connected workspace, XBAR also sends records and files to cloud services for storage and sync. Some files may exist only on one device.',
+          'Clearing site data can remove local records and files without deleting cloud copies. Before clearing storage or closing your account, save your originals. If your role allows it, use Export backup under Backups in Settings. Check which files the export includes and keep a separate copy of original horse photos.',
         ],
       },
       {
         title: 'Retention and deletion',
         body: [
-          'Customer data is generally retained while the account or workspace is active and as needed for backups, legal obligations, security, billing, and dispute resolution. Customers should export critical records before deleting data or canceling service.',
+          'XBAR generally retains data while the account or workspace is active and as needed for backups, legal obligations, security, billing and dispute resolution.',
+          'When signed in to a cloud account, use Delete account in Settings to request permanent deletion. This can erase workspaces you own. If other members share a workspace you own, deletion may be blocked until ownership is resolved. Records in workspaces owned by others may remain.',
         ],
       },
       {
         title: 'Your choices and rights',
         body: [
-          'Customers may request access to, correction of, or deletion of their account and workspace data through the account settings or support workflows.',
+          'You can review and edit records within your workspace permissions. To request access, correction or deletion, or to ask us to stop sharing your personal information, use the contact below. You can also contact us if a listing or document includes your information and you do not have an XBAR account. Do not send passwords or private access tokens.',
           'XBAR handles such requests within a reasonable time and as required by applicable law. Deleting data may limit or end use of the service.',
         ],
       },
@@ -189,6 +221,8 @@ export const legalDocuments: LegalDocument[] = [
         title: 'Cookies and similar technologies',
         body: [
           'XBAR may use cookies or similar technologies for authentication, preferences, and security. Users can control cookies through their browser settings. Some features of the service may not work if cookies are disabled.',
+          'The public website measures page visits, referring sites and clicks on sign-in, sign-up and sample packet links. Its analytics script skips those events when your browser signals Do Not Track or Global Privacy Control.',
+          'Separately, XBAR may record app activity and errors to diagnose problems. These events can include your user and workspace identifiers.',
         ],
       },
       {
@@ -200,7 +234,7 @@ export const legalDocuments: LegalDocument[] = [
       {
         title: 'Security',
         body: [
-          'XBAR uses reasonable safeguards to protect account and workspace data. No online system can be guaranteed completely secure. Users are responsible for protecting passwords and controlling workspace invitations.',
+          'XBAR uses reasonable safeguards, including HTTPS for connections to the hosted service, sign-in checks and workspace access controls. No online system can be guaranteed completely secure. Users are responsible for protecting passwords and controlling workspace invitations. Protect your device, backup files and private links too.',
         ],
       },
       {

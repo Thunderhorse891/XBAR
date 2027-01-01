@@ -1,3 +1,4 @@
+import { publicClientBase } from '../../api/_lib/public-origin.js';
 /**
  * Native (Capacitor) runtime detection.
  *
@@ -121,11 +122,11 @@ export function publicSiteHref(path: string): string {
  * marketing homepage, which renders and looks fine while showing the wrong page.
  */
 function publicSiteOrigin(): string {
-  const site = (env.VITE_PUBLIC_SITE_URL ?? '').trim().replace(/\/+$/, '');
+  const site = publicClientBase(env.VITE_PUBLIC_SITE_URL).trim().replace(/\/+$/, '');
   if (site) return site;
   // Falls back to the app origin with any `/app` base removed, so a deployment
   // that only sets the app URL still gets working legal links.
-  return (env.VITE_PUBLIC_APP_URL ?? '')
+  return publicClientBase(env.VITE_PUBLIC_APP_URL)
     .trim()
     .replace(/\/+$/, '')
     .replace(/\/app$/, '');
@@ -168,7 +169,7 @@ export function canPresentThirdPartySignIn(): boolean {
  */
 export function authCallbackOrigin(): string | undefined {
   if (isNativeApp()) {
-    const origin = (env.VITE_PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, '');
+    const origin = publicClientBase(env.VITE_PUBLIC_APP_URL).trim().replace(/\/+$/, '');
     return origin || undefined;
   }
   if (typeof window === 'undefined') return undefined;

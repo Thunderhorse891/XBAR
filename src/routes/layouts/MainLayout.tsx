@@ -123,6 +123,8 @@ function WorkspaceLogo({ night, className }: { night: boolean; className?: strin
 let introPlayed = false;
 
 export default function MainLayout() {
+  const searchShortcut =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
   const navigate = useNavigate();
   const location = useLocation();
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -315,13 +317,14 @@ export default function MainLayout() {
             type="button"
             className="xs-search"
             onClick={() => setCommandPaletteOpen(true)}
-            aria-label="Search horses, documents, buyers, and modules ⌘K"
+            aria-label={`Search horses, documents, buyers, and modules ${searchShortcut}`}
+            aria-keyshortcuts="Control+K Meta+K"
           >
             <Search size={15} className="xs-search__icon" />
             <span className="xs-search__input xs-search__placeholder">
               Search horses, documents, buyers, and modules
             </span>
-            <kbd className="xs-search__kbd">⌘K</kbd>
+            <kbd className="xs-search__kbd">{searchShortcut}</kbd>
           </button>
 
           <div className="xs-topbar__spacer" />

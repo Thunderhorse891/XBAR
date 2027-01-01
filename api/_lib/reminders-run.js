@@ -1,3 +1,4 @@
+import { customerOrigin } from './public-origin.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { sendJson } from './http.js';
 import { getSupabaseAdmin } from './supabase-admin.js';
@@ -309,20 +310,7 @@ export function formatDueDate(dueDate) {
   return DUE_DATE_FORMAT.format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
-/**
- * Same origin resolution as the invite and sale-packet emails, so reminder
- * links never come out relative. PUBLIC_APP_URL is the documented server
- * var; the xbar.app fallback is the last resort when no deployment config
- * exists — a reminder email without a working link is a dead end.
- */
-export function reminderAppOrigin() {
-  return (
-    process.env.PUBLIC_APP_URL ||
-    process.env.VITE_PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-    'https://xbar.app'
-  );
-}
+export const reminderAppOrigin = customerOrigin;
 
 function escapeHtml(value) {
   return String(value ?? '')

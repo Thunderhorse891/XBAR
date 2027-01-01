@@ -1,3 +1,5 @@
+import { webOrigin } from './public-origin.js';
+
 /*
  * Explicit CORS policy for the API surface. Browser requests from the app are
  * same-origin, so by default no CORS headers are needed. This makes the policy
@@ -9,17 +11,7 @@
 function getAllowedOrigins() {
   const vercelOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
   const webOrigins = [process.env.PUBLIC_APP_URL, process.env.VITE_PUBLIC_APP_URL, vercelOrigin]
-    .filter(Boolean)
-    .map((value) => {
-      try {
-        const url = new URL(value);
-        // Opaque schemes serialize as "null", which must never authorize
-        // sandboxed browser callers. Admit the native origin explicitly below.
-        return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : '';
-      } catch {
-        return '';
-      }
-    })
+    .map(webOrigin)
     .filter(Boolean);
   // Capacitor's bundled iOS origin, matching the default in capacitor.config.ts.
   // This only permits bearer-token transport; endpoint authentication and

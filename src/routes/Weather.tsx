@@ -1,14 +1,12 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { EmptyState } from '@/components/EmptyState';
 import { MetricCard, PageHeader, Panel, Pill } from '@/components/app-ui';
 import {
   loadWeatherForecast,
-  resolveWeatherByQuery,
   searchWeatherLocations,
   type WeatherForecast,
   type WeatherLocationResult,
 } from '@/lib/weather';
-import { useXbarStore } from '@/store/useXbarStore';
 
 type WeatherState =
   | { status: 'idle' | 'loading'; forecast?: WeatherForecast; error?: string }
@@ -16,42 +14,29 @@ type WeatherState =
   | { status: 'error'; forecast?: WeatherForecast; error: string };
 
 export default function Weather() {
-  const workspaceProfile = useXbarStore((state) => state.workspaceProfile);
-  const initialQuery = workspaceProfile.ranchName.trim();
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState('');
+  const [allowLocation, setAllowLocation] = useState(false);
+  const locationRequest = useRef(0);
   const [state, setState] = useState<WeatherState>({ status: 'idle' });
   const [matches, setMatches] = useState<WeatherLocationResult[]>([]);
   const [searching, setSearching] = useState(false);
 
-  useEffect(() => {
-    if (!initialQuery) {
-      return;
-    }
-
-    let cancelled = false;
-    setState({ status: 'loading' });
-    void resolveWeatherByQuery(initialQuery)
-      .then((forecast) => {
-        if (!cancelled) {
-          setState({ status: 'ready', forecast });
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setState({ status: 'error', error: error instanceof Error ? error.message : 'Weather could not load.' });
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialQuery]);
+  // A device permission may already be granted. Require a fresh choice on
+  // this screen and discard pending coordinates after opt-out or navigation.
+  useEffect(
+    () => () => {
+      locationRequest.current += 1;
+    },
+    [],
+  );
 
   const handleSearch = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
+    if (searching) return;
+    setAllowLocation(false);
     const nextQuery = query.trim();
     if (nextQuery.length < 2) {
-      setState({ status: 'error', error: 'Enter a ranch, town, or postal code.' });
+      setState({ status: 'error', error: 'Enter a town or postal code.' });
       setMatches([]);
       return;
     }
@@ -63,7 +48,7 @@ export default function Weather() {
       setMatches(results);
 
       if (!results.length) {
-        setState({ status: 'error', error: 'No weather match was found for that ranch or town.' });
+        setState({ status: 'error', error: 'No weather match was found for that town or postal code.' });
         return;
       }
 
@@ -83,6 +68,8 @@ export default function Weather() {
   };
 
   const handleUseMyLocation = () => {
+    if (!allowLocation || searching) return;
+    const request = ++locationRequest.current;
     if (!navigator.geolocation) {
       setState({ status: 'error', error: 'Geolocation is not available in this browser.' });
       return;
@@ -92,21 +79,25 @@ export default function Weather() {
     setState((current) => ({ status: 'loading', forecast: current.forecast }));
     navigator.geolocation.getCurrentPosition(
       async (position) => {
+        if (request !== locationRequest.current) return;
         try {
           const forecast = await loadWeatherForecast({
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
             label: 'Current location',
           });
+          if (request !== locationRequest.current) return;
           setMatches([]);
           setState({ status: 'ready', forecast });
         } catch (error) {
+          if (request !== locationRequest.current) return;
           setState({ status: 'error', error: error instanceof Error ? error.message : 'Weather could not load.' });
         } finally {
-          setSearching(false);
+          if (request === locationRequest.current) setSearching(false);
         }
       },
       (error) => {
+        if (request !== locationRequest.current) return;
         setSearching(false);
         setState({ status: 'error', error: error.message || 'Location access was denied.' });
       },
@@ -118,24 +109,14 @@ export default function Weather() {
 
   return (
     <>
-      <PageHeader
-        title="Weather"
-        actions={
-          <button
-            className="button button--ghost button--compact"
-            type="button"
-            onClick={handleUseMyLocation}
-            disabled={searching}
-          >
-            Use my location
-          </button>
-        }
-      />
-
+      <PageHeader title="Weather" />
       <Panel title="Ranch forecast">
+        <p className="stack-item__copy">
+          Open-Meteo receives your search and the coordinates for your forecast. Device location is optional.
+        </p>
         <form className="form-grid form-grid--tight" onSubmit={handleSearch}>
           <label className="field-stack field-stack--wide">
-            <span className="field-label">Ranch or town</span>
+            <span className="field-label">Town or postal code</span>
             <input
               className="field-input field-input--wide"
               value={query}
@@ -150,6 +131,34 @@ export default function Weather() {
             {forecast ? <Pill tone="blue">{forecast.location.label}</Pill> : null}
           </div>
         </form>
+        <div className="inline-actions">
+          <label>
+            <input
+              type="checkbox"
+              checked={allowLocation}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setAllowLocation(enabled);
+                if (!enabled) {
+                  locationRequest.current += 1;
+                  setSearching(false);
+                  setState({ status: 'idle' });
+                  setMatches([]);
+                }
+              }}
+              disabled={searching && !allowLocation}
+            />{' '}
+            Allow device location for this visit
+          </label>
+          <button
+            className="button button--ghost button--compact"
+            type="button"
+            onClick={handleUseMyLocation}
+            disabled={searching || !allowLocation}
+          >
+            Use my location
+          </button>
+        </div>
       </Panel>
 
       {forecast ? (
@@ -237,7 +246,7 @@ export default function Weather() {
         <Panel title="Forecast">
           <EmptyState
             title={state.status === 'loading' ? 'Loading weather' : 'No forecast yet'}
-            description={state.error || 'Search for a ranch or use your current location to load weather.'}
+            description={state.error || 'Search by town or postal code to see the forecast.'}
           />
         </Panel>
       )}
@@ -247,10 +256,12 @@ export default function Weather() {
           <div className="stack-list">
             {matches.slice(1).map((match) => (
               <button
+                disabled={searching}
                 key={`${match.id}-${match.latitude}-${match.longitude}`}
                 type="button"
                 className="stack-item stack-item--interactive"
                 onClick={async () => {
+                  setAllowLocation(false);
                   setSearching(true);
                   try {
                     const nextForecast = await loadWeatherForecast({

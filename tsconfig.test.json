@@ -15,6 +15,7 @@
     "allowImportingTsExtensions": false
   },
   "include": [
+    "api/_lib/public-origin.js",
     "api/_lib/packet-branding.js",
     "api/_lib/packet-types.js",
     "api/_lib/packet-branding-raster.js",

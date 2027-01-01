@@ -1,3 +1,4 @@
+import { webOrigin, customerOrigin } from '../_lib/public-origin.js';
 import { serverManagedBillingEnabled, serverStripeModeReady, stripeAccountIdReady } from '../_lib/managed-billing.js';
 import Stripe from 'stripe';
 import { readJsonBody, sendJson } from '../_lib/http.js';
@@ -34,17 +35,10 @@ const expectedLivemode = process.env.VERCEL_ENV === 'production' || /^(sk|rk)_li
 function getTrustedReturnUrl(requestedReturnUrl) {
   const vercelOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
   const configuredOrigins = [process.env.PUBLIC_APP_URL, process.env.VITE_PUBLIC_APP_URL, vercelOrigin]
-    .filter(Boolean)
-    .map((value) => {
-      try {
-        return new URL(value).origin;
-      } catch {
-        return '';
-      }
-    })
+    .map(webOrigin)
     .filter(Boolean);
 
-  const fallbackOrigin = configuredOrigins[0] || 'https://xbar-horse-management-app.vercel.app';
+  const fallbackOrigin = customerOrigin();
   const fallbackUrl = new URL('/app/billing', fallbackOrigin).toString();
   try {
     const requestedUrl = new URL(requestedReturnUrl || fallbackUrl);

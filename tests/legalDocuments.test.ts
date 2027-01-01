@@ -47,6 +47,25 @@ test('privacy gains rights, cookies, children, and contact sections', () => {
   assert.ok(titles.includes('Contact us'));
 });
 
+test('privacy explains what leaves the device, who receives it and how to control it', () => {
+  const text = getLegalDocument('privacy')
+    .sections.flatMap((section) => section.body)
+    .join(' ');
+  assert.match(text, /Open-Meteo/);
+  assert.match(text, /location permission/i);
+  assert.match(text, /camera/i);
+  assert.match(text, /browser storage/i);
+  assert.match(text, /workspace roles/i);
+  assert.match(text, /seller/i);
+  assert.match(text, /Require token/);
+  assert.match(text, /Rotate token/);
+  assert.match(text, /already downloaded/i);
+  assert.match(text, /Export backup/);
+  assert.match(text, /Delete account/);
+  assert.match(text, /Global Privacy Control/);
+  assert.match(text, /HTTPS/);
+});
+
 test('billing renewal wording covers annual terms', () => {
   const renewal = getLegalDocument('subscription-billing').sections.find(
     (section) => section.title === 'Automatic renewal',

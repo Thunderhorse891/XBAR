@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
@@ -160,8 +161,18 @@ test('cron secret comparison is constant-time and invite links use server config
   const remindersSource = await readFile(fromRoot('api/_lib/reminders-run.js'), 'utf8');
   assert.match(remindersSource, /timingSafeEqual/);
   assert.doesNotMatch(remindersSource, /provided !== cronSecret/);
-  // Invite redirect prefers the documented server-side PUBLIC_APP_URL.
-  assert.match(inviteSource, /process\.env\.PUBLIC_APP_URL \|\|\s*\n?\s*process\.env\.VITE_PUBLIC_APP_URL/);
+  // Follow the shared origin resolver and verify the actual precedence.
+  assert.match(inviteSource, /const appOrigin = customerOrigin\(\);/);
+  assert.match(inviteSource, /\$\{appOrigin\}\/app\/login\?invite=/);
+  const { customerOrigin } = await import(pathToFileURL(fromRoot('api/_lib/public-origin.js')).href);
+  assert.equal(
+    customerOrigin({
+      PUBLIC_APP_URL: 'https://server.example/app',
+      VITE_PUBLIC_APP_URL: 'https://client.example',
+      VERCEL_URL: 'deploy.example',
+    }),
+    'https://server.example',
+  );
 });
 
 test('production responses carry hardened security headers', () => {

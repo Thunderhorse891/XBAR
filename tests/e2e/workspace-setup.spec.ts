@@ -1660,3 +1660,15 @@ test('an unconfirmed file cannot stay ready in the library', async ({ page }) =>
   });
   expect(state).toEqual(previous);
 });
+
+test('Windows shows Ctrl+K and the shortcut opens workspace search', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+  await bootstrapWorkspace(page);
+  await expect(page.getByRole('button', { name: /Search horses, documents.*Ctrl\+K/ }).locator('kbd')).toHaveText(
+    'Ctrl+K',
+  );
+  await page.keyboard.press('Control+k');
+  await expect(
+    page.getByRole('dialog').getByPlaceholder('Search horses, documents, buyers, and modules'),
+  ).toBeVisible();
+});

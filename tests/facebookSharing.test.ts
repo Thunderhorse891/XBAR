@@ -51,6 +51,18 @@ test('the Facebook share window is opened with a readable result', async () => {
 // router is a hash router, but its copied links open the public web router.
 // Testing only the node fallback used to pin the broken hash-only behavior.
 const shareRoutingCases = [
+  ...['https://xbar.app/', 'https://www.xbar.app/app/', 'https://XBAR.app./'].map((legacy) => ({
+    name: 'parked destination ' + legacy,
+    env: { VITE_PUBLIC_APP_URL: legacy },
+    origin: 'https://xbar-horse-management-app.vercel.app',
+    expected: 'https://xbar-horse-management-app.vercel.app/app/profiles/horse-wiggy',
+  })),
+  {
+    name: 'native with a parked public destination',
+    env: { VITE_NATIVE_APP: 'true', VITE_ROUTER_MODE: 'hash', VITE_PUBLIC_APP_URL: 'https://www.xbar.app/app' },
+    origin: 'capacitor://localhost',
+    expected: 'https://xbar-horse-management-app.vercel.app/app/profiles/horse-wiggy',
+  },
   {
     name: 'default production web',
     env: { BASE_URL: '/' },
@@ -147,8 +159,15 @@ for (const scenario of shareRoutingCases) {
         sharing.buildPublicShareUrl('profiles/horse-wiggy?view=buyer', token),
         `${scenario.expected}?view=buyer&t=${encodeURIComponent(token)}`,
       );
-      const dialog = new URL(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy', token));
-      assert.equal(dialog.searchParams.get('href'), `${scenario.expected}?t=${encodeURIComponent(token)}`);
+      // Only direct links carry private access. Reject a token passed by an
+      // older caller or embedded in the profile path before opening Facebook.
+      assert.equal(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy', token), null);
+      assert.equal(sharing.openFacebookShareDialog('/profiles/horse-wiggy', token).ok, false);
+      for (const suffix of ['?t=private', '#?t=private', '%3Ft%3Dprivate']) {
+        assert.equal(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy' + suffix), null);
+      }
+      const dialog = new URL(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy'));
+      assert.equal(dialog.searchParams.get('href'), scenario.expected);
     } finally {
       if (previous === undefined) delete globals.window;
       else globals.window = previous;
