@@ -1,0 +1,65 @@
+name: Windows PWA verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'codex/**'
+    paths:
+      - '.github/workflows/windows-pwa.yml'
+      - 'scripts/windows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Validate unsigned Windows QA bundle
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate with PWABuilder and inspect with Microsoft SDK
+        shell: pwsh
+        run: ./scripts/windows/check-package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XBAR-Windows-QA-unsigned
+          path: |
+            test-results/windows-pwa/XBAR-QA-unsigned.msixbundle
+            test-results/windows-pwa/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  edge:
+    name: Install and launch the public PWA in Edge
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the Microsoft Edge installation
+        shell: pwsh
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $signature = Get-AuthenticodeSignature -LiteralPath $edge
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') {
+            throw 'Cannot verify the Microsoft Edge signature.'
+          }
+      - name: Install XBAR, launch the standalone sign-in window and remove it
+        run: node scripts/windows/check-edge.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XBAR-Edge-sign-in
+          path: test-results/windows-pwa/edge-sign-in.png
+          if-no-files-found: error
+          retention-days: 7
