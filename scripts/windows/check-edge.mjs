@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
 assert.equal(process.platform, 'win32', 'Use a disposable Windows account with stable Microsoft Edge installed.');
 const appUrl = 'https://xbar-horse-management-app.vercel.app/app';
@@ -17,7 +17,9 @@ try {
   const response = await source.goto(appUrl, { waitUntil: 'domcontentloaded' });
   assert.equal(response?.status(), 200);
   assert.equal(new URL(source.url()).origin, origin);
-  const manifestUrl = await source.locator('link[rel="manifest"]').evaluate((element) => element.href);
+  const manifestPath = await source.locator('link[rel="manifest"]').getAttribute('href');
+  assert.ok(manifestPath);
+  const manifestUrl = new URL(manifestPath, source.url()).href;
   assert.equal(manifestUrl, origin + '/site.webmanifest');
   const result = await context.request.get(manifestUrl, { maxRedirects: 0 });
   assert.equal(result.status(), 200);
@@ -31,13 +33,31 @@ try {
   await session.send('PWA.install', { manifestId, installUrlOrBundleUrl: appUrl });
   try {
     await session.send('PWA.getOsAppState', { manifestId });
-    const [windowPage, launch] = await Promise.all([
-      context.waitForEvent('page', { timeout: 30000 }),
-      session.send('PWA.launch', { manifestId }),
-    ]);
-    const windowSession = await context.newCDPSession(windowPage);
-    const { targetInfo } = await windowSession.send('Target.getTargetInfo');
-    assert.equal(targetInfo.targetId, launch.targetId);
+    // Installing can open its own window. Match the launched target instead of
+    // assuming that the first page event belongs to PWA.launch.
+    const launch = await session.send('PWA.launch', { manifestId });
+    const observed = new Map();
+    await expect
+      .poll(
+        async () => {
+          for (const candidate of context.pages()) {
+            if (candidate.isClosed() || observed.has(candidate)) continue;
+            const windowSession = await context.newCDPSession(candidate);
+            try {
+              const { targetInfo } = await windowSession.send('Target.getTargetInfo');
+              observed.set(candidate, targetInfo.targetId);
+              console.log('Edge window', targetInfo.type, targetInfo.targetId, new URL(candidate.url()).origin);
+            } finally {
+              await windowSession.detach();
+            }
+          }
+          return [...observed.values()];
+        },
+        { timeout: 30000 },
+      )
+      .toContain(launch.targetId);
+    const windowPage = context.pages().find((page) => observed.get(page) === launch.targetId);
+    assert.ok(windowPage && !windowPage.isClosed(), 'The PWA launch window closed unexpectedly.');
     await windowPage.getByLabel('Email or User ID').waitFor({ state: 'visible' });
     await windowPage.getByLabel('Password', { exact: true }).waitFor({ state: 'visible' });
     await windowPage.getByRole('button', { name: 'Sign In', exact: true }).waitFor({ state: 'visible' });
