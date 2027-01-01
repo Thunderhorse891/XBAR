@@ -1,3 +1,4 @@
+import { customerOrigin } from './public-origin.js';
 // Lifecycle email content and trigger-window logic for XBAR.
 //
 // This module is intentionally pure and dependency-free: templates and window
@@ -116,7 +117,7 @@ export function lifecycleEventKey(kind, workspaceId, dedupeKey) {
 }
 
 function appUrl() {
-  return (process.env.PUBLIC_APP_URL || process.env.VITE_PUBLIC_APP_URL || 'https://xbar.app').replace(/\/$/, '');
+  return customerOrigin() + '/app';
 }
 
 function billingUrl() {
@@ -144,7 +145,7 @@ function emailShell({ preheader, heading, bodyHtml, cta }) {
 <tr><td style="padding:8px 32px 8px;font-size:15px;line-height:1.6;color:#b7bcc2;">
 ${bodyHtml}
 ${ctaHtml}
-<p style="margin:24px 0 4px;font-size:13px;color:#596168;">Questions? Reply to this email or write to <a href="mailto:${SUPPORT_EMAIL}" style="color:#c7bdaa;">${SUPPORT_EMAIL}</a>.</p>
+<p style="margin:24px 0 4px;font-size:13px;color:#596168;">Questions? Write to <a href="mailto:${SUPPORT_EMAIL}" style="color:#c7bdaa;">${SUPPORT_EMAIL}</a>.</p>
 </td></tr>
 <tr><td style="padding:16px 32px 28px;font-size:12px;color:#596168;border-top:1px solid #20252a;">
 <p style="margin:0;">XBAR — one trustworthy record per horse: documents, ownership, care, and sale readiness.</p>
@@ -168,37 +169,39 @@ function formatLongDate(isoDate) {
 export function buildWelcomeEmail({ recipientName = '', ranchName = '' } = {}) {
   const greetingHtml = recipientName ? `Hi ${escapeHtml(recipientName)},` : 'Hi,';
   const greetingText = recipientName ? `Hi ${recipientName},` : 'Hi,';
+  // Signup confirms an account. Trial activation and workspace setup are separate actions.
+  const trialLine = 'Eligible workspaces can start a 14-day Professional trial with no card required.';
   const ranchLine = ranchName
-    ? `Your ranch workspace, <strong style="color:#f5f2ec;">${escapeHtml(ranchName)}</strong>, is set up and your 14-day Professional trial is running — the full plan, no card required.`
-    : 'Your ranch workspace is set up and your 14-day Professional trial is running — the full plan, no card required.';
+    ? `Open <strong style="color:#f5f2ec;">${escapeHtml(ranchName)}</strong> to get started. ${trialLine}`
+    : trialLine;
   const body = paragraphs([
     `${greetingHtml} welcome to XBAR.`,
-    'XBAR keeps one trustworthy record per horse — documents, ownership, care, and sale readiness — so the records behind your money decisions are the ones you can prove.',
+    'XBAR keeps one trustworthy record per horse for documents, ownership, care, and sale readiness.',
     ranchLine,
-    'Three things worth doing first:',
-    '1. <strong style="color:#f5f2ec;">Add your first horse.</strong> Name, registration, and the basics — it takes a minute.<br>' +
-      '2. <strong style="color:#f5f2ec;">Upload a document.</strong> A Coggins, registration paper, or bill of sale — XBAR reads it and attaches it to the right horse.<br>' +
-      '3. <strong style="color:#f5f2ec;">Set one reminder.</strong> Vaccination, farrier, or Coggins renewal — due dates stop living in your head.',
-    'When the trial ends you keep every record you entered. The workspace simply moves to the free baseline until you pick a plan.',
+    'Start with these three steps.',
+    '1. <strong style="color:#f5f2ec;">Add your first horse.</strong> Enter a name and registration details.<br>' +
+      '2. <strong style="color:#f5f2ec;">Upload a document.</strong> Choose a Coggins, registration paper, or bill of sale. Review the details and confirm the horse before saving.<br>' +
+      '3. <strong style="color:#f5f2ec;">Set one reminder.</strong> Choose a vaccination, farrier visit, or Coggins renewal.',
+    'You can check your plan and trial status in Billing.',
   ]);
   const text =
     `${greetingText} welcome to XBAR.\n\n` +
     `XBAR keeps one trustworthy record per horse — documents, ownership, care, and sale readiness.\n\n` +
-    `Your ranch workspace${ranchName ? ` (${ranchName})` : ''} is set up and your 14-day Professional trial is running — the full plan, no card required.\n\n` +
-    `Three things worth doing first:\n` +
+    `${ranchName ? `Open ${ranchName} to get started. ` : ''}${trialLine}\n\n` +
+    `Start with these three steps.\n` +
     `1. Add your first horse — name, registration, and the basics.\n` +
-    `2. Upload a document — a Coggins, registration paper, or bill of sale; XBAR reads it and attaches it to the right horse.\n` +
+    `2. Upload a document — choose a Coggins, registration paper, or bill of sale. Review the details and confirm the horse before saving.\n` +
     `3. Set one reminder — vaccination, farrier, or Coggins renewal.\n\n` +
-    `When the trial ends you keep every record you entered. The workspace simply moves to the free baseline until you pick a plan.\n\n` +
-    `Open XBAR: ${appUrl()}\n\nQuestions? Reply to this email or write to ${SUPPORT_EMAIL}.`;
+    `You can check your plan and trial status in Billing.\n\n` +
+    `Open XBAR: ${appUrl()}\n\nQuestions? Write to ${SUPPORT_EMAIL}.`;
   return {
-    subject: 'Welcome to XBAR — your ranch workspace is ready',
+    subject: 'Welcome to XBAR',
     text,
     html: emailShell({
-      preheader: 'Your 14-day Professional trial is running. Three first steps inside.',
+      preheader: 'Three steps to start your horse records.',
       heading: 'Welcome to XBAR',
       bodyHtml: body,
-      cta: { label: 'Open your workspace', url: appUrl() },
+      cta: { label: 'Open XBAR', url: appUrl() },
     }),
   };
 }
@@ -209,16 +212,16 @@ export function buildTrialEndingEmail({ ranchName = '', trialEndDate, daysLeft }
     typeof daysLeft === 'number' && daysLeft >= 0 ? ` (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left)` : '';
   const body = paragraphs([
     `Your 14-day Professional trial${ranchName ? ` for <strong style="color:#f5f2ec;">${escapeHtml(ranchName)}</strong>` : ''} ends ${dateLine}${daysLine}.`,
-    'Right now you have the full Professional plan: sale packets and buyer folders, shared sale listings, 30 horses, 1,000 documents, and team seats. After the trial the workspace moves to the free baseline — your horses, documents, and records stay exactly as they are, but sale packets, shared listings, and the higher limits pause until you pick a plan.',
-    'Nothing is charged automatically — there is no card on file. If XBAR is earning its keep, choose the plan that fits and everything keeps working without a break.',
+    'Right now you have the full Professional plan: sale packets and buyer folders, shared sale listings, 30 horses, 1,000 documents, and team seats. After the trial the workspace moves to the free baseline — your horses, documents, and records stay exactly as they are, but creating cloud sale packets, sharing listings, and using higher limits require a qualifying plan.',
+    'Nothing is charged automatically when this trial ends. Review your options in Billing.',
   ]);
   return {
     subject: `Your XBAR Professional trial ends ${trialEndDate ? formatLongDate(trialEndDate) : 'soon'}`,
     text:
       `Your 14-day Professional trial${ranchName ? ` for ${ranchName}` : ''} ends ${trialEndDate ? formatLongDate(trialEndDate) : 'soon'}${daysLine}.\n\n` +
-      `Right now you have the full Professional plan: sale packets and buyer folders, shared sale listings, 30 horses, 1,000 documents, and team seats. After the trial the workspace moves to the free baseline — your horses, documents, and records stay exactly as they are, but sale packets, shared listings, and the higher limits pause until you pick a plan.\n\n` +
-      `Nothing is charged automatically — there is no card on file. If XBAR is earning its keep, choose the plan that fits and everything keeps working without a break.\n\n` +
-      `See plans: ${billingUrl()}\n\nQuestions? Reply to this email or write to ${SUPPORT_EMAIL}.`,
+      `Right now you have the full Professional plan: sale packets and buyer folders, shared sale listings, 30 horses, 1,000 documents, and team seats. After the trial the workspace moves to the free baseline — your horses, documents, and records stay exactly as they are, but creating cloud sale packets, sharing listings, and using higher limits require a qualifying plan.\n\n` +
+      `Nothing is charged automatically when this trial ends. Review your options in Billing.\n\n` +
+      `See plans: ${billingUrl()}\n\nQuestions? Write to ${SUPPORT_EMAIL}.`,
     html: emailShell({
       preheader: `Your Professional trial ends ${trialEndDate ? formatLongDate(trialEndDate) : 'soon'}. Your records stay either way.`,
       heading: 'Your trial is ending',
@@ -231,18 +234,18 @@ export function buildTrialEndingEmail({ ranchName = '', trialEndDate, daysLeft }
 export function buildTrialExpiredEmail({ ranchName = '' } = {}) {
   const body = paragraphs([
     `Your 14-day Professional trial${ranchName ? ` for <strong style="color:#f5f2ec;">${escapeHtml(ranchName)}</strong>` : ''} has ended.`,
-    'The workspace is now on the free baseline. Nothing you entered is gone — every horse, document, expense, and reminder is still there, and it all comes back in full the moment you pick a plan.',
-    'What changed: the workspace is back to Starter limits (5 horses, 250 documents, 1 seat), and sale packets, shared sale listings, and the other Professional features are paused.',
-    'If you were in the middle of something — a sale packet, a listing, a stack of intake — upgrading restores it exactly where you left it.',
+    'The workspace has returned to the free baseline. Nothing you entered is gone.',
+    'Your limits are now 5 horses, 250 documents, and 1 seat. Creating cloud sale packets and sharing listings require a qualifying plan.',
+    'Open Billing to compare plans and check your current limits.',
   ]);
   return {
     subject: 'Your XBAR trial has ended — your records are safe',
     text:
       `Your 14-day Professional trial${ranchName ? ` for ${ranchName}` : ''} has ended.\n\n` +
-      `The workspace is now on the free baseline. Nothing you entered is gone — every horse, document, expense, and reminder is still there, and it all comes back in full the moment you pick a plan.\n\n` +
-      `What changed: the workspace is back to Starter limits (5 horses, 250 documents, 1 seat), and sale packets, shared sale listings, and the other Professional features are paused.\n\n` +
-      `If you were in the middle of something — a sale packet, a listing, a stack of intake — upgrading restores it exactly where you left it.\n\n` +
-      `See plans: ${billingUrl()}\n\nQuestions? Reply to this email or write to ${SUPPORT_EMAIL}.`,
+      `The workspace has returned to the free baseline. Nothing you entered is gone.\n\n` +
+      `Your limits are now 5 horses, 250 documents, and 1 seat. Creating cloud sale packets and sharing listings require a qualifying plan.\n\n` +
+      `Open Billing to compare plans and check your current limits.\n\n` +
+      `See plans: ${billingUrl()}\n\nQuestions? Write to ${SUPPORT_EMAIL}.`,
     html: emailShell({
       preheader: 'Your trial ended. Every record is still there — pick a plan to pick up where you left off.',
       heading: 'Your trial has ended',
@@ -264,7 +267,7 @@ export function buildPaymentFailedEmail({ ranchName = '', planName = '', billing
   const planLine = what ? ` for <strong style="color:#f5f2ec;">${escapeHtml(what)}</strong>` : '';
   const body = paragraphs([
     `Heads up: the latest payment${planLine} didn't go through.`,
-    'Your records are unaffected. Stripe will retry the charge automatically, and your workspace keeps working in the meantime.',
+    'Your records are unaffected. Paid features may be limited until the payment goes through.',
     updateLine,
     'If the card on file changed or expired, updating it now is the fastest way to keep billing from interrupting anything.',
   ]);
@@ -272,12 +275,12 @@ export function buildPaymentFailedEmail({ ranchName = '', planName = '', billing
     subject: "XBAR: your payment didn't go through",
     text:
       `Heads up: the latest payment${what ? ` for ${what}` : ''} didn't go through.\n\n` +
-      `Your records are unaffected. Stripe will retry the charge automatically, and your workspace keeps working in the meantime.\n\n` +
+      `Your records are unaffected. Paid features may be limited until the payment goes through.\n\n` +
       (portal
         ? `Update your payment method in the secure billing portal: ${portal}\n\n`
         : `Open the Billing page in XBAR (${billingUrl()}) and update your payment method there.\n\n`) +
       `If the card on file changed or expired, updating it now is the fastest way to keep billing from interrupting anything.\n\n` +
-      `Questions? Reply to this email or write to ${SUPPORT_EMAIL}.`,
+      `Questions? Write to ${SUPPORT_EMAIL}.`,
     html: emailShell({
       preheader: "Your latest XBAR payment didn't go through. Your records are unaffected.",
       heading: 'A payment needs attention',

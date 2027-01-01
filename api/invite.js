@@ -1,3 +1,4 @@
+import { customerOrigin } from './_lib/public-origin.js';
 import { readJsonBody, sendJson } from './_lib/http.js';
 import { getWorkspaceEntitlements, checkSeatCapacity } from './_lib/entitlements.js';
 import { getSupabaseAdmin, requireWorkspaceAccess } from './_lib/supabase-admin.js';
@@ -59,14 +60,8 @@ export default async function handler(req, res) {
     return sendJson(res, capacity.status ?? 403, { ok: false, message: capacity.message });
   }
 
-  // Server-side config first: PUBLIC_APP_URL is the documented server var,
-  // with the VITE_ mirror and the deployment origin as fallbacks so invite
-  // links never come out relative.
-  const appOrigin =
-    process.env.PUBLIC_APP_URL ||
-    process.env.VITE_PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '');
-  const redirectTo = `${appOrigin}/login?invite=${encodeURIComponent(invitationId)}&workspace=${encodeURIComponent(workspaceId)}`;
+  const appOrigin = customerOrigin();
+  const redirectTo = `${appOrigin}/app/login?invite=${encodeURIComponent(invitationId)}&workspace=${encodeURIComponent(workspaceId)}`;
 
   const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
     redirectTo,

@@ -147,8 +147,15 @@ for (const scenario of shareRoutingCases) {
         sharing.buildPublicShareUrl('profiles/horse-wiggy?view=buyer', token),
         `${scenario.expected}?view=buyer&t=${encodeURIComponent(token)}`,
       );
-      const dialog = new URL(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy', token));
-      assert.equal(dialog.searchParams.get('href'), `${scenario.expected}?t=${encodeURIComponent(token)}`);
+      // Only direct links carry private access. Reject a token passed by an
+      // older caller or embedded in the profile path before opening Facebook.
+      assert.equal(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy', token), null);
+      assert.equal(sharing.openFacebookShareDialog('/profiles/horse-wiggy', token).ok, false);
+      for (const suffix of ['?t=private', '#?t=private', '%3Ft%3Dprivate']) {
+        assert.equal(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy' + suffix), null);
+      }
+      const dialog = new URL(sharing.buildFacebookShareDialogUrl('/profiles/horse-wiggy'));
+      assert.equal(dialog.searchParams.get('href'), scenario.expected);
     } finally {
       if (previous === undefined) delete globals.window;
       else globals.window = previous;

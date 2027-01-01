@@ -61,12 +61,15 @@ export function buildPublicShareUrl(path: string, shareToken?: string) {
   return publicAppRouteUrl(route, '');
 }
 
-export function buildFacebookShareDialogUrl(path: string, shareToken?: string) {
-  if (!isFacebookSharingConfigured()) {
+// Social posts must never carry a direct-link credential, even if an older
+// JavaScript caller supplies one or a restored path contains a query string.
+export function buildFacebookShareDialogUrl(path: string, shareToken?: never) {
+  if (shareToken !== undefined || !/^\/profiles\/[A-Za-z0-9_-]+$/.test(path) || !isFacebookSharingConfigured()) {
     return null;
   }
 
-  const shareUrl = buildPublicShareUrl(path, shareToken);
+  const shareUrl = buildPublicShareUrl(path);
+  if (shareUrl.includes('?')) return null;
   const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : shareUrl;
   const dialogUrl = new URL('https://www.facebook.com/dialog/share');
   dialogUrl.searchParams.set('app_id', facebookConfig.appId);
@@ -76,12 +79,14 @@ export function buildFacebookShareDialogUrl(path: string, shareToken?: string) {
   return dialogUrl.toString();
 }
 
-export function openFacebookShareDialog(path: string, shareToken?: string): FacebookShareResult {
+export function openFacebookShareDialog(path: string, shareToken?: never): FacebookShareResult {
   const dialogUrl = buildFacebookShareDialogUrl(path, shareToken);
   if (!dialogUrl) {
     return {
       ok: false,
-      message: 'Facebook sharing is not configured for this build yet.',
+      message: isFacebookSharingConfigured()
+        ? 'Only a public listing link can be shared on Facebook.'
+        : 'Facebook sharing is not configured for this build yet.',
     };
   }
 

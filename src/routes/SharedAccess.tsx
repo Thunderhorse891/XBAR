@@ -88,6 +88,41 @@ export default function SharedAccess() {
     }
   };
 
+  const postToFacebook = async (listing: SharedListingRecord, path: string) => {
+    const blocked = (message: string) => pushToast({ title: 'Facebook share blocked', message, tone: 'error' });
+    const changed = 'Check the current public listing before sharing.';
+    // Direct links can carry a token. The social action is only for the exact
+    // public listing selected here, even if cloud sync finishes during release.
+    const { id, horseId, releaseConfirmedAt, releaseConfirmedBy } = listing;
+    const currentPublicListing = () => {
+      const active = useXbarStore
+        .getState()
+        .sharedListings.filter((item) => item.horseId === horseId && item.state !== 'Archived');
+      const current = active[0];
+      return active.length === 1 &&
+        current.id === id &&
+        current.accessMode === 'Public Link' &&
+        current.sharePath === path &&
+        current.releaseConfirmedAt === releaseConfirmedAt &&
+        current.releaseConfirmedBy === releaseConfirmedBy
+        ? current
+        : undefined;
+    };
+    if (!isFacebookSharingConfigured()) return blocked('Facebook sharing is unavailable.');
+    if (listing.accessMode !== 'Public Link' || !currentPublicListing()) return blocked(changed);
+    const release = await recordSharedChannel(horseId, 'Facebook');
+    if (!release.ok) return blocked(release.message);
+    const current = currentPublicListing();
+    if (current?.state !== 'Live' || !current.releaseConfirmedAt || !current.releaseConfirmedBy)
+      return blocked(changed);
+    const result = openFacebookShareDialog(path);
+    pushToast({
+      title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
+      message: result.message,
+      tone: result.ok ? 'success' : 'error',
+    });
+  };
+
   // Public exposure is a legal-grade action: it goes through a proof-checked
   // dialog (state below) instead of window.confirm.
 
@@ -166,23 +201,15 @@ export default function SharedAccess() {
                   : []),
               ]
             : []),
-          {
-            id: 'post-facebook',
-            label: 'Post to Facebook',
-            onSelect: async () => {
-              const release = await recordSharedChannel(menuHorse.id, 'Facebook');
-              if (!release.ok) {
-                pushToast({ title: 'Facebook share blocked', message: release.message, tone: 'error' });
-                return;
-              }
-              const result = openFacebookShareDialog(menuPacket.sharePath, getShareToken(menuListing));
-              pushToast({
-                title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
-                message: result.message,
-                tone: result.ok ? 'success' : 'error',
-              });
-            },
-          },
+          ...(menuListing?.accessMode === 'Public Link' && isFacebookSharingConfigured()
+            ? [
+                {
+                  id: 'post-facebook',
+                  label: 'Post to Facebook',
+                  onSelect: () => void postToFacebook(menuListing, menuPacket.sharePath),
+                },
+              ]
+            : []),
         ]
       : [];
 
@@ -317,26 +344,18 @@ export default function SharedAccess() {
                       >
                         Copy link
                       </button>
-                      <button
-                        className="button button--primary button--compact"
-                        type="button"
-                        onClick={async (event) => {
-                          event.stopPropagation();
-                          const release = await recordSharedChannel(horse.id, 'Facebook');
-                          if (!release.ok) {
-                            pushToast({ title: 'Facebook share blocked', message: release.message, tone: 'error' });
-                            return;
-                          }
-                          const result = openFacebookShareDialog(packet.sharePath, getShareToken(sharedListing));
-                          pushToast({
-                            title: result.ok ? 'Facebook ready' : 'Facebook unavailable',
-                            message: result.message,
-                            tone: result.ok ? 'success' : 'error',
-                          });
-                        }}
-                      >
-                        {isFacebookSharingConfigured() ? 'Post to Facebook' : 'Facebook not configured'}
-                      </button>
+                      {sharedListing?.accessMode === 'Public Link' && isFacebookSharingConfigured() ? (
+                        <button
+                          className="button button--primary button--compact"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void postToFacebook(sharedListing, packet.sharePath);
+                          }}
+                        >
+                          Post to Facebook
+                        </button>
+                      ) : null}
                       {sharedListing ? (
                         <button
                           className="button button--ghost button--compact"

@@ -1,3 +1,4 @@
+import { marketingOrigin } from '../../api/_lib/public-origin.js';
 import { signatureSvg } from './signature.mjs';
 
 // Shared HTML rendering for the static marketing site.
@@ -9,11 +10,7 @@ import { signatureSvg } from './signature.mjs';
 // PUBLIC_SITE_ORIGIN (or PUBLIC_APP_URL) when a custom domain is attached —
 // every canonical, OG URL, JSON-LD id, sitemap entry, and robots.txt line
 // derives from this single value.
-export const SITE_ORIGIN = (
-  process.env.PUBLIC_SITE_ORIGIN ||
-  process.env.PUBLIC_APP_URL ||
-  'https://xbar-horse-management-app.vercel.app'
-).replace(/\/+$/, '');
+export const SITE_ORIGIN = marketingOrigin();
 export const APP_LOGIN = '/app/login';
 export const APP_SIGNUP = '/app/login?mode=signup';
 // Contact parity with legalDocuments.ts is enforced by marketingSite.test.ts.

@@ -300,13 +300,26 @@ test('every public page exposes the approved support contact in navigation and f
   }
 });
 
-test('public legal pages retain review notices and cross-link the existing policies', async () => {
+test('public legal pages present the full policies and cross-links without internal review notes', async () => {
   const { legalPage } = await load('scripts/marketing/pages.mjs');
-  const { getLegalDocument } = await import('../src/lib/legalDocuments.js');
+  const { esc, renderPage } = await load('scripts/marketing/render.mjs');
+  const { getLegalDocument, SUPPORT_CONTACT } = await import('../src/lib/legalDocuments.js');
   for (const id of ['terms', 'privacy'] as const) {
     const doc = getLegalDocument(id);
     const page = legalPage(doc, `/${id}`);
-    assert.ok(page.body.includes(doc.notice), 'review status must not disappear in presentation cleanup');
+    const html = renderPage(page);
+    assert.ok(doc.notice.trim(), 'keep review guidance available internally');
+    assert.ok(!html.includes(esc(doc.notice)), `${id} publishes an internal notice`);
+    assert.doesNotMatch(html, /operational baseline only|review with counsel|\[COMPANY ADDRESS\]/i);
+    assert.ok(page.body.includes(esc(doc.purpose)));
+    assert.ok(page.body.includes(esc(doc.lastUpdated)));
+    assert.ok(page.body.includes(SUPPORT_CONTACT.email));
+    for (const section of doc.sections) {
+      assert.ok(page.body.includes(esc(section.title)));
+      for (const text of section.body) {
+        assert.ok(page.body.includes(`<p>${esc(text)}</p>`), `${id} omits text in ${section.title}`);
+      }
+    }
     assert.match(page.body, /href="\/terms"/);
     assert.match(page.body, /href="\/privacy"/);
   }

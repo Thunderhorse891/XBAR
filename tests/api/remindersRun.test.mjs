@@ -260,6 +260,7 @@ test('reminderAppOrigin prefers the documented server var', () => {
     process.env.PUBLIC_APP_URL = 'https://app.example.com';
     process.env.VITE_PUBLIC_APP_URL = 'https://vite.example.com';
     process.env.VERCEL_URL = 'deploy.example.com';
+    process.env.VERCEL_ENV = 'preview';
     assert.equal(reminderAppOrigin(), 'https://app.example.com');
 
     delete process.env.PUBLIC_APP_URL;
@@ -269,7 +270,7 @@ test('reminderAppOrigin prefers the documented server var', () => {
     assert.equal(reminderAppOrigin(), 'https://deploy.example.com');
 
     delete process.env.VERCEL_URL;
-    assert.equal(reminderAppOrigin(), 'https://xbar.app');
+    assert.equal(reminderAppOrigin(), 'https://xbar-horse-management-app.vercel.app');
   } finally {
     process.env = saved;
   }

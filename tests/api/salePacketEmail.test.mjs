@@ -1,3 +1,4 @@
+import { customerOrigin, marketingOrigin } from '../../api/_lib/public-origin.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -120,10 +121,16 @@ test('no buyer-facing fallback names the platform when the ranch name is unset',
   assert.ok(handlerSrc.includes("|| 'A horse seller'"), 'unset business names fall back to a neutral "A horse seller"');
 });
 
-test('the verify link always prints an absolute URL', () => {
-  assert.ok(
-    /const appOrigin =[\s\S]*?'https:\/\/xbar\.app'/.test(handlerSrc),
-    'appOrigin must fall back to the canonical domain so the packet never prints a dead relative path',
+test('the verify link always prints an absolute URL on the live customer host', () => {
+  assert.match(handlerSrc, /const appOrigin = customerOrigin\(\);/);
+  assert.match(handlerSrc, /\$\{appOrigin\}\/app\/verify\//);
+  const expected = 'https://xbar-horse-management-app.vercel.app';
+  assert.equal(customerOrigin({}), expected);
+  assert.equal(marketingOrigin({ PUBLIC_SITE_ORIGIN: 'https://www.xbar.app' }), expected);
+  assert.equal(customerOrigin({ PUBLIC_APP_URL: 'https://custom.example/app/' }), 'https://custom.example');
+  assert.equal(
+    customerOrigin({ PUBLIC_APP_URL: 'https://xbar.app', VERCEL_ENV: 'production', VERCEL_URL: 'preview.example' }),
+    expected,
   );
 });
 

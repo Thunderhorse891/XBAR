@@ -905,7 +905,7 @@ export function legalPage(doc, path) {
   <h1>${esc(doc.title)}</h1>
   <p class="article-meta">Last updated ${esc(doc.lastUpdated)}</p>
   <nav aria-label="Legal documents"><a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a></nav>
-  <div class="callout">${esc(doc.notice)}</div>
+  <p class="callout">${esc(doc.purpose)}</p>
   ${doc.sections
     .map(
       (section, index) =>

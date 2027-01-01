@@ -33,13 +33,16 @@ try {
   await session.send('PWA.install', { manifestId, installUrlOrBundleUrl: appUrl });
   try {
     await session.send('PWA.getOsAppState', { manifestId });
+    // Select the standard 'Open as window' preference in this disposable profile.
+    await session.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
     // Edge may return a tab target, while Playwright exposes page targets.
     // Close the installer and require exactly one new standalone app window.
     const keeper = await context.newPage();
     for (const page of context.pages()) {
       if (page !== keeper && !page.isClosed()) await page.close();
     }
-    assert.deepEqual(context.pages(), [keeper]);
+    assert.equal(context.pages().length, 1);
+    assert.equal(context.pages()[0], keeper);
     const launch = await session.send('PWA.launch', { manifestId });
     assert.ok(launch.targetId);
     const newWindows = () => context.pages().filter((page) => page !== keeper && !page.isClosed());
@@ -56,7 +59,7 @@ try {
     const launchedUrl = new URL(windowPage.url());
     assert.equal(launchedUrl.origin, origin);
     assert.match(launchedUrl.pathname, /^\/app(?:\/login)?\/?$/);
-    assert.ok(await windowPage.evaluate(() => globalThis.matchMedia('(display-mode: standalone)').matches));
+    await windowPage.waitForFunction(() => globalThis.matchMedia('(display-mode: standalone)').matches);
     await mkdir(output, { recursive: true });
     await windowPage.screenshot({ path: join(output, 'edge-sign-in.png'), animations: 'disabled' });
     console.log('PASS — Edge installed XBAR and launched the standalone sign-in form at', launchedUrl.pathname);

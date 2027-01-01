@@ -1,3 +1,4 @@
+import { customerOrigin } from './_lib/public-origin.js';
 import { randomUUID } from 'node:crypto';
 import { readJsonBody, sendJson, getQuery } from './_lib/http.js';
 import { requireWorkspaceAccess } from './_lib/supabase-admin.js';
@@ -270,13 +271,7 @@ export default async function handler(req, res) {
       sellerIdentity: identity,
       packetBranding,
     });
-    const appOrigin =
-      process.env.PUBLIC_APP_URL ||
-      process.env.VITE_PUBLIC_APP_URL ||
-      (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-      // Never print a dead relative path on the packet: without a configured
-      // public URL the verify link falls back to the canonical domain.
-      'https://xbar.app';
+    const appOrigin = customerOrigin();
     // The SPA (and its public routes) is served under /app — the router basename.
     /*
      * Built here, not earlier: the download loop above appends to `unavailable`

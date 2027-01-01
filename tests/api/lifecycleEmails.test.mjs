@@ -212,6 +212,51 @@ test('welcome email works without personalization', () => {
   assert.match(email.text, new RegExp(SUPPORT_EMAIL.replace('.', '\\.')));
 });
 
+test('welcome email does not confirm a workspace or trial based on a signup alone', () => {
+  const email = buildWelcomeEmail();
+  for (const body of [email.subject, email.text, email.html]) {
+    assert.doesNotMatch(body, /workspace is (?:ready|set up)|trial is running|attaches it to the right horse/i);
+  }
+  for (const body of [email.text, email.html]) {
+    assert.match(body, /eligible workspaces/i);
+    assert.match(body, /review the details/i);
+  }
+});
+
+test('lifecycle links go directly to the workspace and Billing on the configured host', () => {
+  const original = process.env.PUBLIC_APP_URL;
+  const client = process.env.VITE_PUBLIC_APP_URL;
+  try {
+    process.env.VITE_PUBLIC_APP_URL = 'https://client.example.test/';
+    for (const configured of ['https://server.example.test/', 'https://server.example.test/app/', ' ']) {
+      process.env.PUBLIC_APP_URL = configured;
+      const origin = configured.trim() ? 'https://server.example.test' : 'https://client.example.test';
+      const workspace = origin + '/app';
+      const welcome = buildWelcomeEmail();
+      assert.ok(hrefsOf(welcome.html).includes(workspace));
+      assert.ok(welcome.text.includes(workspace));
+      for (const email of [buildTrialEndingEmail(), buildTrialExpiredEmail(), buildPaymentFailedEmail()]) {
+        const billing = workspace + '/billing';
+        assert.ok(hrefsOf(email.html).includes(billing));
+        assert.ok(email.text.includes(billing));
+      }
+    }
+  } finally {
+    if (original === undefined) delete process.env.PUBLIC_APP_URL;
+    else process.env.PUBLIC_APP_URL = original;
+    if (client === undefined) delete process.env.VITE_PUBLIC_APP_URL;
+    else process.env.VITE_PUBLIC_APP_URL = client;
+  }
+});
+
+test('payment notices do not guarantee an automatic retry or uninterrupted plan access', () => {
+  const email = buildPaymentFailedEmail();
+  for (const body of [email.text, email.html]) {
+    assert.doesNotMatch(body, /Stripe will retry|workspace keeps working/i);
+    assert.match(body, /paid features may be limited/i);
+  }
+});
+
 test('trial-ending email names the end date and what happens at expiry', () => {
   const email = buildTrialEndingEmail({ ranchName: 'Still Haven', trialEndDate: '2026-10-08', daysLeft: 3 });
   assert.match(email.subject, /October 8, 2026/);
@@ -877,4 +922,19 @@ test('failed conflict reads never release an existing claim', async () => {
   await sendWelcomeForUser({ supabase, user, sendEmailFn: async () => ({ ok: false }) });
   await assert.rejects(sendWelcomeForUser({ supabase, user, sendEmailFn: okSender }), /verify/);
   assert.equal(supabase.claims.size, 1);
+});
+
+test('production letters default to the public app and never an ephemeral deployment or parked host', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.VERCEL_ENV = 'production';
+    process.env.VERCEL_URL = 'temporary-deployment.example.test';
+    delete process.env.VITE_PUBLIC_APP_URL;
+    for (const configured of ['', 'https://xbar.app/', 'https://www.xbar.app', 'https://name:password@other.example']) {
+      process.env.PUBLIC_APP_URL = configured;
+      assert.ok(hrefsOf(buildWelcomeEmail().html).includes('https://xbar-horse-management-app.vercel.app/app'));
+    }
+  } finally {
+    process.env = saved;
+  }
 });
